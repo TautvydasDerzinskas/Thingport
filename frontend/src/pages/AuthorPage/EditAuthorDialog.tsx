@@ -26,18 +26,21 @@ import CircularProgress from "@mui/material/CircularProgress";
 import HelpTip from "../../components/HelpTip";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { authorFields, authorPatch } from "./authorPatch";
+import { licenseOutcome } from "./licenseRetry";
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; }`;
 const NAME_MAX_LENGTH = 200;
 
 type Props = {
   author: Author;
-  /** A save made in an earlier opening left LICENSE.txt to rewrite: its warning and Retry show from the start. */
+  /** A save, this opening's or an earlier one's, left LICENSE.txt to rewrite: its warning and Retry show. The page keeps
+   *  it, so it reaches an editor opened before that save came back. */
   licenseRetryLeft?: boolean;
   onClose: () => void;
   /** After each save. `retryLeft`: a LICENSE.txt rewrite is still left to retry, so the dialog stays open with its
-   *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved. */
-  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean) => void;
+   *  warning and Retry. `keepOpen`: that, or a Retry went through while edits made since are still unsaved.
+   *  `licenseLeft`: what this save says of LICENSE.txt, null when it didn't rewrite them (no name sent). */
+  onSaved: (author: Author, keepOpen: boolean, retryLeft: boolean, licenseLeft: boolean | null) => void;
   onUnauthorized?: () => void;
 };
 
@@ -60,7 +63,7 @@ export default function EditAuthorDialog({
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [error, setError] = useState<string | null>(null);
   // Some LICENSE.txt still name the author as before a save: Retry rewrites them.
-  const [licenseRetry, setLicenseRetry] = useState(licenseRetryLeft);
+  const licenseRetry = licenseRetryLeft;
 
   const { patch, savable } = authorPatch(initial, { name, bio, links: links.map((link) => link.value) });
 
@@ -78,7 +81,7 @@ export default function EditAuthorDialog({
         ? await authorsApi.retryLicenseFiles(author.id)
         : await authorsApi.update(author.id, sent);
       // A save without the name doesn't rewrite the files, so one that failed before is still left to retry.
-      const retryLeft = failed || (licenseRetry && !retry && sent.name === undefined);
+      const { left, retryLeft } = licenseOutcome(retry, sent, failed, licenseRetry);
       // What was sent is saved, so the form counts from it.
       const next = {
         name: sent.name !== undefined ? (sent.name ?? "") : initial.name,
@@ -89,11 +92,8 @@ export default function EditAuthorDialog({
       const unsent =
         Object.keys(authorPatch(next, { name, bio, links: links.map((link) => link.value) }).patch).length > 0;
       const keepOpen = retryLeft || unsent;
-      if (keepOpen) {
-        setInitial(next);
-        setLicenseRetry(retryLeft);
-      }
-      onSaved(saved, keepOpen, retryLeft);
+      if (keepOpen) setInitial(next);
+      onSaved(saved, keepOpen, retryLeft, left);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();

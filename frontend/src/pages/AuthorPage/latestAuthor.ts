@@ -1,12 +1,20 @@
 import type { Author } from "../../api/authors";
 
+type Written = Pick<Author, "created_at" | "version">;
+
+/** Which of two copies of an author the server wrote later: above 0 when `a` is, 0 for the same write. A row made
+ *  later wins whatever its version, as an author deleted with their last model and imported again starts over. */
+export function authorOrder(a: Written, b: Written): number {
+  return Date.parse(a.created_at) - Date.parse(b.created_at) || a.version - b.version;
+}
+
 /** Of the author on screen and a copy that just came (from a read, a save or a claim), the one the server wrote last.
  *  Answers can arrive in any order, so it's the copy's own time that counts, not when it came. A copy as new as the one
  *  on screen replaces it, and one of another author always does. Whether they're claimed comes from the copy that saw
  *  it last, as `linkageNewer` says. */
 export function latestAuthor(current: Author | null, incoming: Author, linkageNewer = true): Author {
   if (!current || current.id !== incoming.id) return incoming;
-  const latest = incoming.version >= current.version ? incoming : current;
+  const latest = authorOrder(incoming, current) >= 0 ? incoming : current;
   // Whether they're claimed isn't in the author's own row (a claim doesn't change its version), so it's ordered apart:
   // `linkageNewer` says whether the copy that came saw it later than the one shown did.
   const isLinked = linkageNewer ? incoming.is_linked : current.is_linked;
@@ -19,7 +27,7 @@ export function latestAuthor(current: Author | null, incoming: Author, linkageNe
 export function newestEmbedded(kept: Author | null, id: string, items: { author?: Author | null }[]): Author | null {
   let newest = kept?.id === id ? kept : null;
   for (const { author } of items) {
-    if (author?.id === id && (!newest || author.version > newest.version)) newest = author;
+    if (author?.id === id && (!newest || authorOrder(author, newest) > 0)) newest = author;
   }
   return newest;
 }
@@ -31,7 +39,7 @@ export function withNewerEmbedded(current: Author | null, items: { author?: Auth
   if (!current) return current;
   let latest = current;
   for (const { author } of items) {
-    if (author?.id === current.id && author.version > latest.version) latest = author;
+    if (author?.id === current.id && authorOrder(author, latest) > 0) latest = author;
   }
   return latest === current ? current : { ...latest, is_linked: current.is_linked };
 }

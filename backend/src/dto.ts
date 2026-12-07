@@ -87,6 +87,9 @@ export type AuthorOut = {
   profile_url: string | null;
   /** Raised by every write to the author: of two copies, the page keeps the higher, whatever order they came in. */
   version: number;
+  /** When the row was made. An author deleted with their last model and imported again is a new row whose version
+   *  starts over, so copies are ordered by this first. */
+  created_at: string;
 };
 
 export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
@@ -105,6 +108,7 @@ export function toAuthorOut(author: Author, isLinked = false): AuthorOut {
     // Never from links an admin edited: those aren't the site's, and the page the provider builds from the id stays.
     profile_url: author.profileUrl ?? authorProfileUrl({ ...author, links: author.linksEdited ? [] : author.links }),
     version: author.version,
+    created_at: author.createdAt.toISOString(),
   };
 }
 

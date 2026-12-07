@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Author } from "../../api/authors";
 import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
 
-const author = (id: string, name: string, version: number): Author => ({
+const author = (id: string, name: string, version: number, createdAt = "2026-12-01T00:00:00.000Z"): Author => ({
   id,
   provider: "printables",
   external_id: id,
@@ -16,6 +16,7 @@ const author = (id: string, name: string, version: number): Author => ({
   is_linked: false,
   profile_url: null,
   version,
+  created_at: createdAt,
 });
 
 describe("latestAuthor", () => {
@@ -43,6 +44,23 @@ describe("latestAuthor", () => {
     const newerProfile = author("a", "Renamed again", 5);
     expect(latestAuthor(claimed, newerProfile, false)).toEqual({ ...newerProfile, is_linked: true });
     expect(latestAuthor(staleRead, claimed, true)).toBe(claimed);
+  });
+});
+
+describe("an author deleted and imported again", () => {
+  // Their last model lost them and the row went; an import made it again, its version counted from 0.
+  const before = author("a", "Before", 8);
+  const again = author("a", "Imported again", 1, "2026-12-02T00:00:00.000Z");
+
+  it("is shown over the copy from before, whatever the versions say, and never the other way round", () => {
+    expect(latestAuthor(before, again)).toBe(again);
+    expect(latestAuthor(again, before)).toBe(again);
+  });
+
+  it("comes through a model list's copy too", () => {
+    expect(withNewerEmbedded(before, [{ author: again }])).toEqual(again);
+    expect(newestEmbedded(before, "a", [{ author: again }])).toBe(again);
+    expect(newestEmbedded(again, "a", [{ author: before }])).toBe(again);
   });
 });
 

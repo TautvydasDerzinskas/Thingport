@@ -168,6 +168,8 @@ export type Author = {
   profile_url: string | null;
   /** Raised by every write to the author on the server: of two copies, the higher is the one to show. */
   version: number;
+  /** When the server made the row: an author made again after being deleted starts their version over. */
+  created_at: string;
 };
 
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */

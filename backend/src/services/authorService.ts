@@ -16,8 +16,9 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
   const id = buildAuthorId(info.provider, info.externalId);
   let author: Author;
   let renamed = false;
+  let profileUrl: string | null;
   try {
-    const profileUrl = authorProfileUrl(info);
+    profileUrl = authorProfileUrl(info);
     const upsert = () =>
       prisma.author.upsert({
         where: { id },
@@ -44,9 +45,16 @@ export async function upsertAuthorFromImport(info: ImportedAuthorInfo | null): P
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return upsert();
       throw err;
     });
-    if (!info.unverified) ({ author, renamed } = await refreshFromImport(id, info, profileUrl, author));
   } catch {
     return null;
+  }
+  // A refresh that fails leaves the author as the upsert found or made them: the import still links its model to them.
+  if (!info.unverified) {
+    try {
+      ({ author, renamed } = await refreshFromImport(id, info, profileUrl, author));
+    } catch (err) {
+      console.error("Couldn't refresh the author from the import", err);
+    }
   }
   const linked = await linkUnattributedPrints(author.id).catch((err) => {
     console.error("Couldn't link earlier imports to their author", err);
@@ -167,11 +175,14 @@ export async function authorIdByName(provider: string, creator: string): Promise
   return row?.id ?? null;
 }
 
-/** Authors are shared across users, so this checks every user's prints. */
+/** Authors are shared across users, so this checks every user's prints. One an admin edited stays: the next import of
+ *  them would otherwise make them again from the site's values. */
 export async function deleteAuthorIfOrphaned(authorId: string): Promise<void> {
   const remaining = await prisma.print.count({ where: { authorId } });
   if (remaining > 0) return;
-  await prisma.author.delete({ where: { id: authorId } }).catch(() => undefined);
+  await prisma.author
+    .deleteMany({ where: { id: authorId, nameEdited: false, bioEdited: false, linksEdited: false } })
+    .catch(() => undefined);
 }
 
 /** Doesn't reveal who claimed it. */

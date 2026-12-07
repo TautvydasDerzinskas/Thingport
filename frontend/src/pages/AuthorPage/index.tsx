@@ -54,6 +54,7 @@ import AvatarDialog from "../../components/profile/AvatarDialog";
 import EditableAvatar from "../../components/profile/EditableAvatar";
 import AuthorActionsMenu from "./AuthorActionsMenu";
 import { latestAuthor, newestEmbedded, withNewerEmbedded } from "./latestAuthor";
+import { withLicenseOutcome, type LicenseRetries } from "./licenseRetry";
 
 const PAGE_SIZE = 24;
 // What the page shows beside the grid, put back with it on the way back.
@@ -121,8 +122,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const authorEditors = useRef(0);
   // The authors whose LICENSE.txt a save left to rewrite: the editor, opened again, offers their Retry until one goes
-  // through.
-  const [licenseRetryFor, setLicenseRetryFor] = useState<ReadonlySet<string>>(() => new Set());
+  // through. Kept with the copy of the author each outcome came with, so an older save's answer can't clear a newer one.
+  const [licenseRetries, setLicenseRetries] = useState<LicenseRetries>(() => new Map());
   const [changingAvatar, setChangingAvatar] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   // Whether their models can be public at all: there's no Explore to show them on while social features are off.
@@ -315,6 +316,17 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   };
 
   const loadMoreSentinelRef = useInfiniteScroll(loadMore, hasMore, loading || loadingMore);
+
+  // A model's answer (a favourite, an edit) carries its author as the server holds them: a later copy than the page's
+  // is taken, as a list's is, rather than hidden under the page's on the cards.
+  const takeItems = (updated: Print[]) => {
+    if (!isSelf && authorId) embeddedAuthor.current = newestEmbedded(embeddedAuthor.current, authorId, updated);
+    setAuthor((current) => withNewerEmbedded(current, updated));
+  };
+  const replaceItem = (updated: Print) => {
+    takeItems([updated]);
+    setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+  };
 
   const linkedToMe = Boolean(author && myLinks.some((a) => a.id === author.id));
   const viewerHasProviderLinked = Boolean(author && myLinks.some((a) => a.provider === author.provider));
@@ -538,7 +550,10 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
             total={items.length}
             hasMore={hasMore}
             onDeleted={(ids) => setItems((prev) => prev.filter((i) => !ids.includes(i.id)))}
-            onUpdated={(updated) => setItems((prev) => replacePrints(prev, updated))}
+            onUpdated={(updated) => {
+              takeItems(updated);
+              setItems((prev) => replacePrints(prev, updated));
+            }}
             onUnauthorized={onUnauthorized}
           />
           <Box sx={{ ml: "auto", display: "flex", alignItems: "center", gap: 1.5 }}>
@@ -561,10 +576,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
                   theme={theme}
                   previewMode={previewMode}
                   onDeleted={(deletedId) => setItems((prev) => prev.filter((i) => i.id !== deletedId))}
-                  onFavoriteChange={(updated) =>
-                    setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))
-                  }
-                  onUpdated={(updated) => setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))}
+                  onFavoriteChange={replaceItem}
+                  onUpdated={replaceItem}
                   onUnauthorized={onUnauthorized}
                   viewer={viewer}
                   selectMode={selection.active}
@@ -615,16 +628,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       {editingAuthor !== null && author && (
         <EditAuthorDialog
           author={author}
-          licenseRetryLeft={licenseRetryFor.has(author.id)}
+          licenseRetryLeft={licenseRetries.get(author.id)?.left ?? false}
           onClose={() => setEditingAuthor(null)}
-          onSaved={(saved, keepOpen, retryLeft) => {
-            setLicenseRetryFor((pending) => {
-              if (retryLeft === pending.has(saved.id)) return pending;
-              const next = new Set(pending);
-              if (retryLeft) next.add(saved.id);
-              else next.delete(saved.id);
-              return next;
-            });
+          onSaved={(saved, keepOpen, retryLeft, licenseLeft) => {
+            // Only a save that rewrote LICENSE.txt, or tried to, says whether one is left: a bio-only one doesn't.
+            if (licenseLeft !== null) setLicenseRetries((retries) => withLicenseOutcome(retries, saved, licenseLeft));
             // A LICENSE.txt left to rewrite keeps the dialog open, with its warning and Retry. A Retry that went through
             // is saved even when edits made since keep the dialog open.
             if (!retryLeft) showToast({ message: t("models:author.editAuthor.saved") });

@@ -26,6 +26,25 @@ vi.mock("../src/modelFiles/journal", async (importOriginal) => {
   return { ...journal, place: vi.fn<typeof journal.place>(journal.place) };
 });
 
+const stage = vi.hoisted(() => ({
+  // The next transaction fails before it starts, as when the database drops the connection.
+  transactionFails: false,
+}));
+vi.mock("../src/db", async (original) => {
+  const actual = await original<typeof import("../src/db")>();
+  return {
+    ...actual,
+    prisma: new Proxy(actual.prisma, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (prop !== "$transaction" || !stage.transactionFails) return value;
+        stage.transactionFails = false;
+        return () => Promise.reject(new Error("connection lost"));
+      },
+    }),
+  };
+});
+
 // Name-only models link to an author record, but only when the match is unambiguous.
 
 const app = createApp();
@@ -205,6 +224,21 @@ describe("two first imports of an author at once", () => {
   });
 });
 
+describe("an import whose refresh of the author fails", () => {
+  it("still hands back the author it made, so its model is linked to them", async () => {
+    stage.transactionFails = true;
+    let author;
+    try {
+      author = await upsertAuthorFromImport(authorInfo("makerworld", "refresh-fails", `Refresh ${stamp}`));
+      // The refresh did run into the failure.
+      expect(stage.transactionFails).toBe(false);
+    } finally {
+      stage.transactionFails = false;
+    }
+    expect(author).toMatchObject({ id: `makerworld:refresh-fails-${stamp}`, name: `Refresh ${stamp}` });
+  });
+});
+
 describe("what a deleted model leaves behind", () => {
   it("takes its author and the pictures of its tags, and keeps ones another model still needs", async () => {
     const author = (externalId: string, name: string) =>
@@ -235,6 +269,22 @@ describe("what a deleted model leaves behind", () => {
     expect(bookmarked).not.toContain("lonely-tag");
 
     await prisma.print.delete({ where: { id: staying.id } });
+  });
+
+  it("keeps an author an admin edited, so the next import of them doesn't undo the edits", async () => {
+    const edited = (await upsertAuthorFromImport(authorInfo("makerworld", "orphan-edited", `Orphan ${stamp}`)))!;
+    await editAuthor(edited.id, { bio: `Admin bio ${stamp}` });
+    const name = `orphan-edited-${stamp}`;
+    const going = await prisma.print.create({
+      data: { userId, name, nameNormalized: name, authorId: edited.id },
+    });
+
+    expect((await request(app).delete(`/api/print/${going.id}`).set(auth(memberToken))).status).toBe(200);
+
+    expect(await prisma.author.findUnique({ where: { id: edited.id } })).toMatchObject({
+      bio: `Admin bio ${stamp}`,
+      bioEdited: true,
+    });
   });
 });
 
@@ -591,6 +641,8 @@ describe("editing an author", () => {
     expect(imported.version).toBeGreaterThan(edited.version);
     const read = await request(app).get(`/api/author/${created.id}`).set(auth(memberToken));
     expect(read.body.version).toBe(imported.version);
+    // And when the row was made: an author made again after being deleted starts their version over.
+    expect(read.body.created_at).toBe(created.createdAt.toISOString());
   });
 
   it("doesn't match a model on a name an admin gave someone else", async () => {
