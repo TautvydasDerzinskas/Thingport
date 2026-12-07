@@ -18,11 +18,15 @@ const toNumber = (v) => {
   const n = Number(first(v));
   return v == null || first(v) === "" || !Number.isFinite(n) ? null : n;
 };
-/** The printers a preset names (compatible_printers, a list of text): a JSON list's items, or its text as the slicer
- *  reads a list of text (`""` none, so its condition runs; `A;B` two), or as one name where it can't read it. */
+/** The printers a list of lists names: the text the slicer makes of it read as its list of text, undefined where it
+ *  refuses that (`"A"#"B"`). */
+const nestedPrinters = (list) => slicerStrings(jsonListText(list, ";", true));
+/** The printers a preset names (compatible_printers, a list of text): a JSON list's items, a list of lists' as the
+ *  slicer reads them (none where it refuses them, which refusedFit marks), or its text as the slicer reads a list of
+ *  text (`""` none, so its condition runs; `A;B` two), or as one name where it can't read it. */
 const printersOf = (v) => {
   if (v == null) return [];
-  if (Array.isArray(v)) return v.map(String);
+  if (Array.isArray(v)) return v.some(Array.isArray) ? (nestedPrinters(v) ?? []) : v.map(String);
   return slicerStrings(String(v)) ?? [String(v)];
 };
 const asList = (v) => {
@@ -297,13 +301,16 @@ const given = (own) =>
   );
 
 // Which of the settings giving the printers a preset goes with it, or one it inherits, gives in a list the slicer refuses
-// (readableList): each until a preset inheriting it gives that one as the slicer reads it, an empty list too.
+// (readableList), its printers in a list of lists whose text it refuses too: each until a preset inheriting it gives
+// that one as the slicer reads it, an empty list too.
 const REFUSED_FIT = Symbol("refused fit");
 const refusedFit = (own, inherited) => {
   const refused = new Set(inherited);
   for (const key of ["compatible_printers", "compatible_printers_condition"]) {
     const v = own[key];
-    if (Array.isArray(v) && !readableList(v)) refused.add(key);
+    const unread =
+      key === "compatible_printers" && Array.isArray(v) && v.some(Array.isArray) && nestedPrinters(v) === undefined;
+    if (Array.isArray(v) && (!readableList(v) || unread)) refused.add(key);
     else if (typeof v === "string" || Array.isArray(v)) refused.delete(key);
   }
   return refused;
@@ -669,7 +676,12 @@ export function readOrcaProfiles(sourceDir, source) {
         bed: bedGeometry(parsePoints(r.printable_area)),
         exclude: exclude.length ? exclude : null,
         extruderBeds: extruderBeds.length ? extruderBeds : null,
-        height: toNumber(r.printable_height),
+        // As the conditions it was matched by read it (`250mm` is 250): none where it gives none, or one that can't be
+        // read or is 0 or less.
+        height:
+          r.printable_height != null && settings.printable_height > 0 && Number.isFinite(settings.printable_height)
+            ? settings.printable_height
+            : null,
         gcodeFlavor: first(r.gcode_flavor) ?? null,
         // As the conditions it was matched by read it (`1,0` is its first, true): none where it gives none, or one the
         // slicer can't read.

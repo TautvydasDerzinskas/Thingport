@@ -435,6 +435,8 @@ export async function readLayout(pkg: BambuPackage, fallbackBed?: BedBox | null)
   };
 
   const rootXml = await pkg.root.entry.async("string");
+  // Checked as the model files are, though every build item may name its object in another.
+  checkXml(rootXml);
   const plateCount = Math.max(pkg.plates.length, 1);
   const columns = plateColumns(plateCount);
   const plates: LayoutPlate[] = Array.from({ length: plateCount }, (_, i) => ({

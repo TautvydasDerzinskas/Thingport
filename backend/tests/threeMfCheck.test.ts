@@ -1598,6 +1598,13 @@ describe("3MF check for publishing", () => {
       expect([name, await fixed(await zip.generateAsync({ type: "uint8array" }))]).toEqual([name, unreadable]);
       zip.file(name, model);
     }
+    // In a root whose build item names its object in another model part, so places nothing of its own.
+    const root = await zip.file("3D/3dmodel.model")!.async("string");
+    const external = root.replace('<item objectid="2"', '<item p:path="/3D/Objects/object_1.model" objectid="1"');
+    zip.file("3D/3dmodel.model", external);
+    expect((await fixed(await zip.generateAsync({ type: "uint8array" }))).issues).toEqual([]);
+    zip.file("3D/3dmodel.model", external.replace("</model>", "<!-- never closed\n</model>"));
+    expect(await fixed(await zip.generateAsync({ type: "uint8array" }))).toEqual(unreadable);
   });
 
   it("reads a vertex and a triangle whose attributes hold a > before their corners", async () => {

@@ -1047,10 +1047,13 @@ describe("the catalogue generator", () => {
     );
     const orcaFormat = sources.filter((s: any) => s.format === "orca").map((s: any) => s.id);
     const tables = SLICER_TABLES as Record<string, any>;
+    // A map of names for each list of enums it declares, an empty one where it declares none.
+    const enumLists = (t: any) => [...t.options].filter(([, type]) => type === "coEnums").map(([key]) => key);
     const whole = (t: any) =>
       t?.options?.size > 0 &&
       Object.keys(t.printerDefaults ?? {}).length > 0 &&
-      Object.keys(t.enumValues ?? {}).length > 0 &&
+      t.enumValues !== undefined &&
+      enumLists(t).every((key) => Object.keys(t.enumValues[key] ?? {}).length > 0) &&
       Array.isArray(t.nullableKeys) &&
       t.extruderKeys?.length > 0;
     expect(orcaFormat.filter((id: string) => !whole(tables[id]))).toEqual([]);
@@ -1143,7 +1146,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode as its conditions do", () => {
+  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode and height as its conditions do", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-blank-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1155,10 +1158,10 @@ describe("the catalogue generator", () => {
         machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
-      for (const [name, relative] of [
-        ["Acme One 0.4", "1,0"],
-        ["Acme One absolute", "0"],
-        ["Acme One words", "true"],
+      for (const [name, relative, height] of [
+        ["Acme One 0.4", "1,0", "250mm"],
+        ["Acme One absolute", "0", "high"],
+        ["Acme One words", "true", "-5"],
       ])
         write(`Acme/machine/${name}.json`, {
           type: "machine",
@@ -1166,6 +1169,7 @@ describe("the catalogue generator", () => {
           instantiation: "true",
           printer_model: "Acme One",
           use_relative_e_distances: relative,
+          printable_height: height,
         });
       // A list of printers given as empty text names none, as the slicer reads a list of text: its condition runs.
       const blank = { compatible_printers: "", compatible_printers_condition: "true" };
@@ -1176,6 +1180,12 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         compatible_printers_condition: "use_relative_e_distances",
       });
+      write("Acme/process/Tall.json", {
+        type: "process",
+        name: "Tall",
+        instantiation: "true",
+        compatible_printers_condition: "printable_height == 250",
+      });
       write("Acme/filament/Blank.json", {
         type: "filament",
         name: "Blank filament",
@@ -1184,11 +1194,12 @@ describe("the catalogue generator", () => {
         ...blank,
       });
       const { variants } = readOrcaProfiles(dir, { id: "orcaslicer" }).vendors[0].models[0];
-      // `1,0` is its first to the slicer, true, as in the catalogue; `true` it can't read, so none.
-      expect(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name), v.relativeE])).toEqual([
-        ["Acme One 0.4", ["Blank list", "Relative"], true],
-        ["Acme One absolute", ["Blank list"], false],
-        ["Acme One words", ["Blank list"], null],
+      // `1,0` is its first to the slicer, true, as in the catalogue; `true` it can't read, so none. `250mm` is 250 to
+      // it, a height the catalogue gives too; `high` it can't read and -5 is no height, so neither has one.
+      expect(variants.map((v: any) => [v.preset, v.processes.map((p: any) => p.name), v.relativeE, v.height])).toEqual([
+        ["Acme One 0.4", ["Blank list", "Relative", "Tall"], true, 250],
+        ["Acme One absolute", ["Blank list"], false, null],
+        ["Acme One words", ["Blank list"], null, null],
       ]);
       expect(Object.values(variants[0].filaments.products)).toContain("Blank filament");
     } finally {
@@ -1793,12 +1804,29 @@ describe("the catalogue generator", () => {
           compatible_printers_condition: "true",
           ...extra,
         });
+      // Its printers in a list of lists, as the text the slicer makes of it: one list's `"A";"B"` its items, two lists'
+      // `"A"#"B"` refused, so unread, not for both.
+      for (const [kind, extra] of [
+        ["process", {}],
+        ["filament", { filament_type: ["PLA"] }],
+      ] as const)
+        for (const [name, printers] of [
+          [`One list ${kind}`, [["Acme One 0.4", "Acme One 0.6"]]],
+          [`Two lists ${kind}`, [["Acme One 0.4"], ["Acme One 0.6"]]],
+        ] as const)
+          write(`Acme/${kind}/${name}.json`, {
+            type: kind,
+            name,
+            instantiation: "true",
+            compatible_printers: printers,
+            ...extra,
+          });
       const read = (id: string) => readOrcaProfiles(dir, { id });
       const orca = read("orcaslicer");
       const variant = orca.vendors[0].models[0].variants[0];
-      expect(variant.processes.map((p: any) => p.name)).toEqual(["Plain process"]);
+      expect(variant.processes.map((p: any) => p.name)).toEqual(["One list process", "Plain process"]);
       expect(orca.problems.filter((p: string) => p.includes("Empty"))).toEqual([]);
-      expect(Object.values(variant.filaments.products)).toEqual(["Plain filament"]);
+      expect(Object.values(variant.filaments.products).toSorted()).toEqual(["One list filament", "Plain filament"]);
       expect(Object.values(orca.filaments.products).toSorted()).toEqual([
         "Cleared filament",
         "Empty filament",
@@ -1809,13 +1837,15 @@ describe("the catalogue generator", () => {
         "Refused printers",
         "Condition cleared",
         "Refused filament over a condition",
+        "Two lists filament",
       ])
         expect(orca.problems).toContain(
           `Acme: printers of filament ${name} not read: given in a list the slicer refuses`,
         );
-      expect(orca.problems).toContain(
-        "Acme: printers of process Refused process over a condition not read: given in a list the slicer refuses",
-      );
+      for (const name of ["Refused process over a condition", "Two lists process"])
+        expect(orca.problems).toContain(
+          `Acme: printers of process ${name} not read: given in a list the slicer refuses`,
+        );
       expect(orca.problems.filter((p: string) => p.includes("Listed")).length).toBe(2);
       // OrcaSlicer layers an included preset over its parent, which the reader doesn't: it says so. The forks pass
       // the key over, as it does.
