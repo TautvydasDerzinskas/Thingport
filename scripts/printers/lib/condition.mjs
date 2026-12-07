@@ -27,12 +27,13 @@ function literalText(quoted) {
 const ACCUMULATOR_MAX = 2n ** 64n - 1n;
 const WHOLE_DIGITS = 17;
 
-/** Whether the parsers' Boost Spirit (1.83, 1.84) reads a fraction literal (strict_double): the whole part's first 17
- *  digits gathered into a whole number and its others counted, then the fraction's as far as that holds them, unless
- *  some were counted; then scaled by ten to the exponent, plus those counted, less the fraction digits gathered. A
- *  scale past 308, or under -614, it refuses (real_impl.hpp's scale). One that overflows within that reads as
- *  infinity, as it does in C++. */
-function fractionReads(literal) {
+/** A fraction literal's value as the parsers' Boost Spirit (1.83, 1.84) reads one (strict_double), undefined where it
+ *  refuses it: the whole part's first 17 digits gathered into a whole number and its others counted, then the
+ *  fraction's as far as that holds them, unless some were counted; that number then scaled by ten to the exponent, plus
+ *  those counted, less the fraction digits gathered, by its table of powers of ten (real_impl.hpp's scale). A scale
+ *  past 308, or under -614, it refuses; one that overflows within that reads as infinity, as it does in C++. So
+ *  `000000000000000001e0` is 0, its 1 counted, not gathered. */
+function fractionValue(literal) {
   const [, whole, fraction = "", exponent = "0"] = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(literal);
   const excess = Math.max(0, whole.length - WHOLE_DIGITS);
   let digits = BigInt(whole.slice(0, WHOLE_DIGITS) || "0");
@@ -44,7 +45,12 @@ function fractionReads(literal) {
       gathered++;
     }
   const scale = Number(exponent) + excess - gathered;
-  return scale <= 308 && scale >= -614;
+  const pow10 = (k) => Number(`1e${k}`);
+  if (scale > 308 || scale < -614) return undefined;
+  if (scale >= 0) return Number(digits) * pow10(scale);
+  if (scale >= -307) return Number(digits) / pow10(-scale);
+  // Below a double's least power of ten, in two steps, the number made in two parts first (compensate_roundoff).
+  return (Number((digits / 10n) * 10n) + Number(digits % 10n)) / pow10(307) / pow10(-scale - 307);
 }
 
 function tokenize(src) {
@@ -69,11 +75,12 @@ function tokenize(src) {
     if (!m || TOKEN.lastIndex === i) throw new Error(`bad token at ${JSON.stringify(src.slice(i, i + 20))}`);
     const [, num, string, ident, op] = m;
     // A number with neither a point nor an exponent is a whole one (int_), any other a fraction (strict_double). One
-    // past an int, or a fraction scaled past what Spirit reads, the parsers refuse.
+    // past an int, or a fraction scaled past what Spirit reads, the parsers refuse; a fraction's value is Spirit's.
     if (num !== undefined) {
       const integer = /^\d+$/.test(num);
-      if (integer ? Number(num) > INT_RANGE[1] : !fractionReads(num)) throw new Error(`number out of range: ${num}`);
-      out.push({ kind: "num", value: Number(num), integer });
+      const value = integer ? Number(num) : fractionValue(num);
+      if (value === undefined || (value > INT_RANGE[1] && integer)) throw new Error(`number out of range: ${num}`);
+      out.push({ kind: "num", value, integer });
     } else if (string !== undefined) out.push({ kind: "str", value: string });
     else if (ident !== undefined) {
       // Keywords are lower case, as the parsers spell them.

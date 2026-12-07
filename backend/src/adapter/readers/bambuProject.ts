@@ -253,8 +253,9 @@ function extractBuildItems(xml: string): SourceBuildItem[] {
     const attrs = parseAttrs(m[1]);
     if (!attrs.objectid) continue;
     const path = attrs["p:path"] ? normalizePath(attrs["p:path"]) : null;
-    // Another model file's object 2 isn't the root file's.
-    const key = path === null ? attrs.objectid : `${path}#${attrs.objectid}`;
+    // Another model file's object 2 isn't the root file's; `01` and `1` are one object's items (canonicalId).
+    const id = canonicalId(attrs.objectid);
+    const key = path === null ? id : `${path}#${id}`;
     const n = instanceCount.get(key) ?? 0;
     instanceCount.set(key, n + 1);
     items.push({

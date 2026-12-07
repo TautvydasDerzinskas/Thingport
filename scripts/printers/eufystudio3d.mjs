@@ -471,8 +471,9 @@ const FLOAT_OR_PERCENT = new Set(
 );
 
 /** Whether text is a number in a form the slicer reads one: decimal, signed or not, `1.5e1` too, but not `0xDC`. */
-// The types PrusaSlicer reads a number of, item by item for a list.
-const NUMBER_TYPES = new Set(["coInt", "coInts", "coFloat", "coFloats", "coPercent", "coPercents"]);
+// The types PrusaSlicer reads a number of, item by item for a list; a float-or-percent's a number where it isn't a
+// percent or an extrusion width, which the slicer works out from other settings (optionValue).
+const NUMBER_TYPES = new Set(["coInt", "coInts", "coFloat", "coFloats", "coPercent", "coPercents", "coFloatOrPercent"]);
 const isNumber = (text) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text));
 // A setting's number as PrusaSlicer reads it, NaN for one it won't ("0x1").
 const decimal = (value) => (isNumber(String(value ?? "").trim()) ? Number(value) : NaN);
@@ -513,8 +514,8 @@ function settingsEnv(keys) {
       continue;
     }
     // A number as PrusaSlicer reads its type (deserialize's `iss >> value`): a single one as far as it's one (3mm is 3,
-    // 250,300 is 250), a whole one as far as it's whole (3.5 is 3), a list's items at commas; a single one it can't read
-    // is left out, so a condition naming it isn't read.
+    // 250,300 is 250, a first layer's 0.2mm 0.2), a whole one as far as it's whole (3.5 is 3), a list's items at
+    // commas; a single one it can't read is left out, so a condition naming it isn't read.
     const type = placeholderType(key);
     if (NUMBER_TYPES.has(type)) {
       const read = optionValue(type, key, text, "prusa");

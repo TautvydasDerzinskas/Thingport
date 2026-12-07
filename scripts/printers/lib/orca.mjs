@@ -295,24 +295,41 @@ const readableList = (list) =>
   new Set(list.map((v) => (Array.isArray(v) ? "array" : typeof v))).size <= 1 &&
   list.every((v) => (Array.isArray(v) ? readableList(v) : typeof v === "string"));
 
-/** A preset's settings as the slicer loads them: from text or a list it reads alone, anything else (null, a number,
- *  true, a list of mixed items) passed over as an invalid JSON type, so the inherited one, or its default, stays. Its
- *  facts as given. */
-const given = (own) =>
-  Object.fromEntries(
+/** The keys of a preset file the slicer reads: in its JSON object's order, by key (nlohmann::json holds one in a
+ *  std::map), as far as the first setting given as a list it refuses (readableList), that one among them, where
+ *  load_from_json stops reading the file. Its facts all, which the reader needs to place the preset; presetProblems
+ *  says where it stopped. */
+const readKeys = (own) => {
+  const keys = Object.keys(own);
+  const stop = keys
+    .filter((k) => !FACTS.has(k.toLowerCase()) && Array.isArray(own[k]) && !readableList(own[k]))
+    .toSorted()[0];
+  return new Set(stop === undefined ? keys : keys.filter((k) => FACTS.has(k.toLowerCase()) || k <= stop));
+};
+
+/** A preset's settings as the slicer loads them: those it reads (readKeys) from text or a list it reads alone, anything
+ *  else (null, a number, true, a list of mixed items) passed over as an invalid JSON type, so the inherited one, or
+ *  its default, stays. Its facts as given. */
+const given = (own) => {
+  const read = readKeys(own);
+  return Object.fromEntries(
     Object.entries(own).filter(
-      ([k, v]) => FACTS.has(k.toLowerCase()) || typeof v === "string" || (Array.isArray(v) && readableList(v)),
+      ([k, v]) =>
+        read.has(k) && (FACTS.has(k.toLowerCase()) || typeof v === "string" || (Array.isArray(v) && readableList(v))),
     ),
   );
+};
 
 // Which of the settings giving the printers a preset goes with it, or one it inherits, gives in a list the slicer refuses
 // (readableList), its printers in a list of lists whose text it refuses too: each until a preset inheriting it gives
-// that one as the slicer reads it, an empty list too.
+// that one as the slicer reads it, an empty list too. One past where the slicer stops reading the file (readKeys)
+// neither.
 const REFUSED_FIT = Symbol("refused fit");
 const refusedFit = (own, inherited) => {
   const refused = new Set(inherited);
+  const read = readKeys(own);
   for (const key of ["compatible_printers", "compatible_printers_condition"]) {
-    const v = own[key];
+    const v = read.has(key) ? own[key] : undefined;
     const unread =
       key === "compatible_printers" && Array.isArray(v) && v.some(Array.isArray) && nestedPrinters(v) === undefined;
     if (Array.isArray(v) && (!readableList(v) || unread)) refused.add(key);
@@ -673,11 +690,15 @@ export function readOrcaProfiles(sourceDir, source) {
         }
       };
       const fits = processes.filter(goesWith);
+      // Its variant as the slicer reads it (`0\\.6` is 0.6), where it names a size; one that names none ("HS") leaves it
+      // to the nozzle's, the slicer's default (0.4) where it gives no sizes: so marked, as merge.mjs prefers one that
+      // says its size.
+      const variantNozzle = nozzleName(settings.printer_variant ?? r.printer_variant);
+      const nozzle = variantNozzle ?? nozzleName(settings.nozzle_diameter[0]);
       model.variants.push({
         preset: name,
-        // Its variant as the slicer reads it (`0\\.6` is 0.6), where it names a size; one that names none ("HS")
-        // leaves it to the nozzle's.
-        nozzle: nozzleName(settings.printer_variant ?? r.printer_variant) ?? nozzleName(settings.nozzle_diameter[0]),
+        nozzle,
+        ...(variantNozzle === null && nozzle !== null && r.nozzle_diameter == null ? { nozzleInferred: true } : {}),
         extruders,
         bed: bedGeometry(givenPoints(r.printable_area, settings.printable_area)),
         exclude: exclude.length ? exclude : null,

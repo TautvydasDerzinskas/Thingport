@@ -161,6 +161,8 @@ describe("the catalogue generator", () => {
     // A whole part's digits past 17, leading zeros counted, are counted into the scale: 1 and 17 zeros, then e308, is
     // past, and so is a 1 after 17 zeros; 1 and 16 zeros isn't.
     expect(test(`num_extruders < 1${"0".repeat(16)}e308`)).toBe(true);
+    // Its value from the digits gathered: a 1 after 17 zeros is counted, not gathered, so the literal is 0.
+    expect(test(`nozzle_diameter[0] == 4e-1 and 0.4e1 == 4 and ${"0".repeat(17)}1e0 == 0`)).toBe(true);
     for (const src of [
       "nozzle_diameter[0] <= 1e309",
       "num_extruders > 1e-615",
@@ -1366,8 +1368,18 @@ describe("the catalogue generator", () => {
       });
       for (const [name, own] of [
         // A process's layer height, which a printer preset can't hold, and a list of text and a number, which the slicer
-        // refuses, so the inherited one stays.
-        ["Acme One 0.4", { instantiation: "true", layer_height: "0.2", retraction_length: ["0.8", 1.2] }],
+        // refuses, so the inherited one stays. It reads the file by key and stops there: a setting before it is read,
+        // one after it isn't.
+        [
+          "Acme One 0.4",
+          {
+            instantiation: "true",
+            layer_height: "0.2",
+            retraction_length: ["0.8", 1.2],
+            deretraction_speed: ["33"],
+            z_hop: ["0.66"],
+          },
+        ],
         // Listed as the slicer compares: "False" isn't "false", and one stating nothing is listed unless it's named as
         // G-code, an included template.
         ["Acme One capital", { instantiation: "False" }],
@@ -1385,6 +1397,8 @@ describe("the catalogue generator", () => {
         ["Layer", "layer_height == 0.2"],
         ["Inherited retraction", "retraction_length[0] == 0.5"],
         ["Own retraction", "retraction_length[0] == 0.8"],
+        ["Read before", "deretraction_speed[0] == 33"],
+        ["Read after", "z_hop[0] == 0.66"],
       ])
         write(`Acme/process/${name}.json`, {
           type: "process",
@@ -1402,16 +1416,69 @@ describe("the catalogue generator", () => {
         expect([id, Object.fromEntries(fits)]).toEqual([
           id,
           {
-            "Acme One 0.4": ["Inherited retraction"],
+            "Acme One 0.4": ["Inherited retraction", "Read before"],
             "Acme One bare": ["Inherited retraction"],
             "Acme One capital": ["Inherited retraction"],
           },
         ]);
-        // It stops reading the file at that list, which the reader doesn't: said.
+        // Where it stops reading the file, said.
         expect(read.problems).toEqual([
           `${path.join("Acme", "machine", "Acme One 0.4.json")}: retraction_length given as a list the slicer refuses, and reads no further`,
         ]);
       }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ranks an Orca printer whose nozzle size is the slicer's default after one that gives its own", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-inferred-"));
+    const write = (file: string, json: object) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+    };
+    const catalogue = () => {
+      const read = readOrcaProfiles(dir, { id: "orcaslicer" });
+      const { printers } = mergeCatalogue([{ id: "orcaslicer", format: "orca", brand: "Acme" }], { orcaslicer: read });
+      return { read, first: printers[0] };
+    };
+    try {
+      write("Acme.json", {
+        name: "Acme",
+        machine_model_list: [{ name: "Acme One", sub_path: "machine/Acme One.json" }],
+      });
+      write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
+      // Neither a variant nor a size: the slicer's 0.4 mm, which a printer giving its own comes before.
+      write("Acme/machine/Acme One Basic.json", {
+        type: "machine",
+        name: "Acme One Basic",
+        instantiation: "true",
+        printer_model: "Acme One",
+      });
+      // Alone, it's still listed under that size.
+      const alone = catalogue();
+      expect(alone.read.vendors[0].models[0].variants[0]).toMatchObject({ nozzle: "0.4", nozzleInferred: true });
+      expect(alone.first.slicers.orcaslicer[0].presets["0.4"].map((p: any) => p.name)).toEqual(["Acme One Basic"]);
+      write("Acme/machine/Acme One Standard.json", {
+        type: "machine",
+        name: "Acme One Standard",
+        instantiation: "true",
+        printer_model: "Acme One",
+        nozzle_diameter: ["0.4"],
+        printable_area: ["0x0", "220x0", "220x220", "0x220"],
+      });
+      const { read, first } = catalogue();
+      expect(
+        read.vendors[0].models[0].variants.map((v: any) => [v.preset, v.nozzle, v.nozzleInferred ?? false]),
+      ).toEqual([
+        ["Acme One Basic", "0.4", true],
+        ["Acme One Standard", "0.4", false],
+      ]);
+      expect(first.slicers.orcaslicer[0].presets["0.4"].map((p: any) => p.name)).toEqual([
+        "Acme One Standard",
+        "Acme One Basic",
+      ]);
+      expect(first.bed).toMatchObject({ shape: "rectangle", x: 220, y: 220 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -1815,13 +1882,21 @@ describe("the catalogue generator", () => {
         instantiation: "true",
         compatible_printers_condition: [],
       });
+      // The slicer reads no further than a list it refuses, which filament_type sorts after: the refused filaments
+      // take their type from a parent.
+      write("Acme/filament/PLA base.json", {
+        type: "filament",
+        name: "PLA base",
+        instantiation: "false",
+        filament_type: ["PLA"],
+      });
       // Its printers in a list of mixed items, which the slicer refuses, beside a condition of empty text, which
       // restricts nothing: not one for every printer either.
       write("Acme/filament/Refused printers.json", {
         type: "filament",
         name: "Refused printers",
+        inherits: "PLA base",
         instantiation: "true",
-        filament_type: ["PLA"],
         compatible_printers: ["Acme One 0.4", true],
         compatible_printers_condition: [],
       });
@@ -1846,15 +1921,15 @@ describe("the catalogue generator", () => {
       write("Acme/filament/Refused.json", {
         type: "filament",
         name: "Refused filament",
+        inherits: "PLA base",
         instantiation: "true",
-        filament_type: ["PLA"],
         compatible_printers_condition: ["false", true],
       });
       // Its printers in a list the slicer refuses beside a condition every printer meets: the condition doesn't stand
       // in for the list, so it's for no printer either, but unread.
       for (const [kind, extra] of [
         ["process", {}],
-        ["filament", { filament_type: ["PLA"] }],
+        ["filament", { inherits: "PLA base" }],
       ] as const)
         write(`Acme/${kind}/Refused over a condition.json`, {
           type: kind,
@@ -2134,6 +2209,12 @@ max_print_height = -1mm
 printer_model = ONE
 nozzle_diameter = 1e309
 
+[printer:Acme One escaped]
+printer_model = ONE
+printer_variant = 0\\.6
+nozzle_diameter = 0.4
+default_print_profile = Fine\\ PLA
+
 [print:Layer]
 compatible_printers_condition = layer_height == 0.2
 
@@ -2151,7 +2232,11 @@ compatible_printers_condition = true
         ["Acme One overflow", "0.4", ["Any"]],
         // A size past a double's range, which conditions read as its end, 1.797…e308: no size.
         ["Acme One huge", null, ["Any"]],
+        // Its variant as conditions read it, 0.6, not the 0.4 of its nozzle.
+        ["Acme One escaped", "0.6", ["Any"]],
       ]);
+      // Its default print's name as the slicer reads it.
+      expect(variants[5].defaultProcess).toBe("Fine PLA");
       // A bed it can't read, one point at 0,0, of no size: none.
       expect(variants[2].bed).toBeNull();
       // A corner past a double's range, which conditions read as its end, isn't one of the bed; a height below

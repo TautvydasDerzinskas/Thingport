@@ -212,9 +212,9 @@ export function readPrusaProfiles(sourceDir) {
       }
       model.variants.push({
         preset: name,
-        // Its variant as it names it where that says a size ("0.6", "HF0.4"), else its first nozzle's ("HS"), where
-        // that's a size (-0.4mm and 1e309 aren't: nozzleName).
-        nozzle: (nozzleName(keys.printer_variant) && keys.printer_variant) || nozzleName(sizes[0]),
+        // Its variant as its conditions read it (`0\\.6` is 0.6) where that says a size ("0.6", "HF0.4"), else its first
+        // nozzle's ("HS"), where that's a size (-0.4mm and 1e309 aren't: nozzleName).
+        nozzle: (nozzleName(settings.printer_variant) && settings.printer_variant) || nozzleName(sizes[0]),
         extruders,
         // Its corners as its conditions read them (`250mmx0` is 250,0), from the same text.
         bed: bedGeometry(slicerPoints(String(keys.bed_shape ?? PRUSA_PRINTER_DEFAULTS.bed_shape).trim())),
@@ -230,7 +230,8 @@ export function readPrusaProfiles(sourceDir) {
         // As its conditions read it.
         relativeE: settings.use_relative_e_distances === true,
         structure: null,
-        defaultProcess: keys.default_print_profile || null,
+        // As the slicer reads the name (`Fine\\ PLA` is Fine PLA), which its prints go by.
+        defaultProcess: settings.default_print_profile || null,
         processes: fits
           .map((p) => ({
             name: p,

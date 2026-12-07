@@ -359,7 +359,7 @@ function assignInstancesToPlates(sourcePlates: PlateSettings[], emitted: OutBuil
     const idx = remaining.findIndex(
       (item) =>
         item.sourcePath === null &&
-        item.sourceObjectId === String(sourceObjectId) &&
+        sameId(item.sourceObjectId, sourceObjectId) &&
         item.sourceInstanceId === sourceInstanceId,
     );
     return idx < 0 ? null : remaining.splice(idx, 1)[0];
@@ -512,18 +512,23 @@ export function flattenProject({
     : root.objects.map((o) => ({ objectid: o.id, transform: null, printable: "1", instanceId: 0 }));
   if (!items.length) throw new Error(NO_MODEL);
 
+  // The settings rows by their ids as the slicers read them (`01` is 1), a file's key by its id after the last `#`
+  // (fileObjectKey); the first of two that read as one.
+  const rows = new Map<string, ObjectSettings>();
+  for (const [key, row] of Object.entries(modelSettings)) {
+    const at = key.lastIndexOf("#");
+    const canonical = at < 0 ? canonicalId(key) : `${key.slice(0, at + 1)}${canonicalId(key.slice(at + 1))}`;
+    if (!rows.has(canonical)) rows.set(canonical, row);
+  }
+
   for (const item of items) {
     // An item names its object by id in its own model file, the root one unless it says another (one that isn't there
     // is refused). Its settings row goes by the id alone, as Bambu Studio finds it (and the check:
     // threeMfCheck/layout.ts), whichever file the object is in; a plain package's for an object in another file goes by
     // the file too (fileObjectKey), as two files can hold objects of one id.
-    // A plain package keys its rows by the id as the slicers read it (`01` is 1); Bambu's, as its config writes it.
     const itemPath = item.path ?? rootPath;
-    const ids = [...new Set([canonicalId(item.objectid), String(item.objectid)])];
-    const wrapper: Partial<ObjectSettings> =
-      ids.map((id) => modelSettings[fileObjectKey(itemPath, id)]).find(Boolean) ||
-      ids.map((id) => modelSettings[id]).find(Boolean) ||
-      {};
+    const itemId = canonicalId(item.objectid);
+    const wrapper: Partial<ObjectSettings> = rows.get(fileObjectKey(itemPath, itemId)) || rows.get(itemId) || {};
     const own = wrapper.settings ?? {};
     const resolved = resolveTarget(parsedModels, rootPath, itemPath, item.objectid, item.transform, new Set());
     if (!resolved) continue;

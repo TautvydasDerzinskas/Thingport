@@ -712,6 +712,8 @@ describe("eufyMake Studio presets", () => {
       "retract_layer_change = true",
       // An option 2.5 hasn't got, which the bundle gives as the release types it: true or false.
       "autoemit_temperature_commands = 1",
+      // A number or a percent of another, read as far as it's a number where it isn't a percent.
+      "first_layer_height = 0.2mm",
       "[print:Second]",
       "layer_height = 0.2",
       "compatible_printers_condition = wipe[1 + 0] == false",
@@ -730,12 +732,16 @@ describe("eufyMake Studio presets", () => {
       "[print:Emits]",
       "layer_height = 0.2",
       "compatible_printers_condition = autoemit_temperature_commands == true",
+      "[print:First layer]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = first_layer_height == 0.2 and first_layer_height + 0.1 == 0.3",
       "[filament:F]",
       "filament_type = PLA",
     ]);
     expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual([
       "Emits",
       "First",
+      "First layer",
       "Text",
       "Words",
     ]);

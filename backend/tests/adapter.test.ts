@@ -1005,6 +1005,16 @@ describe("the PrusaSlicer copy's objects", () => {
     // The root file's item on plate 1, the other file's after it on the last: none is plate 2's.
     const { report } = await generate(input, { output: "prusa" });
     expect(report).toMatchObject({ stats: { plates: 1 } });
+    // Items naming `2` and `02` are one object's two, as the slicers read the ids: plate 2 keeps the second.
+    const padded = await projectZip({
+      root: triangleMesh("2", 100),
+      build: `<item objectid="2" printable="1"/><item objectid="02" printable="1"/>`,
+      meshes: "",
+      objects: plate(1, "2", 0) + plate(2, "2", 1),
+    });
+    const paddedRoot = await readOut(await JSZip.loadAsync(padded), "3D/3dmodel.model");
+    expect(parseModelXml(paddedRoot).buildItems.map((item) => item.instanceId)).toEqual([0, 1]);
+    expect((await generate(padded, { output: "prusa" })).report).toMatchObject({ stats: { plates: 2 } });
     // Plate 2 names an object 2, which only another file's item places: not that one, which goes on the last plate.
     const elsewhere = await projectZip({
       root: triangleMesh("3", 100),
@@ -1147,6 +1157,17 @@ describe("the PrusaSlicer copy's objects", () => {
     });
     const { zip: partedZip } = await generate(parted, { output: "prusa" });
     expect(volumesOf(await readOut(partedZip, "Metadata/Slic3r_PE_model.config"))).toEqual([
+      expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
+    ]);
+    // Its row by the id as Bambu Studio reads it: `01` is the object an item's `1` names.
+    const padded = await projectZip({
+      root: triangleMesh("01"),
+      build: `<item objectid="1" printable="1"/>`,
+      meshes: "",
+      objects: `<object id="01"><metadata key="name" value="Padded"/><metadata key="extruder" value="2"/></object>`,
+    });
+    const { zip: paddedZip } = await generate(padded, { output: "prusa" });
+    expect(volumesOf(await readOut(paddedZip, "Metadata/Slic3r_PE_model.config"))).toEqual([
       expect.objectContaining({ volume_type: "ModelPart", extruder: "2" }),
     ]);
   });
