@@ -11,10 +11,13 @@ export const withScheme = (value: string) => {
   return HOST_WITH_PORT.test(trimmed) || !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? `https://${trimmed}` : trimmed;
 };
 
+/** The longest link the server keeps (PROFILE_LINK_MAX_LENGTH), counted with the scheme withScheme adds. */
+export const LINK_MAX_LENGTH = 500;
+
 /** What the backend takes: a web address, http or https -- never a javascript: one, which would run when opened. */
 export const isWebAddress = (value: string) => {
   // The server's webAddress (routes/profile.ts) refuses, as here, a space and a missing "//", which URL parsers let by.
-  if (/\s/.test(value) || !/^https?:\/\//i.test(value)) return false;
+  if (/\s/.test(value) || !/^https?:\/\//i.test(value) || value.trim().length > LINK_MAX_LENGTH) return false;
   try {
     return ["http:", "https:"].includes(new URL(value).protocol);
   } catch {

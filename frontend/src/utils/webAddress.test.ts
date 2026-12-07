@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWebAddress, withScheme } from "./webAddress";
+import { isWebAddress, LINK_MAX_LENGTH, withScheme } from "./webAddress";
 
 describe("withScheme", () => {
   it("adds https:// to an address pasted without one", () => {
@@ -53,5 +53,12 @@ describe("isWebAddress", () => {
 
   it("refuses http: or https: without the slashes, as the server does", () => {
     expect(isWebAddress("https:example.com/shop")).toBe(false);
+  });
+
+  it("refuses one longer than the server keeps, counting the scheme added to what was typed", () => {
+    const typed = `example.com/${"a".repeat(LINK_MAX_LENGTH - "https://example.com/".length + 1)}`;
+    expect(typed.length).toBeLessThanOrEqual(LINK_MAX_LENGTH);
+    expect(isWebAddress(withScheme(typed))).toBe(false);
+    expect(isWebAddress(withScheme(typed.slice(0, -1)))).toBe(true);
   });
 });

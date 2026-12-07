@@ -835,10 +835,16 @@ describe("an author's page on the provider", () => {
   });
 
   it("passes over a link the site's parsers can't read, rather than fail", () => {
-    const links = ["https://www.printables.com/@%/collections/liked", "https://www.printables.com/@maker_4242"];
-    expect(authorProfileUrl({ provider: "printables", externalId: "1", links })).toBe(
-      "https://www.printables.com/@maker_4242",
-    );
+    // A likes page whose nickname is a broken escape: Cults3D's parsers decode it, and throw.
+    const links = ["https://cults3d.com/en/users/%E0%A4%A/likes", "https://cults3d.com/en/users/maker_4242"];
+    expect(() => URLS.cults3d.parseList(links[0])).toThrow("URI malformed");
+    expect(authorProfileUrl({ provider: "cults3d", externalId: "1", links })).toBe(links[1]);
+  });
+
+  it("isn't built from an id that isn't one plain segment of the page's path", () => {
+    const built = (externalId: string) => authorProfileUrl({ provider: "makerworld", externalId, links: [] });
+    expect(built("1/../../models")).toBeNull();
+    expect(built("12345")).toBe(URLS.makerworld.authorUrl!("12345"));
   });
 
   it("has none for a site it doesn't know", () => {

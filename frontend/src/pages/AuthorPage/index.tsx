@@ -96,6 +96,8 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const linkageSeen = useRef(0);
   // The author on screen, for a save that comes back after the page has moved on to another.
   const shownAuthorId = useRef(authorId);
+  // False once the page is gone, as when a renewed session puts up a new one: its reads' failures are no longer its.
+  const mounted = useRef(true);
   // The reads started before the page came to its author this time. One of those that comes back now is dropped: the
   // copy on screen may be another author's then, with nothing from this visit to weigh it against.
   const readsBeforeVisit = useRef(0);
@@ -191,9 +193,11 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) unconfirmedSince.current = null;
   };
 
-  // Whether the failure is the page's: not when a later read is on its way, or the page has left the author.
+  // Whether the failure is the page's: not when a later read is on its way, or the page has left the author or gone.
+  // Asked before a 401 is passed on: one from a page a renewed session replaced would ask to renew it again.
   const authorReadFailed = (read: number, id: string, err: unknown) => {
-    if (handleError(err) || read !== authorReads.current || id !== shownAuthorId.current) return false;
+    if (!mounted.current || read !== authorReads.current || id !== shownAuthorId.current) return false;
+    if (handleError(err)) return false;
     if (unconfirmedSince.current !== null && read > unconfirmedSince.current) offerRefreshRetry(id);
     return true;
   };
@@ -211,6 +215,13 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       },
     );
   };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     shownAuthorId.current = authorId;

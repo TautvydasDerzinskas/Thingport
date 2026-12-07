@@ -8,7 +8,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import { AuthorSaveError, authorsApi, type Author, type AuthorPatch } from "../../api/authors";
 import { UnauthorizedError } from "../../api/client";
 import { newLocalId } from "../../utils/localId";
-import { isWebAddress, withScheme } from "../../utils/webAddress";
+import { isWebAddress, LINK_MAX_LENGTH, withScheme } from "../../utils/webAddress";
 import { SectionLabel } from "../../components/Layout/ConfigurationDialog/parts";
 import TextField from "@mui/material/TextField";
 import { BIO_MAX_LENGTH, PROFILE_LINKS_MAX } from "../../constants/profileCovers";
@@ -202,7 +202,7 @@ export default function EditAuthorDialog({
                         },
                         htmlInput: {
                           inputMode: "url",
-                          maxLength: 500,
+                          maxLength: LINK_MAX_LENGTH,
                           "aria-label": t("models:author.editProfile.linkLabel", { n: index + 1 }),
                         },
                       }}
