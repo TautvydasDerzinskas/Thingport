@@ -238,16 +238,17 @@ function enumKeys(text, constants = new Map()) {
 
 /** Each enum's names by the value each stands for: where two share one, the one sorting last, as
  *  enum_names_from_keys_map leaves it, iterating a std::map. Values are compared by their numbers where `numbers`
- *  (enumConstants) has them, so an alias (`alias = first`) shares its value's name, else by the enumerator. An unread
- *  keys map's is null. */
+ *  (enumConstants) has the enum, so an alias (`alias = first`) shares its value's name, else by the enumerator. An
+ *  unread keys map's is null, and so is one naming a value whose number the header has but can't be read, which may
+ *  be another's alias. */
 function enumNames(text, constants, numbers = new Map()) {
   const enums = new Map();
   for (const [type, keys] of enumKeys(text, constants)) {
-    if (!keys) {
+    const known = numbers.get(type);
+    if (!keys || (known && keys.some(([, value]) => known.has(value) && typeof known.get(value) !== "number"))) {
       enums.set(type, null);
       continue;
     }
-    const known = numbers.get(type);
     const valueOf = (value) => (typeof known?.get(value) === "number" ? known.get(value) : value);
     const last = new Map();
     for (const [name, value] of keys) {
@@ -263,9 +264,27 @@ function enumNames(text, constants, numbers = new Map()) {
   return enums;
 }
 
-/** Each enum the headers define, with the number of each of its values: the one it's given, an earlier value's, or one
- *  past the value before it. A value written another way (hex, a sum) is unknown, as are the ones after it, and so is
- *  every value of an enum two headers define; each throws only where it's needed. */
+/** An integer literal's value as C++ reads one: decimal, hexadecimal (0x), binary (0b) or octal (a leading 0), signed
+ *  or not, with a suffix (u, l, ll); null for anything else. */
+function integerLiteral(text) {
+  const m = /^([+-]?)\s*(0[xX][\da-fA-F]+|0[bB][01]+|0[0-7]*|[1-9]\d*)(?:[uU](?:ll?|LL?)?|(?:ll?|LL?)[uU]?)?$/.exec(
+    text,
+  );
+  if (!m) return null;
+  const [, sign, digits] = m;
+  const value = /^0[xX]/.test(digits)
+    ? Number.parseInt(digits.slice(2), 16)
+    : /^0[bB]/.test(digits)
+      ? Number.parseInt(digits.slice(2), 2)
+      : digits.startsWith("0")
+        ? Number.parseInt(digits, 8)
+        : Number(digits);
+  return sign === "-" ? -value : value;
+}
+
+/** Each enum the headers define, with the number of each of its values: the one it's given (integerLiteral), an earlier
+ *  value's, or one past the value before it. A value written another way (a sum) is unknown, as are the ones after it,
+ *  and so is every value of an enum two headers define; each throws only where it's needed. */
 function enumConstants(headers) {
   const enums = new Map();
   for (const header of headers)
@@ -277,12 +296,7 @@ function enumConstants(headers) {
       for (const item of m[2].split(",").map((s) => s.trim())) {
         const [, name, given] = /^(\w+)\s*(?:=\s*([\s\S]+))?$/.exec(item) ?? [];
         if (!name) continue;
-        const value =
-          given === undefined
-            ? next
-            : /^-?\d+$/.test(given.trim())
-              ? Number(given)
-              : (values.get(given.trim()) ?? null);
+        const value = given === undefined ? next : (integerLiteral(given.trim()) ?? values.get(given.trim()) ?? null);
         values.set(name, value);
         next = value === null ? null : value + 1;
       }

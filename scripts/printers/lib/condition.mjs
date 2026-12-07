@@ -22,21 +22,20 @@ function literalText(quoted) {
   });
 }
 
-// The largest whole number Boost Spirit's real parser gathers a double's digits in (an unsigned 64-bit one).
+// The largest whole number Boost Spirit's real parser gathers a double's digits in (an unsigned 64-bit one), and how
+// many of the whole part's it gathers (a double's max_digits10, 17), leading zeros among them.
 const ACCUMULATOR_MAX = 2n ** 64n - 1n;
+const WHOLE_DIGITS = 17;
 
-/** Whether the parsers' Boost Spirit (1.83, 1.84) reads a fraction literal (strict_double): its digits gathered into a
- *  whole number as far as it holds them, the whole part's others counted and the fraction's dropped, then scaled by
- *  ten to the exponent, plus those counted, less the fraction digits gathered; a scale past 308, or under -614, it
- *  refuses (real_impl.hpp's scale). One that overflows within that reads as infinity, as it does in C++. */
+/** Whether the parsers' Boost Spirit (1.83, 1.84) reads a fraction literal (strict_double): the whole part's first 17
+ *  digits gathered into a whole number and its others counted, then the fraction's as far as that holds them, unless
+ *  some were counted; then scaled by ten to the exponent, plus those counted, less the fraction digits gathered. A
+ *  scale past 308, or under -614, it refuses (real_impl.hpp's scale). One that overflows within that reads as
+ *  infinity, as it does in C++. */
 function fractionReads(literal) {
   const [, whole, fraction = "", exponent = "0"] = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(literal);
-  let digits = 0n;
-  let excess = 0;
-  for (const d of whole) {
-    if (excess || digits * 10n + BigInt(d) > ACCUMULATOR_MAX) excess++;
-    else digits = digits * 10n + BigInt(d);
-  }
+  const excess = Math.max(0, whole.length - WHOLE_DIGITS);
+  let digits = BigInt(whole.slice(0, WHOLE_DIGITS) || "0");
   let gathered = 0;
   if (!excess)
     for (const d of fraction) {

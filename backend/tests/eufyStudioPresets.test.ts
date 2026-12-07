@@ -701,7 +701,7 @@ describe("eufyMake Studio presets", () => {
     expect(below.printers[0].height).toBeNull();
   });
 
-  it("reads a true-or-false list's items and a single text as PrusaSlicer types them", () => {
+  it("reads a true-or-false list's items, one eufyMake adds, and a single text as PrusaSlicer types them", () => {
     // `1,` is one item, which an index past it reads; `0.20` a text where the option is one.
     const bundle = built([
       ...PRINTER,
@@ -710,6 +710,8 @@ describe("eufyMake Studio presets", () => {
       // As a system bundle loads them: on is true, true isn't.
       "use_relative_e_distances = on",
       "retract_layer_change = true",
+      // An option 2.5 hasn't got, which the bundle gives as the release types it: true or false.
+      "autoemit_temperature_commands = 1",
       "[print:Second]",
       "layer_height = 0.2",
       "compatible_printers_condition = wipe[1 + 0] == false",
@@ -725,10 +727,18 @@ describe("eufyMake Studio presets", () => {
       "[print:Words]",
       "layer_height = 0.2",
       "compatible_printers_condition = use_relative_e_distances and retract_layer_change[0] == false",
+      "[print:Emits]",
+      "layer_height = 0.2",
+      "compatible_printers_condition = autoemit_temperature_commands == true",
       "[filament:F]",
       "filament_type = PLA",
     ]);
-    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual(["First", "Text", "Words"]);
+    expect(bundle.printers[0].prints.map((print: { name: string }) => print.name)).toEqual([
+      "Emits",
+      "First",
+      "Text",
+      "Words",
+    ]);
     expect(bundle.unreadable).toEqual([]);
     // Saved as the conditions read it, too.
     expect(bundle.configs.printer.common.print_host).toBe("0.20");

@@ -158,12 +158,15 @@ describe("the catalogue generator", () => {
     // 1e308) and at least 10^-614, a whole number an int.
     expect(test("nozzle_diameter[0] <= 1e308 and 0.1e309 > 1 and num_extruders > 1e-614")).toBe(true);
     expect(test("nozzle_diameter[2147483647] == 0.4")).toBe(true);
-    // Digits past 64 bits in the whole part are counted into the scale: 1 followed by 20 zeros, then e308, is past.
+    // A whole part's digits past 17, leading zeros counted, are counted into the scale: 1 and 17 zeros, then e308, is
+    // past, and so is a 1 after 17 zeros; 1 and 16 zeros isn't.
+    expect(test(`num_extruders < 1${"0".repeat(16)}e308`)).toBe(true);
     for (const src of [
       "nozzle_diameter[0] <= 1e309",
       "num_extruders > 1e-615",
       "nozzle_diameter[2147483648] == 0.4",
-      `num_extruders < 1${"0".repeat(20)}e308`,
+      `num_extruders < 1${"0".repeat(17)}e308`,
+      `num_extruders < ${"0".repeat(17)}1e308`,
     ])
       expect(() => test(src)).toThrow(/number out of range/);
     // And, or and not only take true or false values; a condition holds only where it comes to true.
@@ -559,6 +562,19 @@ describe("the catalogue generator", () => {
       side: "z",
       other_side: "z",
     });
+    // A number written as C++ reads it, in hexadecimal or octal too (010 is 8, not 10).
+    for (const numbers of [
+      "sFirst = 0x0, sAlias = sFirst, sUnnamed = 00",
+      "sFirst = 010, sAlias = sFirst, sUnnamed = 8u",
+    ])
+      expect(Object.fromEntries(printerDefaults(config, preset, [`enum Side { ${numbers} };`]).defaults)).toEqual({
+        side: "z",
+        other_side: "z",
+      });
+    // One it can't read leaves which names share a value unknown: refused, not named by a guess.
+    expect(() =>
+      printerDefaults(config, preset, ["enum Side { sFirst = 1 - 1, sAlias = sFirst, sUnnamed = 0 };"]),
+    ).toThrow(/side: can't read the names of Side/);
     // So where a header PrintConfig.hpp includes defines the enum, as the tables are read from a slicer's files.
     const files: Record<string, string> = {
       "PrintConfig.cpp": config,
@@ -658,6 +674,7 @@ describe("the catalogue generator", () => {
       static const t_config_enum_values s_keys_map_ExtruderType = { { "Direct Drive", etDirectDrive }, { "Bowden", etBowden } };
       static t_config_enum_values s_keys_map_NozzleVolumeType { { "Standard", int(NozzleVolumeType::nvtStandard) }, { "Hybrid", nvtHybrid }, { "E3D", nvtE3D } };
       static t_config_enum_values s_keys_map_Hex { { "a", hexA }, { "b", hexB } };
+      static t_config_enum_values s_keys_map_Shift { { "a", shA }, { "b", shB } };
       ${keys}
       PrintConfigDef::PrintConfigDef() {}
       void PrintConfigDef::init_fff_params() {
@@ -676,7 +693,8 @@ describe("the catalogue generator", () => {
         nvtHybrid = 3,
         /* skipped */ nvtE3D = nvtStandard,
       };
-      enum Hex { hexA = 0x1, hexB };`,
+      enum Hex { hexA = 0x1, hexB };
+      enum Shift { shA = 1 << 0, shB };`,
       "enum Twice { twA }; enum Twice { twA };",
     ];
     // Given, an earlier value's, or one past the value before; only lists of enums.
@@ -691,14 +709,18 @@ describe("the catalogue generator", () => {
         ["E3D", 0],
       ],
     });
-    // One it can't read, or can't tell from another of the name, stops it where a list needs it.
-    const hex = 'def = this->add("hex", coEnums); def->enum_keys_map = &ConfigOptionEnum<Hex>::get_enum_values();';
-    expect(() =>
-      enumListValues(
-        config("").replace("void PrintConfigDef::handle_legacy", `${hex}\nvoid PrintConfigDef::handle_legacy`),
-        headers,
-      ),
-    ).toThrow(/can't read the number of Hex::hexA/);
+    // A number as C++ reads it, hexadecimal too. One it can't read (a shift), or can't tell from another of the name,
+    // stops it where a list needs it.
+    const list = (type: string) =>
+      config("").replace(
+        "void PrintConfigDef::handle_legacy",
+        `def = this->add("${type.toLowerCase()}", coEnums); def->enum_keys_map = &ConfigOptionEnum<${type}>::get_enum_values();\nvoid PrintConfigDef::handle_legacy`,
+      );
+    expect(enumListValues(list("Hex"), headers).get("hex")).toEqual([
+      ["a", 1],
+      ["b", 2],
+    ]);
+    expect(() => enumListValues(list("Shift"), headers)).toThrow(/can't read the number of Shift::shA/);
     const twice = config('static const t_config_enum_values s_keys_map_Twice = { { "a", twA } };').replace(
       "void PrintConfigDef::handle_legacy",
       'def = this->add("twice", coEnums); def->enum_keys_map = &ConfigOptionEnum<Twice>::get_enum_values();\nvoid PrintConfigDef::handle_legacy',
@@ -1158,7 +1180,7 @@ describe("the catalogue generator", () => {
     }
   });
 
-  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode, height and bed as its conditions do", () => {
+  it("reads a printer list of empty text as naming none, and an Orca printer's extrusion mode, height, bed and defaults as its conditions do", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orca-blank-"));
     const write = (file: string, json: object) => {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -1171,7 +1193,17 @@ describe("the catalogue generator", () => {
       });
       write("Acme/machine/Acme One.json", { type: "machine_model", name: "Acme One" });
       for (const [name, relative, height, bed] of [
-        ["Acme One 0.4", "1,0", "250mm", { printable_area: "0x0,250mmx0,250mmx210,0x210" }],
+        [
+          "Acme One 0.4",
+          "1,0",
+          "250mm",
+          {
+            printable_area: "0x0,250mmx0,250mmx210,0x210",
+            // A single text unescaped (`Blank\ list` is Blank list), a list of text at its semicolons.
+            default_print_profile: "Blank\\ list",
+            default_filament_profile: "Blank filament;Other",
+          },
+        ],
         // An exclusion holding a `;`, which OrcaSlicer refuses.
         ["Acme One absolute", "0", "high", { bed_exclude_area: "0x0,20x0,20x20;0x20" }],
         ["Acme One words", "true", "-5", { bed_exclude_area: ["0x0", "20mmx0", "20mmx20", "0x20"] }],
@@ -1215,6 +1247,8 @@ describe("the catalogue generator", () => {
         ["Acme One absolute", ["Blank list"], false, null],
         ["Acme One words", ["Blank list"], null, null],
       ]);
+      expect([variants[0].defaultProcess, variants[0].defaultFilament]).toEqual(["Blank list", "Blank filament"]);
+      expect([variants[1].defaultProcess, variants[1].defaultFilament]).toEqual([null, null]);
       // Its corners as the slicer reads them, `250mm` 250, not dropped; an exclusion it refuses is none.
       expect(variants[0].bed).toMatchObject({ shape: "rectangle", x: 250, y: 210 });
       expect(variants.map((v: any) => v.exclude)).toEqual([

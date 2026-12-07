@@ -502,7 +502,9 @@ function settingsEnv(keys) {
     // A percent of another setting isn't worked out here: a condition naming it is one it can't read.
     if (FLOAT_OR_PERCENT.has(key) && value.endsWith("%")) continue;
     const items = value.split(",").map((item) => item.trim().replace(/%$/, ""));
-    if (BOOLEANS.has(key)) {
+    // One of the release's true-or-false options too, which the bundle gives beside 2.5's (enable_dynamic_fan_speeds)
+    // and a condition types so (placeholderType).
+    if (BOOLEANS.has(key) || /^coBools?$/.test(placeholderType(key) ?? "")) {
       // As the slicer loads its bundle (prusaBool): items at commas, none after a trailing one (`1,` is one), `on`
       // true and `true` not, a printer's or print's list defaulting to false (only a filament's, cooling, defaults to
       // true, which no condition reads). One it refuses is left out, so a condition naming it isn't read.

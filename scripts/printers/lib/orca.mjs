@@ -696,11 +696,16 @@ export function readOrcaProfiles(sourceDir, source) {
             ? settings.use_relative_e_distances
             : null,
         structure: first(r.printer_structure) ?? null,
-        defaultProcess: first(r.default_print_profile) ?? null,
+        // Its default print and filament as the slicer reads them (`Fine\\ PLA` is Fine PLA, `A;B` two filaments), the
+        // names its lists go by: none where it gives none, or none the slicer can read.
+        defaultProcess:
+          r.default_print_profile != null && typeof settings.default_print_profile === "string"
+            ? settings.default_print_profile || null
+            : null,
         processes: fits
           .map((p) => ({ name: p.name, layerHeight: p.layerHeight }))
           .sort((a, b) => (a.layerHeight ?? 0) - (b.layerHeight ?? 0) || a.name.localeCompare(b.name)),
-        defaultFilament: first(r.default_filament_profile) ?? null,
+        defaultFilament: r.default_filament_profile != null ? settings.default_filament_profile?.[0] || null : null,
         filaments: filamentChoices(listed.filter(goesWith)),
         multiMaterial: [
           String(r.is_support_multi_box) === "1" && "QIDI Box",
