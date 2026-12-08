@@ -4,8 +4,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 
-/** `isLink`: a Unix symbolic link stored in the zip, whose "contents" are the path it points at. */
-export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean; isLink?: boolean };
+export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean };
 
 const S_IFMT = 0o170000;
 const S_IFLNK = 0o120000;
@@ -19,7 +18,7 @@ function openZip(filePath: string): Promise<yauzl.ZipFile> {
   });
 }
 
-/** A symbolic link, never read as a file. Made on Unix or macOS (the high byte of "version made by" is 3 or 19), a
+/** A symbolic link, whose "contents" are the path it points at: never listed or read. Made on Unix or macOS (the high byte of "version made by" is 3 or 19), a
  *  member's mode is in the attributes' top half. */
 function isLinkEntry(entry: yauzl.Entry): boolean {
   const host = entry.versionMadeBy >> 8;
@@ -32,8 +31,8 @@ export async function listZipEntries(filePath: string): Promise<ZipEntryInfo[]> 
     const entries: ZipEntryInfo[] = [];
     zipfile.on("entry", (entry) => {
       const isDirectory = entry.fileName.endsWith("/");
-      const isLink = isLinkEntry(entry);
-      entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory, ...(isLink ? { isLink } : {}) });
+      // A link is never read, so it isn't listed either: a caller reading all it lists would fail on it.
+      if (!isLinkEntry(entry)) entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory });
       zipfile.readEntry();
     });
     zipfile.on("end", () => {

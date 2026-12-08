@@ -149,6 +149,20 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("unpacks a zip's files and passes over a link stored beside them, never reading it", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const zip = new JSZip();
+    zip.file("a.stl", STL);
+    // A Unix symbolic link: its mode in the attributes' top half, its "contents" the path it points at.
+    zip.file("b.stl", "/etc/passwd", { unixPermissions: 0o120777 });
+    put("Zip With Link.zip", await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" }));
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect((await printsNamed("Zip With Link"))[0].plates.map((plate) => plate.filename)).toEqual(["a.stl"]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("saves nothing twice when a run is cut off after its models were saved, a zip feeding several included", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "separate" });
