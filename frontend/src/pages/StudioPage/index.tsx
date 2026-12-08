@@ -1345,6 +1345,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
               openPrintTab();
             }}
             onShowProfile={setPrintTarget}
+            printProfile={printGroup?.id}
             onOpenProperties={() => revealPanel("properties")}
             onExportPlate={(plate) => void downloadDesign({ format: "stl", plate })}
             onArrange={(plate) => {

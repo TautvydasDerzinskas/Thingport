@@ -102,6 +102,9 @@ type Props = {
   onEditProfile: (id: string, plateId?: string) => void;
   /** A profile with no plates picked: the Print panel shows it, as it shows the profile of a plate picked. */
   onShowProfile: (id: string) => void;
+  /** The profile the Print panel shows, as the page keeps it, so a profile picked outlives this panel moving. It's
+   *  the one shown picked, and edged in Print's colour; without it, the one holding the plate in view. */
+  printProfile?: string;
   /** An object double-clicked, or Enter on it: Properties opens on it (it's selected by then). */
   onOpenProperties: () => void;
   onArrange: (id: string) => void;
@@ -568,6 +571,7 @@ export default function ObjectsPanel({
   onChangePlate,
   onEditProfile,
   onShowProfile,
+  printProfile,
   onOpenProperties,
   onArrange,
   onExportPlate,
@@ -591,7 +595,6 @@ export default function ObjectsPanel({
   const [plateDialog, setPlateDialog] = useState<{ kind: "create" | "rename"; id: string } | null>(null);
   const [profileDialog, setProfileDialog] = useState<{ id?: string } | null>(null);
   const [profileMenu, setProfileMenu] = useState<{ id: string; anchor: MenuAnchor } | null>(null);
-  const [emptySelection, setEmptySelection] = useState<{ profileId: string; activePlate: string } | null>(null);
   const plates = document ? studioPlates(document) : [];
   const profiles = document ? studioProfiles(document) : [];
   const platesOf = (id: string) => plates.filter((plate) => profileOf(plate) === id);
@@ -604,14 +607,8 @@ export default function ObjectsPanel({
     };
   };
   const activeProfile = profileOf(plates.find((plate) => plate.id === activePlate));
-  const emptyProfile =
-    emptySelection?.activePlate === activePlate &&
-    profiles.some((profile) => profile.id === emptySelection.profileId) &&
-    !platesOf(emptySelection.profileId).length
-      ? emptySelection.profileId
-      : null;
-  if (emptySelection && !emptyProfile) setEmptySelection(null);
-  const selectedProfile = emptyProfile ?? activeProfile;
+  const selectedProfile =
+    printProfile && profiles.some((profile) => profile.id === printProfile) ? printProfile : activeProfile;
   const rootsByPlate = new Map<string, Feature[]>();
   if (document) {
     for (const feature of topLevel(document)) {
@@ -692,7 +689,6 @@ export default function ObjectsPanel({
     setBranchExpansion((prev) => ({ ...prev, [id]: expanded }));
   };
   const activatePlate = (id: string, profileId: string) => {
-    setEmptySelection(null);
     expandBranch(profileId, true);
     expandBranch(id, true);
     onChangePlate(id);
@@ -739,7 +735,6 @@ export default function ObjectsPanel({
           tabIndex={editing || children.length ? 0 : -1}
           onClick={(event) => {
             if (editing) {
-              setEmptySelection(null);
               onSelect(plateId, feature.id, event.shiftKey || event.metaKey || event.ctrlKey);
             } else if (children.length) toggle(feature.id);
           }}
@@ -943,11 +938,9 @@ export default function ObjectsPanel({
                   onActivate={() => {
                     expandBranch(profile.id, true);
                     if (!children.length) {
-                      setEmptySelection({ profileId: profile.id, activePlate });
                       onShowProfile(profile.id);
                     } else if (active) {
                       // Back from an empty profile picked meanwhile: Print shows this one again too.
-                      setEmptySelection(null);
                       onShowProfile(profile.id);
                     } else {
                       const first = children.find((plate) => !plate.hidden) ?? children[0];
