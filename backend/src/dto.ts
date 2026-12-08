@@ -45,6 +45,7 @@ import type { ImportOutcome } from "./services/modelNotifications";
 import { capsOf, kindOfStored, type Caps, type FileRole, type Kind } from "./files/kinds";
 import { withPlace } from "./modelFiles/pending";
 import { authorProfileUrl, storedProfilePage } from "./services/authorProfileUrl";
+import { primaryFile } from "./modelFiles/standAlone";
 
 export type UserOut = {
   id: string;
@@ -185,6 +186,17 @@ export type PrintFileOut = {
   caps: Caps;
 };
 
+/** The file a model's main action is about (modelFiles/standAlone.ts). */
+export type PrimaryFileOut = {
+  id: string;
+  /** A plate, or for a model with no plates a script or CAD source kept beside them. */
+  role: "plate" | "supporting";
+  filename: string;
+  url: string;
+  content_kind: Kind;
+  caps: Caps;
+};
+
 export type PreviewImageOut = {
   id: string;
   position: number;
@@ -241,6 +253,9 @@ export type PrintOut = {
   /** Any plate carries colours of its own; see PlateOut.own_colors. */
   own_colors: boolean;
   supporting_file_count: number;
+  /** Its first plate; for a model with no plates its first script, else its first CAD source; null for a model of
+   *  pictures alone. What its card shows without a picture, and what its main action is about. */
+  primary_file: PrimaryFileOut | null;
   /** The files kept beside its plates, as GET /print/:id/files lists them, on the detail fetch only: a list of models
    *  carries supporting_file_count instead. */
   supporting_files?: PrintFileOut[];
@@ -455,9 +470,10 @@ export function supportingFilesOut(files: PrintFile[]): PrintFileOut[] {
     .map(toPrintFileOut);
 }
 
-function storageParentDir(plates: Plate[]): string | null {
-  if (!plates.length) return null;
-  const parts = plates[0].storagePath.split("/");
+/** The folder of the model's first file that stands on its own. */
+function storageParentDir(file: { storagePath: string } | undefined): string | null {
+  if (!file) return null;
+  const parts = file.storagePath.split("/");
   parts.pop();
   return parts.join("/") || null;
 }
@@ -482,6 +498,12 @@ export function toPrintOut(
   const placed = withPlace(files);
   const supporting = placed.filter((f) => f.role === "SUPPORTING");
   const supportingCount = supporting.length;
+  const primary = primaryFile({ plates: sortedPlates, files: placed });
+  const primaryRow = primary
+    ? primary.role === "plate"
+      ? sortedPlates.find((plate) => plate.id === primary.id)
+      : supporting.find((file) => file.id === primary.id)
+    : undefined;
   // By the kind table, as the Generative filter counts them: a script named with a leading dot is junk, as macOS's "._"
   // copies are, so it isn't the model's script.
   const generatorScripts = supporting
@@ -562,7 +584,7 @@ export function toPrintOut(
     ai_description_pending: print.aiDescriptionSuggestion !== null,
     ai_description_original: aiDescription?.ai_description_original ?? null,
     created_at: print.createdAt.toISOString(),
-    storage_path: storageParentDir(sortedPlates),
+    storage_path: storageParentDir(primaryRow),
     plates: plateOuts,
     preview_images: previewImageOuts,
     thumb_url: coverThumb ?? plateOuts[0]?.thumb_url ?? null,
@@ -571,6 +593,19 @@ export function toPrintOut(
     render_url: plateOuts.find((plate) => plate.render_url)?.render_url ?? null,
     own_colors: plateOuts.some((plate) => plate.own_colors),
     supporting_file_count: supportingCount,
+    primary_file: primary
+      ? {
+          id: primary.id,
+          role: primary.role,
+          filename: primary.filename,
+          url:
+            primary.role === "plate"
+              ? (plateOuts.find((plate) => plate.id === primary.id)?.url ?? "")
+              : `/print/${print.id}/files/${primary.id}`,
+          content_kind: primary.kind,
+          caps: capsOf(primary.kind, primary.filename, primary.role),
+        }
+      : null,
     generator_scripts: generatorScripts,
     generator_script_withheld: print.generatorScriptWithheld,
     license: licenseOut(print),

@@ -158,7 +158,8 @@ looks: Explore stays fast, and shows a partner's things while it's away.
   isn't copied without it (`files_missing`). The files are fetched into a temporary folder, all of them together no
   bigger than an import (`copy_too_big`, as a ZIP), and only once all of them are there is a model made, with
   `Print.remoteSource` saying where it came from in the same write. It's the same model as the partner's: its files
-  as plates or kept beside them as the partner marks them (by file type, as an upload, from one too old to say), its
+  as plates or kept beside them as the partner marks them (by file type, as an upload, from one too old to say; a model
+  with no plates, standing on a script or CAD file, comes over as one, its files listed with those first), its
   tags, creator, source site and what that site had nothing for, its print profiles as their site described them
   (the 3MF is read here), an author only if this instance knows it already (a partner's word doesn't make one for
   everyone; Fetch missing details fills it), and the copier's own starter category matching its, by names from the top

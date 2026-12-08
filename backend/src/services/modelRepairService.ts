@@ -14,7 +14,14 @@ import {
   type ImportRequestBody,
 } from "./importService";
 import { classifyImportFailure, type ImportFailureReason, type StopReason } from "./importJobRunner";
-import { forgetMissingFilesScan, missingFilesScan, modelFilesMissing, type BrokenModel } from "./missingFilesService";
+import {
+  filesStoodOn,
+  forgetMissingFilesScan,
+  KEPT_FILE_SELECT,
+  missingFilesScan,
+  modelFilesMissing,
+  type BrokenModel,
+} from "./missingFilesService";
 import { deletePrint, pruneWhatModelsLeft } from "./printEditService";
 import { lookAtPrintFiles } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
@@ -145,11 +152,16 @@ async function deleteBroken(userId: string, run: ModelRepairRun): Promise<void> 
     try {
       const print = await prisma.print.findFirst({
         where: { id: model.id, userId },
-        select: { authorId: true, tags: true, plates: { select: { storagePath: true, sourcePath: true } } },
+        select: {
+          authorId: true,
+          tags: true,
+          plates: { select: { storagePath: true, sourcePath: true } },
+          files: { select: KEPT_FILE_SELECT },
+        },
       });
       if (!print) {
         run.skipped++;
-      } else if (!(await modelFilesMissing(print.plates))) {
+      } else if (!(await modelFilesMissing(filesStoodOn(print.plates, print.files)))) {
         // Its files came back while the run worked through the rest -- the volume mounted again, or they were
         // uploaded. A model that is whole again is not this run's to delete.
         run.skipped++;

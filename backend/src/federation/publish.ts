@@ -24,6 +24,7 @@ import { sendStored } from "../utils/sendStored";
 import { originOf } from "./addresses";
 import { canonicalHeaders, keyIdOf } from "./edge";
 import { AP_PREFIX, getRuntime, type Runtime } from "./runtime";
+import { byFolderAndName, standAloneFiles } from "../modelFiles/standAlone";
 
 /** What this instance's people share, as partners read it: the people (a directory), each one's models and public
  *  collections, and their pictures. Only an ACTIVE partner's signed request is answered, and it gets what a signed-in
@@ -357,6 +358,16 @@ const MODEL_SELECT = {
 } satisfies Prisma.PrintSelect;
 type PublishedPrint = Prisma.PrintGetPayload<{ select: typeof MODEL_SELECT }>;
 
+/** The files beside a model's plates in the order they're published, before the cap (P0 4): what a model with no plates
+ *  stands on first, its scripts then its CAD files, then the rest by folder and name. */
+export function filesInOrder(print: PublishedPrint): PublishedPrint["files"] {
+  const standing = print.plates.length
+    ? []
+    : standAloneFiles({ plates: [], files: print.files }).map((file) => file.id);
+  const rank = (id: string) => (standing.includes(id) ? standing.indexOf(id) : standing.length);
+  return print.files.toSorted((a, b) => rank(a.id) - rank(b.id) || byFolderAndName(a, b));
+}
+
 /** One shared model as partners read it. Past what Explore shows, it carries what a copy needs to be the same model
  *  (remoteCopy.ts): its tags, creator, source, starter category, print profiles, files' roles and pictures, each a
  *  `thingport:` term an older partner reads past. */
@@ -441,7 +452,7 @@ function modelDoc(
         "thingport:thumbGenerated": plate.thumbGenerated || undefined,
       };
     }),
-    ...print.files.map((file) => ({ ...document("file", file), "thingport:role": file.role })),
+    ...filesInOrder(print).map((file) => ({ ...document("file", file), "thingport:role": file.role })),
   ].slice(0, MODEL_FILES_MAX);
   const ref = print.categoryId ? refs.get(print.categoryId) : undefined;
   // Only one a partner keeps: names of any length and depth are allowed here, not there.

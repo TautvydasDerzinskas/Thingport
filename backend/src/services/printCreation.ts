@@ -29,7 +29,7 @@ import { newRowId } from "../modelFiles/newId";
 import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
-import { LEGACY, kindOfStored } from "../files/kinds";
+import { LEGACY, kindOfStored, standAloneOf } from "../files/kinds";
 import {
   isJunk,
   keptFileName,
@@ -604,12 +604,12 @@ export async function createPrint(
   // whether it was imported, uploaded beside it, or unpacked from a provider's zip.
   const scripts = plateInputs.filter((input) => isGeneratorScript(input.filename));
   const plates = plateInputs.filter((input) => !isGeneratorScript(input.filename));
-  if (!plates.length) {
-    // A script on its own is answerable, not a bug: it describes a model but holds none, so there is nothing to
-    // show, print or render until something runs it. Attach it to a model instead.
-    if (scripts.length)
-      throw new HttpError(400, "A generator script needs a model to go with: it holds no shape of its own");
-    throw new Error("createPrint requires at least one plate");
+  // With no plate, a model stands on a script or CAD source kept beside them (D4-A, P0 1); one sent as its prepared print
+  // is kept as that, which stands on nothing.
+  const standsOn = (file: NewModelFile) =>
+    file.role !== "PREPARED" && standAloneOf(kindOfStored(file.filename)) === "p0";
+  if (!plates.length && !scripts.length && !files.some(standsOn)) {
+    throw new HttpError(400, "A model needs a model, script or CAD file to stand on", "nothing_stands_alone");
   }
   // categoryId may come straight from a request body, so verify ownership here.
   if (meta.categoryId) {
@@ -650,7 +650,7 @@ export async function createPrint(
       kept.push({ staged: one, mime: file.mime ?? null, folder: normalizeFolder(file.folder), role: file.role });
     }
     // The first plate's print facts, read from its staged file before the turn.
-    const first = staged[0].file ?? plates[0].sourcePath ?? null;
+    const first = staged[0]?.file ?? plates[0]?.sourcePath ?? null;
     const preparedMetadata = first ? await inspectPreparedPrint(first, normalizeFileName(plates[0].filename)) : null;
 
     const key = clientKey ?? importKeys.getStore();

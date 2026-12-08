@@ -6282,7 +6282,9 @@
       "addedToFavorites": "„{{name}}“ zu den Favoriten hinzugefügt",
       "removedFromFavorites": "„{{name}}“ aus den Favoriten entfernt",
       "importedFrom": "Importiert von {{provider}}",
-      "uploadedDirectly": "Direkt in Thingport hochgeladen"
+      "uploadedDirectly": "Direkt in Thingport hochgeladen",
+      "kindScript": "Skript",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Mit einer Plattform verknüpfen",
@@ -6896,7 +6898,8 @@
         "remember": "Für {{slicer}} merken",
         "changeLater": "in der Konfiguration änderbar",
         "open": "Öffnen"
-      }
+      },
+      "addPictures": "Bilder hinzufügen"
     },
     "supporting": {
       "title": "Zusatzdateien",

@@ -6648,7 +6648,9 @@
       "addedToFavorites": "\"{{name}}\" pridėtas prie Mėgstamiausių",
       "removedFromFavorites": "\"{{name}}\" pašalintas iš Mėgstamiausių",
       "importedFrom": "Importuota iš {{provider}}",
-      "uploadedDirectly": "Įkelta tiesiai į Thingport"
+      "uploadedDirectly": "Įkelta tiesiai į Thingport",
+      "kindScript": "Scenarijus",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Susieti su tiekėju",
@@ -7284,7 +7286,8 @@
         "remember": "Įsiminti {{slicer}}",
         "changeLater": "pakeisti galima konfigūracijoje",
         "open": "Atverti"
-      }
+      },
+      "addPictures": "Pridėti nuotraukų"
     },
     "supporting": {
       "title": "Papildomi failai",
