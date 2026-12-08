@@ -4583,14 +4583,38 @@
       },
       "panels": {
         "label": "Panels",
-        "features": "Objects / Plates",
         "properties": "Properties",
         "hide": "Hide {{panel}}",
         "show": "Show {{panel}}",
         "resize": "Resize {{panel}}",
         "resizeHint": "Drag to resize. Double-click for the default width.",
         "print": "Print",
-        "rightPanel": "Properties / Print"
+        "resizeHeight": "Resize {{panel}}",
+        "resizeHeightHint": "Drag to resize. Double-click for the default height.",
+        "split": "Resize {{above}} and {{below}}",
+        "rails": {
+          "left": "Left panels",
+          "right": "Right panels",
+          "bottom": "Bottom panels"
+        },
+        "dragHint": "Drag to another rail, or onto the view to float it",
+        "windowHint": "Drag to move, or onto a rail to dock it",
+        "pin": "Pin beside the rail",
+        "unpin": "Unpin: open over the view",
+        "options": "{{panel}} options",
+        "modes": {
+          "docked": "Pinned beside the rail",
+          "peek": "Open over the view",
+          "floating": "Floating"
+        },
+        "moveTo": {
+          "left": "Left rail",
+          "right": "Right rail",
+          "bottom": "Bottom rail"
+        },
+        "reset": "Reset layout",
+        "dropHere": "Drop here",
+        "dropFloat": "Drop to float it here"
       },
       "viewCube": {
         "label": "View cube: click a face, edge or corner to look from there, drag it to turn the view",
@@ -4933,8 +4957,6 @@
         "noUnit": "None",
         "unit": "Unit",
         "unitOf": "{{name}}'s unit",
-        "pin": "Pin beside Properties",
-        "unpin": "Float over the view",
         "more": "More for {{name}}"
       },
       "check": {

@@ -4792,14 +4792,38 @@
       },
       "panels": {
         "label": "Panneaux",
-        "features": "Objets / Plateaux",
         "properties": "Propriétés",
         "hide": "Masquer {{panel}}",
         "show": "Afficher {{panel}}",
         "resize": "Redimensionner {{panel}}",
         "resizeHint": "Faites glisser pour redimensionner. Double-cliquez pour la largeur par défaut.",
         "print": "Impression",
-        "rightPanel": "Propriétés / Impression"
+        "resizeHeight": "Redimensionner la hauteur de {{panel}}",
+        "resizeHeightHint": "Faites glisser pour redimensionner. Double-cliquez pour la hauteur par défaut.",
+        "split": "Redimensionner {{above}} et {{below}}",
+        "rails": {
+          "left": "Panneaux de gauche",
+          "right": "Panneaux de droite",
+          "bottom": "Panneaux du bas"
+        },
+        "dragHint": "Faites glisser vers une autre barre, ou sur la vue pour le faire flotter",
+        "windowHint": "Faites glisser pour déplacer, ou sur une barre pour l’ancrer",
+        "pin": "Épingler à côté de la barre",
+        "unpin": "Désépingler : ouvrir au-dessus de la vue",
+        "options": "Options de {{panel}}",
+        "modes": {
+          "docked": "Épinglé à côté de la barre",
+          "peek": "Ouvrir au-dessus de la vue",
+          "floating": "Flottant"
+        },
+        "moveTo": {
+          "left": "Barre de gauche",
+          "right": "Barre de droite",
+          "bottom": "Barre du bas"
+        },
+        "reset": "Réinitialiser la disposition",
+        "dropHere": "Déposer ici",
+        "dropFloat": "Déposer pour le faire flotter ici"
       },
       "viewCube": {
         "label": "Cube de vue : cliquez sur une face, une arête ou un coin pour regarder de là, faites-le glisser pour tourner la vue",
@@ -5150,8 +5174,6 @@
         "noUnit": "Aucune",
         "unit": "Unité",
         "unitOf": "Unité de {{name}}",
-        "pin": "Épingler à côté des Propriétés",
-        "unpin": "Faire flotter au-dessus de la vue",
         "more": "Plus pour {{name}}"
       },
       "check": {

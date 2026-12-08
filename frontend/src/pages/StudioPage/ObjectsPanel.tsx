@@ -38,14 +38,12 @@ import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import DriveFileRenameOutlineOutlinedIcon from "@mui/icons-material/DriveFileRenameOutlineOutlined";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
@@ -60,6 +58,7 @@ import {
   isBody,
   plateOf,
   profileOf,
+  profileSettings,
   studioPlates,
   studioProfiles,
   topLevel,
@@ -68,6 +67,9 @@ import {
   type StudioPlate,
 } from "../../studio/document";
 import { FeatureIcon, IntersectIcon, SubtractIcon, UnionIcon } from "./studioIcons";
+import { PlateIcon, PrintPanelIcon } from "./panelIcons";
+import { PRESET_ICONS } from "./printProfileUi";
+import { printPreset } from "../../studio/printProfile";
 import { featureLabel, plateLabel, profileLabel } from "./labels";
 import RenameDialog from "../../components/RenameDialog";
 import { useConfirm } from "../../components/ConfirmProvider";
@@ -75,6 +77,12 @@ import SidePanel from "./SidePanel";
 import type { RunCommand } from "./useStudioDesign";
 import { reopenContextMenuBelow } from "../../components/Layout/ConfigurationDialog/AppTiles";
 import type { MenuAnchor } from "../../components/menus/menuAction";
+
+/** Whether a double-click landed on one of a row's own buttons (fold, grip, eye, ⋮) rather than on the row. */
+function onRowControl(event: React.MouseEvent<HTMLElement>): boolean {
+  const control = (event.target as HTMLElement).closest("button, .row-action");
+  return control !== null && control !== event.currentTarget;
+}
 
 /** Where a right-click happened, or the row itself for one from the keyboard, which has no point. */
 function contextAnchor(event: React.MouseEvent<HTMLElement>): MenuAnchor {
@@ -92,11 +100,14 @@ type Props = {
   errors: Record<string, string>;
   onChangePlate: (id: string) => void;
   onEditProfile: (id: string, plateId?: string) => void;
+  /** A profile with no plates picked: the Print panel shows it, as it shows the profile of a plate picked. */
+  onShowProfile: (id: string) => void;
+  /** An object double-clicked, or Enter on it: Properties opens on it (it's selected by then). */
+  onOpenProperties: () => void;
   onArrange: (id: string) => void;
   onExportPlate: (id: string) => void;
   onSelect: (plateId: string, featureId: string, additive: boolean) => void;
   onMenu: (plateId: string, featureId: string, at: { top: number; left: number }) => void;
-  onHide: () => void;
   run: RunCommand;
 };
 
@@ -193,9 +204,43 @@ function DropLine({ at }: { at: "before" | "after" }) {
   );
 }
 
+/** A profile's filament colours, as small swatches; past three, how many more. */
+function FilamentDots({ colors, dim }: { colors: string[]; dim?: boolean }) {
+  const shown = colors.slice(0, 3);
+  return (
+    <Box aria-hidden sx={{ display: "flex", alignItems: "center", gap: 0.375, flexShrink: 0, opacity: dim ? 0.5 : 1 }}>
+      {shown.map((color, index) => (
+        <Box
+          // A slot's place is what tells two of one colour apart.
+          // oxlint-disable-next-line react/no-array-index-key
+          key={index}
+          sx={(theme) => ({
+            width: 10,
+            height: 10,
+            borderRadius: "50%",
+            bgcolor: color,
+            boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.3)}`,
+          })}
+        />
+      ))}
+      {colors.length > shown.length && (
+        <Typography variant="caption" sx={{ color: "text.secondary", lineHeight: 1 }}>
+          +{colors.length - shown.length}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+/** What a profile's box says of the print profile it is: its preset (null for one set up setting by setting, absent
+ *  for none yet), the material and the filament colours. */
+type ProfileSummary = { preset?: string | null; material?: string; colors: string[] };
+
 type BranchItemProps = {
   id: string;
   kind: BranchKind;
+  /** A profile's: what its header shows. */
+  summary?: ProfileSummary;
   hidden?: true;
   dropInto?: boolean;
   name: string;
@@ -207,6 +252,8 @@ type BranchItemProps = {
   /** How many objects are on it, shown beside its name. */
   count: number;
   onActivate: () => void;
+  /** A double-click or Enter on it, in edit mode: its print settings open. */
+  onOpen?: () => void;
   onExpand: (expanded: boolean) => void;
   onMenu: (anchor: MenuAnchor) => void;
   onToggleHidden: () => void;
@@ -216,6 +263,7 @@ type BranchItemProps = {
 function BranchItem({
   id,
   kind,
+  summary,
   hidden,
   dropInto,
   name,
@@ -226,6 +274,7 @@ function BranchItem({
   dropLine,
   count,
   onActivate,
+  onOpen,
   onExpand,
   onMenu,
   onToggleHidden,
@@ -238,7 +287,19 @@ function BranchItem({
     data: { kind, branchRef },
     disabled: !canEdit,
   });
-  const BranchIcon = kind === "profiles" ? FolderOutlinedIcon : LayersOutlinedIcon;
+  // A profile is a box holding its plates, headed by the print profile it is; a plate is a row in it.
+  const profile = kind === "profiles";
+  const preset = profile ? printPreset(summary?.preset) : undefined;
+  const BranchIcon = !profile ? PlateIcon : preset ? PRESET_ICONS[preset.id] : PrintPanelIcon;
+  const tag =
+    profile && summary && summary.preset !== undefined
+      ? [
+          preset ? t(`studio.printProfile.preset.${preset.id}.title`) : t("studio.printProfile.custom"),
+          summary.material,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   const expandLabel = `${t(expanded ? "studio.tree.collapse" : "studio.tree.expand")} ${name}`;
   return (
     <Box
@@ -247,16 +308,33 @@ function BranchItem({
       aria-label={name}
       aria-expanded={expanded}
       aria-current={active}
-      // The overlay shows the plate being dragged; its place stays as a faint placeholder. Plates sit apart, as bands.
-      sx={{ position: "relative", opacity: isDragging ? 0.4 : 1, "& + &": { mt: 0.75 } }}
+      // The overlay shows what's being dragged; its place stays as a faint placeholder.
+      sx={(theme) => ({
+        position: "relative",
+        opacity: isDragging ? 0.4 : 1,
+        "& + &": { mt: profile ? 1 : 0.25 },
+        ...(profile && {
+          border: 1,
+          // The box holding the plate in view is edged in the Print panel's colour, as its profile is the one there.
+          borderColor: active ? alpha(theme.thingport.studioPanels.print, 0.6) : "divider",
+          borderRadius: 1,
+          bgcolor: "background.paper",
+          // Its header's tag shows when the box is wide enough to keep the name readable beside it.
+          containerType: "inline-size",
+          boxShadow: dropInto ? `0 0 0 2px ${theme.palette.primary.main}` : "none",
+          transition: "border-color 150ms, box-shadow 150ms",
+          "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+        }),
+      })}
     >
       {dropLine && <DropLine at={dropLine} />}
       <ListItemButton
         ref={setNodeRef}
         dense
-        selected={active}
+        selected={active && !profile}
         aria-label={name}
         onClick={onActivate}
+        onDoubleClick={onOpen && ((event) => !onRowControl(event) && onOpen())}
         onContextMenu={
           hasActions
             ? (event) => {
@@ -266,26 +344,36 @@ function BranchItem({
             : undefined
         }
         onKeyDown={(event) => {
+          // Enter also clicks the row, so it's picked as well as opened.
+          if (event.key === "Enter" && onOpen && event.target === event.currentTarget) onOpen();
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
           onExpand(event.key === "ArrowRight");
         }}
-        // A plate is a shaded band, unlike an object's plain row; the one in view is tinted, with a bar at its edge.
+        // A profile's header is shaded across its box's top; the plate in view is tinted, with a bar at its edge.
         sx={(theme) => ({
-          borderRadius: 1,
           px: 0.5,
           py: 0.25,
           gap: 0.5,
-          minHeight: 34,
-          bgcolor: alpha(theme.palette.text.primary, kind === "profiles" ? 0.08 : 0.05),
-          boxShadow: dropInto
-            ? `inset 0 0 0 2px ${theme.palette.primary.main}`
-            : active
-              ? `inset 3px 0 0 ${theme.palette.primary.main}`
-              : "none",
-          "&:hover": { bgcolor: alpha(theme.palette.text.primary, 0.09) },
-          "&.Mui-selected": { bgcolor: alpha(theme.palette.primary.main, 0.12) },
-          "&.Mui-selected:hover": { bgcolor: alpha(theme.palette.primary.main, 0.18) },
+          ...(profile
+            ? {
+                minHeight: 36,
+                borderTopLeftRadius: "inherit",
+                borderTopRightRadius: "inherit",
+                borderBottomLeftRadius: expanded ? 0 : "inherit",
+                borderBottomRightRadius: expanded ? 0 : "inherit",
+                bgcolor: alpha(theme.palette.text.primary, 0.04),
+                borderBottom: expanded ? `1px solid ${theme.palette.divider}` : "none",
+                "&:hover": { bgcolor: alpha(theme.palette.text.primary, 0.08) },
+              }
+            : {
+                minHeight: 30,
+                borderRadius: 1,
+                boxShadow: active ? `inset 3px 0 0 ${theme.palette.primary.main}` : "none",
+                "&:hover": { bgcolor: alpha(theme.palette.text.primary, 0.06) },
+                "&.Mui-selected": { bgcolor: alpha(theme.palette.primary.main, 0.12) },
+                "&.Mui-selected:hover": { bgcolor: alpha(theme.palette.primary.main, 0.18) },
+              }),
           "& .row-action": { opacity: 0, transition: "opacity 150ms" },
           "&:hover .row-action, &:focus-within .row-action": { opacity: 1 },
         })}
@@ -329,24 +417,66 @@ function BranchItem({
             <ChevronRightIcon sx={{ fontSize: 18, transform: expanded ? "rotate(90deg)" : "none" }} />
           </IconButton>
         </Tooltip>
-        <Box
+        {/* The tag, when the box is too narrow to show it, is still on the preset's icon. */}
+        <Tooltip title={tag ?? ""}>
+          <Box
+            sx={(theme) => ({
+              width: 22,
+              height: 22,
+              flexShrink: 0,
+              display: "grid",
+              placeItems: "center",
+              borderRadius: 1,
+              opacity: hidden ? 0.5 : 1,
+              ...(profile
+                ? {
+                    color: theme.thingport.studioPanels.print,
+                    bgcolor: alpha(theme.thingport.studioPanels.print, 0.14),
+                  }
+                : { color: active ? "primary.main" : "text.secondary" }),
+            })}
+          >
+            <BranchIcon sx={{ fontSize: profile ? 15 : 18 }} />
+          </Box>
+        </Tooltip>
+        <Typography
+          variant="body2"
+          noWrap
+          // In a narrow panel the tag beside it gives way first; the name keeps a few letters at least.
           sx={{
-            width: 22,
-            height: 22,
-            flexShrink: 0,
-            display: "grid",
-            placeItems: "center",
-            borderRadius: 1,
-            bgcolor: "background.paper",
-            color: active ? "primary.main" : "text.secondary",
+            flex: "1 1 auto",
+            minWidth: profile ? 48 : 0,
+            fontWeight: profile ? 700 : 600,
             opacity: hidden ? 0.5 : 1,
           }}
         >
-          <BranchIcon sx={{ fontSize: 15 }} />
-        </Box>
-        <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0, fontWeight: 650, opacity: hidden ? 0.5 : 1 }}>
           {name}
         </Typography>
+        {tag && (
+          <Tooltip title={tag}>
+            <Typography
+              variant="caption"
+              noWrap
+              sx={(theme) => ({
+                display: "none",
+                "@container (min-width: 280px)": { display: "block" },
+                flexShrink: 6,
+                minWidth: 0,
+                maxWidth: 110,
+                px: 0.75,
+                lineHeight: "18px",
+                borderRadius: 2,
+                fontWeight: 600,
+                color: theme.thingport.studioPanels.print,
+                bgcolor: alpha(theme.thingport.studioPanels.print, 0.12),
+                opacity: hidden ? 0.5 : 1,
+              })}
+            >
+              {tag}
+            </Typography>
+          </Tooltip>
+        )}
+        {profile && summary && summary.colors.length > 0 && <FilamentDots colors={summary.colors} dim={hidden} />}
         {kind === "plates" && count > 0 && (
           <Typography
             variant="caption"
@@ -410,11 +540,7 @@ function BranchItem({
           role="group"
           sx={{
             opacity: hidden ? 0.5 : 1,
-            ml: "13px",
-            pl: 0.5,
-            my: 0.25,
-            borderLeft: 1,
-            borderColor: "divider",
+            ...(profile ? { p: 0.5 } : { ml: "13px", pl: 0.5, my: 0.25, borderLeft: 1, borderColor: "divider" }),
           }}
         >
           {children}
@@ -433,11 +559,12 @@ export default function ObjectsPanel({
   errors,
   onChangePlate,
   onEditProfile,
+  onShowProfile,
+  onOpenProperties,
   onArrange,
   onExportPlate,
   onSelect,
   onMenu,
-  onHide,
   run,
 }: Props) {
   const { t } = useTranslation("app");
@@ -460,6 +587,14 @@ export default function ObjectsPanel({
   const plates = document ? studioPlates(document) : [];
   const profiles = document ? studioProfiles(document) : [];
   const platesOf = (id: string) => plates.filter((plate) => profileOf(plate) === id);
+  const profileSummary = (id: string): ProfileSummary => {
+    const settings = document ? profileSettings(document, id) : {};
+    return {
+      preset: settings.print_profile ? settings.print_profile.preset : undefined,
+      material: settings.print_profile?.material,
+      colors: (settings.filament_slots ?? []).map((slot) => slot.color),
+    };
+  };
   const activeProfile = profileOf(plates.find((plate) => plate.id === activePlate));
   const emptyProfile =
     emptySelection?.activePlate === activePlate &&
@@ -554,6 +689,14 @@ export default function ObjectsPanel({
     expandBranch(id, true);
     onChangePlate(id);
   };
+  /** A profile's print settings opened, on the plate of it in view, else its first shown one. */
+  const editProfile = (profileId: string) => {
+    const children = platesOf(profileId);
+    const plate =
+      children.find((entry) => entry.id === activePlate) ?? children.find((entry) => !entry.hidden) ?? children[0];
+    if (plate) expandBranch(profileId, true);
+    onEditProfile(profileId, plate?.id);
+  };
 
   const toggle = (id: string) =>
     setOpen((prev) => {
@@ -600,8 +743,19 @@ export default function ObjectsPanel({
                 }
               : undefined
           }
-          // Right opens what it's built from, left folds it, as in a file tree.
+          onDoubleClick={
+            editing
+              ? (event) => {
+                  if (onRowControl(event)) return;
+                  // Two clicks with Shift held would have taken it back out of the selection.
+                  if (!selected.includes(feature.id)) onSelect(plateId, feature.id, false);
+                  onOpenProperties();
+                }
+              : undefined
+          }
+          // Right opens what it's built from, left folds it, as in a file tree; Enter picks it and opens Properties.
           onKeyDown={(event) => {
+            if (event.key === "Enter" && editing && event.target === event.currentTarget) onOpenProperties();
             if (!children.length) return;
             if ((event.key === "ArrowRight" && !expanded) || (event.key === "ArrowLeft" && expanded)) {
               event.preventDefault();
@@ -708,9 +862,6 @@ export default function ObjectsPanel({
   return (
     <SidePanel
       title={title}
-      side="left"
-      hideLabel={t("studio.panels.hide", { panel: title })}
-      onHide={onHide}
       actions={
         canEditPlates && (
           <>
@@ -771,6 +922,7 @@ export default function ObjectsPanel({
                   key={profile.id}
                   id={profile.id}
                   kind="profiles"
+                  summary={profileSummary(profile.id)}
                   name={profileLabel(profile, t)}
                   hidden={profile.hidden}
                   active={profile.id === selectedProfile}
@@ -782,13 +934,16 @@ export default function ObjectsPanel({
                   count={children.length}
                   onActivate={() => {
                     expandBranch(profile.id, true);
-                    if (!children.length) setEmptySelection({ profileId: profile.id, activePlate });
-                    else if (active) setEmptySelection(null);
+                    if (!children.length) {
+                      setEmptySelection({ profileId: profile.id, activePlate });
+                      onShowProfile(profile.id);
+                    } else if (active) setEmptySelection(null);
                     else {
                       const first = children.find((plate) => !plate.hidden) ?? children[0];
                       activatePlate(first.id, profile.id);
                     }
                   }}
+                  onOpen={editing ? () => editProfile(profile.id) : undefined}
                   onExpand={(next) => expandBranch(profile.id, next)}
                   onMenu={(anchor) => setProfileMenu({ id: profile.id, anchor })}
                   onToggleHidden={() =>
@@ -812,6 +967,8 @@ export default function ObjectsPanel({
                         dropLine={dropLineOf(plate.id)}
                         count={roots.length}
                         onActivate={() => activatePlate(plate.id, profile.id)}
+                        // A plate's settings are its profile's.
+                        onOpen={editing ? () => onEditProfile(profile.id, plate.id) : undefined}
                         onExpand={(next) => expandBranch(plate.id, next)}
                         onMenu={(anchor) => setPlateMenu({ id: plate.id, anchor })}
                         onToggleHidden={() =>
@@ -859,9 +1016,9 @@ export default function ObjectsPanel({
               >
                 <DragIndicatorIcon sx={{ fontSize: 16, color: "text.secondary" }} />
                 {draggedProfile ? (
-                  <FolderOutlinedIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                  <PrintPanelIcon sx={(theme) => ({ fontSize: 18, color: theme.thingport.studioPanels.print })} />
                 ) : (
-                  <LayersOutlinedIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                  <PlateIcon sx={{ fontSize: 18, color: "text.secondary" }} />
                 )}
                 <Typography variant="body2" noWrap sx={{ fontWeight: 500, pr: 1 }}>
                   {draggedProfile ? profileLabel(draggedProfile, t) : plateLabel(draggedPlate!, t)}
@@ -962,7 +1119,7 @@ export default function ObjectsPanel({
                 }}
               >
                 <ListItemIcon>
-                  <FolderOutlinedIcon fontSize="small" />
+                  <PrintPanelIcon fontSize="small" />
                 </ListItemIcon>
                 <ListItemText>{t("studio.profiles.movePlateTo", { name: profileLabel(profile, t) })}</ListItemText>
               </MenuItem>
@@ -1022,13 +1179,7 @@ export default function ObjectsPanel({
           </MenuItem>
           <MenuItem
             onClick={() => {
-              const children = platesOf(menuProfile.id);
-              const plate =
-                children.find((entry) => entry.id === activePlate) ??
-                children.find((entry) => !entry.hidden) ??
-                children[0];
-              if (plate) expandBranch(menuProfile.id, true);
-              onEditProfile(menuProfile.id, plate?.id);
+              editProfile(menuProfile.id);
               setProfileMenu(null);
             }}
           >

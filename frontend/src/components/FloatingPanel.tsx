@@ -105,6 +105,8 @@ function storedRect(key: string, fallback: FloatingRect): FloatingRect {
 
 type Props = {
   title: string;
+  /** Before the title. */
+  icon?: React.ReactNode;
   /** Beside the title, such as a HelpTip. */
   titleExtra?: React.ReactNode;
   /** Buttons in the header, before Close. */
@@ -114,6 +116,16 @@ type Props = {
   storageKey: string;
   /** Where it starts, and where a double-click on its corner puts its size back. */
   defaultRect: FloatingRect;
+  /** Told where the pointer is as the header drags it, in page coordinates, and asked as it's let go whether that's
+   *  somewhere that takes it, such as a rail it docks on: it then goes back where it was before the drag. A drag that
+   *  stops any other way is cancelled. */
+  dropTarget?: { over: (x: number, y: number) => void; drop: (x: number, y: number) => boolean; cancel: () => void };
+  /** The grip's hint, for one that's dragged somewhere else as well as moved. */
+  moveHint?: string;
+  /** Above others floating beside it with a lower one. */
+  layer?: number;
+  /** Told when it's pressed anywhere, as to come above the others. */
+  onRaise?: () => void;
   children: React.ReactNode;
 };
 
@@ -123,11 +135,16 @@ type Props = {
  */
 export default function FloatingPanel({
   title,
+  icon,
   titleExtra,
   actions,
   onClose,
   storageKey,
   defaultRect,
+  dropTarget,
+  moveHint,
+  layer = 0,
+  onRaise,
   children,
 }: Props) {
   const { t } = useTranslation("app");
@@ -202,6 +219,7 @@ export default function FloatingPanel({
     if (from?.pointer !== event.pointerId) return;
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
+    if (from.kind === "move") dropTarget?.over(event.clientX, event.clientY);
     dragged.current =
       from.kind === "move"
         ? movedRect(from.asked, { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy }, box)
@@ -213,7 +231,14 @@ export default function FloatingPanel({
     if (from?.pointer !== event.pointerId) return;
     document.body.style.userSelect = from.userSelect;
     drag.current = null;
-    if (dragged.current) keep(dragged.current);
+    // Taken elsewhere, it's back where it was when it floats again.
+    let taken = false;
+    if (from.kind === "move" && dropTarget) {
+      if (event.type === "pointerup") taken = dropTarget.drop(event.clientX, event.clientY);
+      else dropTarget.cancel();
+    }
+    if (taken) setAsked(from.asked);
+    else if (dragged.current) keep(dragged.current);
     dragged.current = null;
   };
   // Its first size again, fitting what it holds where that had no height of its own.
@@ -230,9 +255,10 @@ export default function FloatingPanel({
       aria-label={title}
       // Enter in it is its own, as on Close: a window listener behind it, such as a view finishing a sketch, stays out.
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => event.key === "Enter" && event.stopPropagation()}
+      onPointerDownCapture={onRaise}
       sx={{
         position: "absolute",
-        zIndex: 2,
+        zIndex: 2 + layer,
         right: rect.right,
         top: rect.top,
         width: rect.width,
@@ -269,7 +295,7 @@ export default function FloatingPanel({
           "&:active": { cursor: "grabbing" },
         }}
       >
-        <Tooltip title={t("floatingPanel.moveHint")}>
+        <Tooltip title={moveHint ?? t("floatingPanel.moveHint")}>
           <IconButton
             data-grip
             size="small"
@@ -286,6 +312,7 @@ export default function FloatingPanel({
           </IconButton>
         </Tooltip>
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
+          {icon}
           <Typography
             variant="caption"
             component="h2"

@@ -4392,14 +4392,38 @@
       },
       "panels": {
         "label": "面板",
-        "features": "对象 / 打印板",
         "properties": "属性",
         "hide": "隐藏 {{panel}}",
         "show": "显示 {{panel}}",
         "resize": "调整 {{panel}} 宽度",
         "resizeHint": "拖动以调整宽度，双击恢复默认宽度。",
         "print": "打印",
-        "rightPanel": "属性 / 打印"
+        "resizeHeight": "调整 {{panel}} 高度",
+        "resizeHeightHint": "拖动以调整高度，双击恢复默认高度。",
+        "split": "调整 {{above}} 和 {{below}} 的大小",
+        "rails": {
+          "left": "左侧面板",
+          "right": "右侧面板",
+          "bottom": "底部面板"
+        },
+        "dragHint": "拖到另一侧栏，或拖到视图上使其浮动",
+        "windowHint": "拖动以移动，或拖到侧栏上停靠",
+        "pin": "固定在侧栏旁",
+        "unpin": "取消固定：在视图上方打开",
+        "options": "{{panel}}选项",
+        "modes": {
+          "docked": "固定在侧栏旁",
+          "peek": "在视图上方打开",
+          "floating": "浮动"
+        },
+        "moveTo": {
+          "left": "左侧栏",
+          "right": "右侧栏",
+          "bottom": "底部栏"
+        },
+        "reset": "重置布局",
+        "dropHere": "放到这里",
+        "dropFloat": "放下以在此浮动"
       },
       "viewCube": {
         "label": "视图立方体：点击面、边或角即可从该方向查看，拖动可旋转视图",
@@ -4734,8 +4758,6 @@
         "noUnit": "无",
         "unit": "单位",
         "unitOf": "{{name}} 的单位",
-        "pin": "固定到属性旁",
-        "unpin": "浮动在视图上方",
         "more": "{{name}} 的更多操作"
       },
       "check": {

@@ -14,10 +14,23 @@ Use the **⋮** menu next to the design name to create, open, rename, export, or
 A new design asks for its name first.
 Its **Recent** list jumps to the three designs you edited last.
 The toolbar's **Save** menu is available in both modes. The **Edit** button (the pencil) shows the editing tools,
-**Properties**, and the status bar. You can turn the view and use the undo and redo shortcuts in either mode.
-The **Profiles** and **Properties** panels fold away with the arrows in their headers. Reopen them from
-their tabs or from the panels button at the right of the status bar, beside the print check and **Studio settings**. Drag the pill on the **Profiles** panel's edge to widen it for long names, or focus it and use the arrow keys;
-double-click it for the default width. The width lasts while Studio is open, and a new visit starts at the default.
+the side panels and the status bar. You can turn the view and use the undo and redo shortcuts in either mode.
+
+Each side panel (**Profiles**, **Properties**, **Print** and **Parameters**) has a coloured icon on a rail at the edge
+of the view: click it to open or fold the panel, or use the panels button at the right of the status bar. In Edit mode
+you can arrange them:
+
+- Drag an icon, or the grip in a panel's header, to the left, right or bottom rail, or onto the view to float the panel
+  as a window. Drag a window's header back onto a rail to dock it. Panels on one side stack; drag the line between two
+  to share the height.
+- The pin in a panel's header keeps it beside its rail. Unpinned, it opens over the view and closes on a click
+  elsewhere or <kbd>Esc</kbd>.
+- The **⋮** menu in a panel's header does all of this from the keyboard, and **Reset layout** there, or in the status
+  bar's panels menu, puts every panel back.
+- Drag the pill on a side's edge to resize it, or focus it and use the arrow keys; double-click it for the default size.
+
+Studio keeps the layout, sizes included, in this browser. Out of Edit mode only **Profiles** shows, and on a phone the
+panels stack under the view.
 
 ### Plates, colors, and export
 
@@ -27,7 +40,10 @@ double-click it for the default width. The width lasts while Studio is open, and
 </picture>
 
 The **Profiles** panel lists each plate with its objects nested underneath, under the print profile it belongs to.
-Click a plate name to show it in the viewport. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
+Each print profile is a box holding its plates; its header shows the preset, the material and the filament colours,
+and the box holding the plate in view is edged in orange. Click a plate name to show it in the viewport. In Edit mode,
+double-click a profile or a plate (or press <kbd>Enter</kbd> on it) to open its **Print** settings, and double-click an
+object to open it in **Properties**; an open panel follows a single click. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
 delete it with everything on it, after a confirmation (undo brings it back). Expand an object to see the features it was built from. For multi-plate designs, the panel
 also lets you switch plates outside Edit mode.
 
@@ -115,12 +131,11 @@ A design is a list of features, built in order:
 Designs stay editable: change a box's width, or a sketch's circle, and everything built from it follows. The bodies a
 boolean was made from are folded under it in the feature list, and deleting the boolean gives them back.
 
-**Parameters**, the sliders icon beside **Undo** and **Redo** in the **Edit** toolbar, lets you name the numbers a
+**Parameters**, the **{x}** button beside **Undo** and **Redo** in the **Edit** toolbar, lets you name the numbers a
 design depends on. A parameter can be a length (mm, cm or in, such as `wall = 2 mm`), an angle (°), or a count
-without a unit. The panel floats over the view, so you can see the model change while you try values: drag it by its
-header, resize it from its corner, and press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1). Its pin
-puts it beside **Properties** and **Print** as a tab, and the pin on that tab floats it again. On a phone it's always a
-tab. Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
+without a unit. The panel opens floating over the view, so you can see the model change while you try values: drag it
+by its header, resize it from its corner, and press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1).
+Its pin docks it on its rail like the other [side panels](#designing). Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
 field with **ƒx** and updates it whenever the parameter changes. A formula takes `+ - * / % ^`, brackets, `pi`,
 functions such as `min`, `max`, `round` and `sqrt`, and numbers with units (`2 in + 5 mm`, `45°`). A length
 field takes only a length and a count only a plain number, so `wall * wall` in a width is refused. A bare number
@@ -241,7 +256,7 @@ model's page. An assistant can save it too when you ask.
   <img src="../../frontend/src/assets/screenshots/light/61_studio_print_profile.png" alt="Studio's Print tab: the Toy preset for Bambu Studio and a Bambu Lab P1S, with its settings by section" width="100%">
 </picture>
 
-The **Print** tab beside **Properties** (while editing) sets the design's print profile. **Choose a preset** offers
+The **Print** panel (the 3D printer icon on the rail, while editing) sets the design's print profile. **Choose a preset** offers
 Standard, Fine detail, Quick draft, Strong, Outdoor, Water contact, Toy, Flexible, Heat-resistant, Vase and Smooth top,
 with the ones that fit the design's name and requests marked **Suggested**; **Suggest with AI** asks Studio's assistant
 to choose, and it says why. A new profile is for your main slicer and the printer you use with it; change either, and
@@ -253,8 +268,7 @@ speeds reach Bambu Studio and the slicers built on it, not PrusaSlicer or Cura. 
 listed when you switch to a slicer that doesn't read it, marked as one to set in that slicer. Choices with a look, such as the infill
 and top patterns, support type, brim, seam, wall order, ironing and fuzzy skin, show a small picture of each option.
 Hover a setting to see its name in your slicer. Notes under the preset warn about a material that doesn't suit it, or settings your slicer won't take. A dot
-on the tab means the assistant changed the profile. Fold the panel with its arrow: **Properties** and **Print** then
-wait as two tabs on the right edge.
+on its rail icon means the assistant changed the profile.
 
 A design can carry a **print profile**: the slicer settings it's meant to print with, started from a preset such as
 Standard, Strong, Outdoor, Water contact or Toy, for your slicer and printer. It goes into every 3MF the design is

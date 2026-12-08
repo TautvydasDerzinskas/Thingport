@@ -1,101 +1,310 @@
+import { createContext, useContext, useState } from "react";
 import type React from "react";
-import { keyframes } from "@mui/material/styles";
+import { useTranslation } from "react-i18next";
+import { alpha, keyframes } from "@mui/material/styles";
 import Box from "@mui/material/Box";
+import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
-import Tab from "@mui/material/Tab";
-import Tabs from "@mui/material/Tabs";
+import SvgIcon, { type SvgIconProps } from "@mui/material/SvgIcon";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
+import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
+import FlipToFrontOutlinedIcon from "@mui/icons-material/FlipToFrontOutlined";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import PictureInPictureOutlinedIcon from "@mui/icons-material/PictureInPictureOutlined";
+import PushPinIcon from "@mui/icons-material/PushPin";
+import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
+import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
+import FloatingPanel, { type FloatingRect } from "../../components/FloatingPanel";
+import { PANEL_ICONS, panelColor } from "./panelIcons";
+import { RAIL_SIDES, type PanelMode, type RailSide, type StudioPanelId } from "./panelLayout";
 
-// One of Studio's side panels: its name, or tabs for what it can show one at a time, and a button that folds it away to
-// its side, where a tab opens it again.
+// One of Studio's side panels: its icon and name, the buttons it brings, and the ones that place it. The page says where
+// it is through DockFrameContext, so a panel's own component draws the same header however it's been placed, and turns
+// into a floating window when it floats.
 
-const fromLeft = keyframes`from { opacity: 0; transform: translateX(-12px); }`;
-const fromRight = keyframes`from { opacity: 0; transform: translateX(12px); }`;
+const fade = keyframes`from { opacity: 1; } to { opacity: 0; }`;
 
-/** One of what a panel shows in turn; `badge` marks one with news, such as a change an AI made. */
-export type SidePanelTab = { id: string; label: string; badge?: boolean };
+const appear: Record<RailSide, ReturnType<typeof keyframes>> = {
+  left: keyframes`from { opacity: 0; transform: translateX(-12px); }`,
+  right: keyframes`from { opacity: 0; transform: translateX(12px); }`,
+  bottom: keyframes`from { opacity: 0; transform: translateY(12px); }`,
+};
+
+/** Where the page has put a panel, and what the person may do to it there. */
+export type DockFrame = {
+  id: StudioPanelId;
+  /** Its rail; out of edit mode or on a phone, the side it shows on. */
+  side: RailSide;
+  /** "fixed" for a panel that can only be opened and closed where it is: out of edit mode, or on a phone. */
+  mode: PanelMode | "fixed";
+  /** Above 0 while its header flashes, a new number for each time it was opened on purpose. */
+  flash?: number;
+  onClose: () => void;
+  /** Moving it about, in edit mode on a wide screen. */
+  arrange?: {
+    onMode: (mode: PanelMode) => void;
+    onMove: (side: RailSide) => void;
+    onReset: () => void;
+    /** A press on the header's grip, which may become a drag to another rail or onto the view. */
+    onGrip: (event: React.PointerEvent<HTMLElement>) => void;
+    floating: {
+      storageKey: string;
+      defaultRect: FloatingRect;
+      dropTarget: React.ComponentProps<typeof FloatingPanel>["dropTarget"];
+      layer: number;
+      onRaise: () => void;
+    };
+  };
+};
+
+export const DockFrameContext = createContext<DockFrame | null>(null);
 
 type Props = {
   title: string;
-  /** Shown in place of the title: the panel shows one of them at a time. */
-  tabs?: { items: SidePanelTab[]; value: string; onChange: (id: string) => void };
-  side: "left" | "right";
-  hideLabel: string;
-  onHide: () => void;
+  /** Beside the title, such as a HelpTip. */
+  titleExtra?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
 };
 
-export default function SidePanel({ title, tabs, side, hideLabel, onHide, actions, children }: Props) {
+export default function SidePanel({ title, titleExtra, actions, children }: Props) {
+  const { t } = useTranslation("app");
+  const frame = useContext(DockFrameContext);
+  if (!frame) return null;
+  const { id, side, mode, arrange } = frame;
+  const Icon = PANEL_ICONS[id];
+  const icon = <Icon sx={(theme) => ({ fontSize: 18, color: panelColor(theme, id), flexShrink: 0 })} />;
+  const menu = arrange && <PanelMenu title={title} side={side} mode={mode as PanelMode} {...arrange} />;
+
+  if (mode === "floating" && arrange) {
+    const dock = t("studio.panels.pin");
+    return (
+      <FloatingPanel
+        title={title}
+        icon={icon}
+        titleExtra={titleExtra}
+        onClose={frame.onClose}
+        moveHint={t("studio.panels.windowHint")}
+        {...arrange.floating}
+        actions={
+          <>
+            {actions}
+            <Tooltip title={dock}>
+              <IconButton size="small" aria-label={dock} onClick={() => arrange.onMode("docked")} sx={{ p: 0.25 }}>
+                <PushPinOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            {menu}
+          </>
+        }
+      >
+        {children}
+      </FloatingPanel>
+    );
+  }
+
+  const hide = t("studio.panels.hide", { panel: title });
+  const pin = mode === "docked" ? t("studio.panels.unpin") : t("studio.panels.pin");
   return (
     <Box
+      component="section"
+      aria-label={title}
       sx={{
         display: "flex",
         flexDirection: "column",
         minHeight: 0,
         height: "100%",
-        animation: `${side === "left" ? fromLeft : fromRight} 200ms ease-out`,
+        animation: `${appear[side]} 200ms ease-out`,
         "@media (prefers-reduced-motion: reduce)": { animation: "none" },
       }}
     >
       <Stack
         direction="row"
         alignItems="center"
-        // Enter on a tab or button here presses it, and isn't also the view's, which finishes a shape being sketched.
+        spacing={0.5}
+        // Enter on a button here presses it, and isn't also the view's, which finishes a shape being sketched.
         onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
-        sx={{ pl: tabs ? 0.5 : 1.5, pr: 0.75, pt: tabs ? 0 : 0.75, minHeight: 36 }}
+        sx={{ position: "relative", pl: arrange ? 0.25 : 1, pr: 0.75, minHeight: 36, flexShrink: 0 }}
       >
-        {tabs ? (
-          <Tabs
-            value={tabs.value}
-            onChange={(_, id: string) => tabs.onChange(id)}
-            aria-label={title}
-            sx={{ flex: 1, minHeight: 36, "& .MuiTabs-indicator": { height: 2 } }}
-          >
-            {tabs.items.map((item) => (
-              <Tab
-                key={item.id}
-                value={item.id}
-                label={
-                  <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
-                    {item.label}
-                    {item.badge && <BadgeDot />}
-                  </Box>
-                }
-                sx={{
-                  minHeight: 36,
-                  minWidth: 0,
-                  px: 1,
-                  py: 0,
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  letterSpacing: "0.03em",
-                }}
-              />
-            ))}
-          </Tabs>
-        ) : (
+        {Boolean(frame.flash) && (
+          <Box
+            key={frame.flash}
+            aria-hidden
+            sx={(theme) => ({
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              bgcolor: alpha(panelColor(theme, id), 0.24),
+              opacity: 0,
+              animation: `${fade} 700ms ease-out`,
+              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            })}
+          />
+        )}
+        {arrange && (
+          <Tooltip title={t("studio.panels.dragHint")}>
+            <Box
+              aria-hidden
+              onPointerDown={arrange.onGrip}
+              sx={{
+                display: "inline-flex",
+                color: "text.disabled",
+                cursor: "grab",
+                touchAction: "none",
+                borderRadius: 0.5,
+                "&:hover": { color: "text.secondary" },
+                "&:active": { cursor: "grabbing" },
+              }}
+            >
+              <DragIndicatorIcon sx={{ fontSize: 16 }} />
+            </Box>
+          </Tooltip>
+        )}
+        {icon}
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
           <Typography
             variant="caption"
             component="h2"
-            sx={{ flex: 1, fontWeight: 700, color: "text.secondary", textTransform: "uppercase" }}
+            noWrap
+            sx={{ fontWeight: 700, color: "text.secondary", textTransform: "uppercase" }}
           >
             {title}
           </Typography>
-        )}
+          {titleExtra}
+        </Stack>
         {actions}
-        <Tooltip title={hideLabel}>
-          <IconButton size="small" aria-label={hideLabel} onClick={onHide} sx={{ p: 0.25 }}>
+        {arrange && (
+          <Tooltip title={pin}>
+            <IconButton
+              size="small"
+              aria-label={pin}
+              aria-pressed={mode === "docked"}
+              onClick={() => arrange.onMode(mode === "docked" ? "peek" : "docked")}
+              sx={{ p: 0.25 }}
+            >
+              {mode === "docked" ? <PushPinIcon fontSize="small" /> : <PushPinOutlinedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        )}
+        {menu}
+        <Tooltip title={hide}>
+          <IconButton size="small" aria-label={hide} onClick={frame.onClose} sx={{ p: 0.25 }}>
             {/* Towards the side it folds away to. */}
-            <ChevronLeftIcon fontSize="small" sx={{ transform: side === "right" ? "rotate(180deg)" : "none" }} />
+            <ChevronLeftIcon fontSize="small" sx={{ transform: TOWARDS[side] }} />
           </IconButton>
         </Tooltip>
       </Stack>
       <Box sx={{ flex: 1, minHeight: 0 }}>{children}</Box>
     </Box>
+  );
+}
+
+const TOWARDS: Record<RailSide, string> = { left: "none", right: "rotate(180deg)", bottom: "rotate(-90deg)" };
+
+/** A frame with one side shaded: the rail a panel moves to. */
+export function DockSideIcon({ side, ...props }: SvgIconProps & { side: RailSide }) {
+  const bar = {
+    left: { x: 4.5, y: 5.5, width: 5, height: 13 },
+    right: { x: 14.5, y: 5.5, width: 5, height: 13 },
+    bottom: { x: 4.5, y: 13.5, width: 15, height: 5 },
+  }[side];
+  return (
+    <SvgIcon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <rect {...bar} rx="0.6" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
+const MODES: { mode: PanelMode; key: string; Icon: React.ComponentType<SvgIconProps> }[] = [
+  { mode: "docked", key: "studio.panels.modes.docked", Icon: PushPinOutlinedIcon },
+  { mode: "peek", key: "studio.panels.modes.peek", Icon: FlipToFrontOutlinedIcon },
+  { mode: "floating", key: "studio.panels.modes.floating", Icon: PictureInPictureOutlinedIcon },
+];
+
+/** The ⋮ menu that places a panel, for the keyboard as much as the mouse: how it opens, which rail it's on, or the
+ *  whole layout back as it started. */
+function PanelMenu({
+  title,
+  side,
+  mode,
+  onMode,
+  onMove,
+  onReset,
+}: {
+  title: string;
+  side: RailSide;
+  mode: PanelMode;
+  onMode: (mode: PanelMode) => void;
+  onMove: (side: RailSide) => void;
+  onReset: () => void;
+}) {
+  const { t } = useTranslation("app");
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const label = t("studio.panels.options", { panel: title });
+  const pick = (action: () => void) => () => {
+    setAnchor(null);
+    action();
+  };
+  return (
+    <>
+      <Tooltip title={label}>
+        <IconButton
+          size="small"
+          aria-label={label}
+          aria-haspopup="menu"
+          onClick={(event) => setAnchor(event.currentTarget)}
+          sx={{ p: 0.25 }}
+        >
+          <MoreVertIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
+        {MODES.map(({ mode: each, key, Icon }) => (
+          <MenuItem
+            key={each}
+            role="menuitemradio"
+            aria-checked={mode === each}
+            selected={mode === each}
+            onClick={pick(() => onMode(each))}
+          >
+            <ListItemIcon>
+              <Icon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t(key)}</ListItemText>
+          </MenuItem>
+        ))}
+        <Divider />
+        {RAIL_SIDES.map((each) => (
+          <MenuItem
+            key={each}
+            role="menuitemradio"
+            aria-checked={side === each}
+            selected={side === each}
+            onClick={pick(() => onMove(each))}
+          >
+            <ListItemIcon>
+              <DockSideIcon side={each} fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t(`studio.panels.moveTo.${each}`)}</ListItemText>
+          </MenuItem>
+        ))}
+        <Divider />
+        <MenuItem onClick={pick(onReset)}>
+          <ListItemIcon>
+            <RestartAltOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("studio.panels.reset")}</ListItemText>
+        </MenuItem>
+      </Menu>
+    </>
   );
 }
 

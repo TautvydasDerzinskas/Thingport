@@ -4779,14 +4779,38 @@
       },
       "panels": {
         "label": "Paneles",
-        "features": "Objetos / Placas",
         "properties": "Propiedades",
         "hide": "Ocultar {{panel}}",
         "show": "Mostrar {{panel}}",
         "resize": "Cambiar el ancho de {{panel}}",
         "resizeHint": "Arrastra para cambiar el ancho. Doble clic para el ancho predeterminado.",
         "print": "Impresión",
-        "rightPanel": "Propiedades / Impresión"
+        "resizeHeight": "Cambiar el alto de {{panel}}",
+        "resizeHeightHint": "Arrastra para cambiar el alto. Doble clic para el alto predeterminado.",
+        "split": "Cambiar el tamaño de {{above}} y {{below}}",
+        "rails": {
+          "left": "Paneles de la izquierda",
+          "right": "Paneles de la derecha",
+          "bottom": "Paneles de abajo"
+        },
+        "dragHint": "Arrastra a otra barra, o sobre la vista para que flote",
+        "windowHint": "Arrastra para moverlo, o a una barra para acoplarlo",
+        "pin": "Fijar junto a la barra",
+        "unpin": "Desfijar: abrir sobre la vista",
+        "options": "Opciones de {{panel}}",
+        "modes": {
+          "docked": "Fijado junto a la barra",
+          "peek": "Abrir sobre la vista",
+          "floating": "Flotante"
+        },
+        "moveTo": {
+          "left": "Barra izquierda",
+          "right": "Barra derecha",
+          "bottom": "Barra inferior"
+        },
+        "reset": "Restablecer la disposición",
+        "dropHere": "Suelta aquí",
+        "dropFloat": "Suelta para que flote aquí"
       },
       "viewCube": {
         "label": "Cubo de vista: haz clic en una cara, arista o esquina para mirar desde ahí, arrástralo para girar la vista",
@@ -5137,8 +5161,6 @@
         "noUnit": "Ninguna",
         "unit": "Unidad",
         "unitOf": "Unidad de {{name}}",
-        "pin": "Fijar junto a Propiedades",
-        "unpin": "Flotar sobre la vista",
         "more": "Más para {{name}}"
       },
       "check": {
