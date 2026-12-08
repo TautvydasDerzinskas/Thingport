@@ -7,7 +7,7 @@ import type { ToastOptions } from "../ToastProvider";
 export type UploadOutcome = { uploaded: number; prints: Print[]; refused: string[]; failed: string[] };
 
 /** The toasts an upload ends with: what came in, then one naming what wasn't added, then one naming what failed. Each
- *  of the last two stays long enough to read which files they were. */
+ *  of the last two stays long enough to read which files they were, though the next is waiting (`keep`). */
 export function uploadToasts({ uploaded, prints, refused, failed }: UploadOutcome, t: TFunction): ToastOptions[] {
   const toasts: ToastOptions[] = [];
   if (uploaded) {
@@ -23,6 +23,7 @@ export function uploadToasts({ uploaded, prints, refused, failed }: UploadOutcom
       message: t("uploadBar.notAdded", { count: refused.length, files: refused.join(", ") }),
       severity: "warning",
       autoHideMs: 10_000,
+      keep: true,
     });
   }
   if (failed.length) {
@@ -30,6 +31,7 @@ export function uploadToasts({ uploaded, prints, refused, failed }: UploadOutcom
       message: t("uploadBar.uploadFailed", { files: failed.join(", ") }),
       severity: "error",
       autoHideMs: 10_000,
+      keep: true,
     });
   }
   return toasts;

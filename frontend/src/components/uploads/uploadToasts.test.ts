@@ -6,7 +6,19 @@ import { uploadToasts } from "./uploadToasts";
 
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "en", defaultNS: "app", resources: { en: { app: en.app } } });
-const print = { id: "p1", name: "Frog", title: "" } as Print;
+const print: Print = {
+  id: "p1",
+  name: "Frog",
+  title: "",
+  tags: [],
+  created_at: "2026-12-01T00:00:00.000Z",
+  plates: [],
+  preview_images: [],
+  supporting_file_count: 0,
+  view_count: 0,
+  print_count: 0,
+  is_favorite: false,
+};
 
 describe("the toasts an upload ends with", () => {
   it("names what came in, then in one toast what wasn't added, then what failed", () => {
@@ -15,6 +27,15 @@ describe("the toasts an upload ends with", () => {
       ['Uploaded "Frog"', undefined],
       ["Guide.pdf wasn't added: it needs a model to go with", "warning"],
       ["Failed to upload: b.stl", "error"],
+    ]);
+  });
+
+  it("keeps each that names files on screen its whole time, though the next is waiting", () => {
+    const toasts = uploadToasts({ uploaded: 1, prints: [print], refused: ["Guide.pdf"], failed: ["b.stl"] }, i18n.t);
+    expect(toasts.map((toast) => [toast.keep ?? false, toast.autoHideMs])).toEqual([
+      [false, undefined],
+      [true, 10_000],
+      [true, 10_000],
     ]);
   });
 
