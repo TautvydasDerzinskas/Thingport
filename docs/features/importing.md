@@ -66,8 +66,11 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   site's `LICENSE.txt` is kept as `LICENSE (original).txt` beside the one Thingport writes. A file that doesn't come,
   or doesn't fit, is left out: the model imports without it, and its import in the queue shows **N files not kept**,
   which opens their names and why. Each one kept remembers where it was on the site. So far
-  these come from **Thingiverse**. Where a site hands over a model's files in one archive (a `.zip`, `.tar`, `.tar.gz`
-  or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file.
+  these come from **Thingiverse**, and from what the zip of **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP** and
+  **Fab365** holds beside the design. Where a site hands over a model's files in one archive (a `.zip`, `.tar`,
+  `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file. A zip from one of
+  those five with no model file in it still imports: its sliced files are plates, and its CAD files and scripts make a
+  model with no plates.
 - The OpenSCAD script it was generated from, where its creator shared one, whichever site it came from, so it can be
   [customised and generated again](supporting-files.md#models-you-can-generate-again). MakerWorld also says when a
   creator kept the script back, and the model is marked **Script not shared**. On a MakerWorld page, Thingport Grab

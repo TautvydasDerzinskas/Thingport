@@ -5,6 +5,7 @@
 //   1  imports at once
 //   2  holds back its file until a file named after the model appears in FAKE_PROVIDER_GATES, which keeps the line still
 //   3  breaks off partway through its file, so the import fails
+//   4  has no print profiles, so it downloads as the zip of its raw files (raw-files.zip: a cube and its README)
 //
 // It's the file's content that waits or breaks, never the answer: the web app inspects a MakerWorld link when it's
 // submitted, which reads that far and no further, so the link still gets into the line.
@@ -17,6 +18,7 @@ const GATES = process.env.FAKE_PROVIDER_GATES;
 // A test that died before letting go. The import has given up on a silent download by then.
 const HOLD_LIMIT_MS = 120_000;
 const CUBE = fs.readFileSync(path.join(__dirname, "cube.stl"));
+const RAW_FILES = fs.readFileSync(path.join(__dirname, "raw-files.zip"));
 const DESIGNER = { uid: 1000001, name: "Regression Designer" };
 
 // Imports refuse a host that doesn't resolve, or resolves to a private address.
@@ -42,7 +44,9 @@ const design = (id) => ({
   tags: ["regression"],
   designCreator: DESIGNER,
   defaultInstanceId: Number(id),
-  instances: [{ id: Number(id), profileId: Number(id), title: "Default", instanceCreator: DESIGNER }],
+  instances: id.startsWith("4")
+    ? []
+    : [{ id: Number(id), profileId: Number(id), title: "Default", instanceCreator: DESIGNER }],
 });
 
 function file(id) {
@@ -65,6 +69,14 @@ function file(id) {
 }
 
 function answer({ hostname, pathname }) {
+  // A design with no profiles: its raw files, as "Download STL/CAD files" asks for them.
+  const raw = pathname.match(/^\/v1\/design-service\/design\/(\d+)\/model$/);
+  if (hostname === "api.bambulab.com" && raw) {
+    return json({ name: "", url: `https://files.regression.test/${raw[1]}/raw-files.zip` });
+  }
+  if (hostname === "files.regression.test" && /^\/\d+\/raw-files\.zip$/.test(pathname)) {
+    return new Response(new Uint8Array(RAW_FILES), { headers: { "content-type": "application/zip" } });
+  }
   const model = pathname.match(/^\/v1\/design-service\/design\/(\d+)/);
   if (hostname === "api.bambulab.com" && model) return json(design(model[1]));
   // A profile's download, as the page's "Download 3MF" asks for it.

@@ -58,7 +58,7 @@ export const toymakr3dImport: SourcedImport<string, Toymakr3dModelResolution> = 
   async downloadModel(_target, resolved, cookie, _requested, kit) {
     const url = await resolveToymakr3dDownload(resolved.slug, cookie);
     const name = `${resolved.slug.replace(/-$/, "")}.zip`;
-    return (await kit.downloadSignedFile({ url, name }, isToymakr3dFileHost, RATE_LIMITED)) ?? [];
+    return (await kit.downloadSignedFile({ url, name }, isToymakr3dFileHost, RATE_LIMITED, { others: true })) ?? [];
   },
 };
 

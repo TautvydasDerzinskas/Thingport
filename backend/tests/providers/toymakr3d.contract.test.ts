@@ -8,7 +8,7 @@ import {
   normalizeToymakr3dSession,
   setUserToymakr3dSession,
 } from "../../src/providers/toymakr3d/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
 import {
   assertThat,
   binary,
@@ -16,6 +16,8 @@ import {
   html,
   loadFixtureHtml,
   redirect,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
   stl,
   zip,
   type FetchHandler,
@@ -54,7 +56,9 @@ const signedIn = (cookie: string | undefined) => Boolean(cookie?.includes(`${REM
 function handlerFor(scenario: string): FetchHandler {
   return async ({ url, headers }) => {
     if (url.hostname === "cdn.toymakr3d.com" && url.pathname === ZIP_PATH) {
-      return binary(await zip("toymakr3d", Object.fromEntries(PLATES.map((name) => [name, stl(name)]))));
+      const plates = Object.fromEntries(PLATES.map((name) => [name, stl(name)]));
+      if (scenario === "extras") return binary(await zip("toymakr3d:extras", { ...plates, ...SITE_EXTRAS }));
+      return binary(await zip("toymakr3d", plates));
     }
     if (url.hostname !== "www.toymakr3d.com") return undefined;
     const path = url.pathname;
@@ -177,6 +181,19 @@ describe("Toymakr3D specifics", () => {
     expect(stub.callsTo("www.toymakr3d.com").filter((call) => call.url.pathname.startsWith("/download/"))).toHaveLength(
       1,
     );
+  });
+
+  it("keeps what its zip holds beside the design, as supporting files", async () => {
+    await connect(ctx.userId);
+    ctx.stub("extras");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(
+      (await prisma.plate.findMany({ where: { printId: print.id } })).map((plate) => plate.filename).toSorted(),
+    ).toEqual(PLATES);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
   });
 
   it("keeps the printing settings from the model's Setting tab in its notes", async () => {

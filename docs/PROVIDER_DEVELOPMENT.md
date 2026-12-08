@@ -217,7 +217,11 @@ Rules of thumb:
   what it can still sign once the model's files are in. Every provider says what it does with them in
   `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to
   each other). Thingiverse offers everything it doesn't import; a repair or a
-  later profile import offers nothing (`offerFiles` does nothing there). A file's `url` is fetched without the
+  later profile import offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
+  `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is
+  offered for it, read from the zip, and a zip with no mesh in it brings its CAD and sliced files as the model's own.
+  Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered
+  ones go where those do (PIXUP's file groups). A file's `url` is fetched without the
   provider's credentials, each within `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
@@ -529,7 +533,8 @@ Open an issue first, then:
    `browse.ts` and `sync.ts` for its lists, and `categories.json`. Add its entry to `PROVIDERS` in
    `providers/registry.ts`; tsc requires it, with whatever its manifest's capabilities call for. Add any routes of its
    own to `providers/routes.ts`.
-5. **Its site's other files**: offer them with `kit.offerFiles` (see [Getting files](#getting-files)), or say in
+5. **Its site's other files**: offer them with `kit.offerFiles`, or `{ others: true }` for a zip (see
+   [Getting files](#getting-files)), or say in
    `backend/src/import/siteFilesCoverage.ts` why there are none; tsc requires its entry.
 6. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`
    (`tests/providers/contract.ts`), with recorded responses in `tests/fixtures/providers/<id>/`. Never call the real

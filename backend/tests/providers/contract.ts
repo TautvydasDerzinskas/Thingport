@@ -147,6 +147,16 @@ const ASSERTIONS: ContractAssertion[] = [
   "fetchListing",
 ];
 
+/** A model's files as the site-files assertions compare them (SITE_EXTRAS_KEPT), by name; not the LICENSE.txt
+ *  Thingport writes. */
+export async function keptSiteFiles(printId: string) {
+  const rows = await prisma.printFile.findMany({
+    where: { printId, role: { not: "LICENSE" } },
+    select: { filename: true, folder: true, role: true, importedFrom: true },
+  });
+  return rows.toSorted((a, b) => (a.filename < b.filename ? -1 : 1));
+}
+
 export function describeProviderContract(spec: ProviderContractSpec): ContractContext {
   const app = createApp();
   let userId = "";

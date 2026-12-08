@@ -32,11 +32,15 @@ export type ResolvedModel = {
 /** What the pipeline lends a provider to fetch files with. */
 export type ImportKit = {
   /** A signed file link on one of the provider's own hosts, downloaded; a zip unpacked into its model files. Null
-   *  when it didn't download; a block is thrown as a 429 with `blockedMessage`. */
+   *  when it didn't download; a block is thrown as a 429 with `blockedMessage`. `others`: the rest of a zip's files are
+   *  offered as the site's other files (offerFiles), and a zip with no mesh in it brings its CAD and sliced files as
+   *  the model's own (SITE_FILES_COVERAGE says which providers ask); `folder` and `names` place those offered files
+   *  as the provider places the files it gets back: in a folder, under the names it gives the zip's. */
   downloadSignedFile(
     file: { url: string; name: string },
     isFileHost: (hostname: string) => boolean,
     blockedMessage: string,
+    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[] },
   ): Promise<NewPlateInput[] | null>;
   /** A plain file link, downloaded as it is; a block is retried once, then reported. Null when it didn't download. */
   downloadFile(url: string, name: string): Promise<PlainDownloadResult>;

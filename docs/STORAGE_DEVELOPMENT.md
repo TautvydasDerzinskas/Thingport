@@ -51,8 +51,12 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   A kept one is a `SUPPORTING` file, never a plate or the prepared print, and its `PrintFile.importedFrom` says where
   it was on the site; null means someone added it, as for every file from before the column. What's left out, and
   why, is in the import's answer (`skipped_files`) and, for an import in a job, in `ImportSkippedFile` rows only ever
-  added, never by rewriting the job's payload. Pinned by `tests/siteFiles.test.ts`,
-  `tests/providers/thingiverse.contract.test.ts` ("its other files"), `tests/importSkipped.test.ts` and
+  added, never by rewriting the job's payload. A site's zip (`kit.downloadSignedFile` with `others`, and MakerWorld's
+  raw-files zip) offers what it holds beside the model's files the same way, read from the zip, which the import holds
+  until it's done with it (`SiteFilesSession.dispose`); a zip with no mesh or laser file in it brings its CAD and sliced
+  files and scripts as the model's own instead, never as optional ones. Pinned by `tests/siteFiles.test.ts`,
+  `tests/siteZip.test.ts`, `tests/providers/thingiverse.contract.test.ts` ("its other files"),
+  `tests/importSkipped.test.ts` and
   `tests/storageCleanup.test.ts` ("counts every file from before it as added by someone").
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.

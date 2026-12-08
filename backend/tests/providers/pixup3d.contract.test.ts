@@ -22,7 +22,7 @@ import {
 } from "../../src/providers/pixup3d/session";
 import { withImportActivity } from "../../src/services/importActivity";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
 import {
   binary,
   expectStatus,
@@ -387,6 +387,13 @@ describe("PIXUP specifics", () => {
       ["STL_Pre-supported", "Phrozen XP Finder.stl"],
       [null, "Phrozen XP Finder.stl"],
     ]);
+    // Each group's instructions in its folder, as its model files are.
+    const kept = await keptSiteFiles(print.id);
+    expect(kept.map((file) => `${file.folder ?? ""}/${file.filename}`).toSorted()).toEqual([
+      "/Instructions.pdf",
+      "STL_Pre-supported/Instructions.pdf",
+      "STL_Unsupported/Instructions.pdf",
+    ]);
   });
 
   it("names the files as their designer did, without the upload numbers PIXUP's zip puts in front", async () => {
@@ -396,6 +403,10 @@ describe("PIXUP specifics", () => {
     const [print] = await ctx.prints();
     const plates = await prisma.plate.findMany({ where: { printId: print.id } });
     expect(plates.map((plate) => plate.filename)).toEqual(["Phrozen XP Finder.stl"]);
+    // The instructions beside them in the zip too, kept as a supporting file.
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "Instructions.pdf", folder: null, role: "SUPPORTING", importedFrom: "Instructions.pdf" },
+    ]);
   });
 
   it("says so when PIXUP sends a $0 checkout to a payment page rather than the library", async () => {

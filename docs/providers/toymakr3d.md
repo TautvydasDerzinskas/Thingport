@@ -16,7 +16,8 @@ read; its files, free ones included, go only to a signed-in user, and your liked
 Toymakr3D is a shop with no API of its own, so Thingport reads its pages, as a browser would.
 
 - **Models.** Paste a model link (`https://www.toymakr3d.com/product/<id>-<name>`) in Thingport, or import it from
-  the model page with Grab. A model is one print of the zip Toymakr3D hands over, unpacked into its files. Its page
+  the model page with Grab. A model is one print of the zip Toymakr3D hands over, unpacked into its files, and
+  what else it holds (a README, a licence, instructions) is kept as [supporting files](../features/supporting-files.md), up to the [site files limit](../features/storage.md#site-files-kept-per-model). Its page
   carries the description, the printing settings from its **Setting** tab, the whole gallery and the designer.
 - **Free models.** They still need your sign-in: Toymakr3D sends anyone else to its sign-in page. Each import counts
   as one download in your **Free Download History**, as it would if you pressed Download yourself.

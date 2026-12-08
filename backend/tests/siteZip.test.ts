@@ -1,0 +1,150 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+
+// No pacing between MakerWorld calls here; config.ts reads it on load, so it's hoisted.
+vi.hoisted(() => {
+  process.env.IMPORT_MAKERWORLD_CALL_DELAY_MS = "0";
+});
+vi.mock("node:dns/promises", () => ({
+  default: {
+    resolve4: async () => ["93.184.216.34"],
+    resolve6: async () => {
+      throw new Error("no AAAA");
+    },
+  },
+}));
+
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import { STAGING } from "../src/modelFiles/staging";
+import { setSiteFilesLimit } from "../src/services/settingsService";
+import { keptSiteFiles } from "./providers/contract";
+import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
+
+// A site's zip, opened by the import's zip path: what it holds beside the design is kept as supporting files, and a
+// zip with no mesh in it brings its CAD and sliced files as the model's own. Shown through MakerWorld's raw-files zip,
+// what a design with no print profiles downloads as; the zip sites' own specs show it per site.
+
+const app = createApp();
+const stamp = Date.now();
+let token: string;
+let designs = 0;
+const auth = () => ({ Authorization: `Bearer ${token}` });
+const originalFetch = global.fetch;
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+async function zipOf(entries: Record<string, Buffer | string>): Promise<Buffer> {
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  for (const [name, content] of Object.entries(entries)) zip.file(name, content);
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+/** A design with no print profiles, whose download is the zip of its raw files. */
+function serveRawZip(zip: Buffer): string {
+  const designId = String((stamp % 1_000_000_000) + ++designs);
+  global.fetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async (input) => {
+    const url = String(input);
+    if (url === `https://api.bambulab.com/v1/design-service/design/${designId}`) {
+      return json({
+        id: Number(designId),
+        title: "Raw Files Design",
+        modelId: `model-${designId}`,
+        instances: [],
+        designCreator: { uid: 42, name: "A Creator" },
+        designExtension: { model_files: [] },
+      });
+    }
+    if (url.includes(`/design/${designId}/model?modelType=all&type=download`)) {
+      return json({ name: "", url: `https://s3.example.com/${designId}-all.zip` });
+    }
+    if (url === `https://s3.example.com/${designId}-all.zip`) {
+      return new Response(zip as unknown as BodyInit, { headers: { "content-type": "application/zip" } });
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof fetch;
+  return designId;
+}
+
+async function importDesign(designId: string) {
+  const res = await request(app)
+    .post("/api/import")
+    .set(auth())
+    .send({ url: `https://makerworld.com/en/models/${designId}-raw`, makerworld_cookie: "token=test-bearer" });
+  expect(res.status).toBe(200);
+  return { printId: (res.body.print?.id ?? res.body.id) as string, skipped: res.body.skipped_files };
+}
+
+/** The zips left in staging: none once an import is done with its own. */
+async function stagedZips(): Promise<string[]> {
+  const found = await fs.readdir(STAGING, { recursive: true }).catch(() => [] as string[]);
+  return found.filter((name) => path.extname(String(name)) === ".zip").map(String);
+}
+
+const platesOf = (printId: string) =>
+  prisma.plate.findMany({ where: { printId }, select: { filename: true }, orderBy: { position: "asc" } });
+
+describe("a site's zip", () => {
+  beforeAll(async () => {
+    const res = await request(app)
+      .post("/api/register")
+      .send({ displayName: "Site Zip", email: `site-zip-${stamp}@example.com`, password: "password123" });
+    token = res.body.token;
+  });
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  it("keeps what it holds beside the design, and leaves no zip behind", async () => {
+    const { printId, skipped } = await importDesign(
+      serveRawZip(await zipOf({ "keychain.stl": stl("keychain"), ...SITE_EXTRAS })),
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
+    expect(await keptSiteFiles(printId)).toEqual(SITE_EXTRAS_KEPT);
+    expect(skipped).toEqual([]);
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("keeps none with the limit Off, listing each, and still imports the design", async () => {
+    await setSiteFilesLimit("off");
+    const { printId, skipped } = await importDesign(
+      serveRawZip(await zipOf({ "keychain.stl": stl("keychain"), ...SITE_EXTRAS })),
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
+    expect(await keptSiteFiles(printId)).toEqual([]);
+    expect(skipped.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted()).toEqual([
+      ["LICENSE.txt", "off"],
+      ["README.md", "off"],
+      ["docs/guide.pdf", "off"],
+    ]);
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("with no mesh in it, makes a model with no plates of its CAD files, kept beside it", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Hinge/hinge.f3d": "fusion design", "Hinge/README.md": "# Hinge\n" })),
+    );
+    expect(await platesOf(printId)).toEqual([]);
+    // The CAD file is the model's own, never one of the site's optional ones; the README is.
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
+      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: null },
+    ]);
+  }, 120000);
+
+  it("with no mesh in it, makes plates of its sliced files", async () => {
+    const { printId } = await importDesign(serveRawZip(await zipOf({ "keychain.gcode": "G28\nG1 X10 Y10\n" })));
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.gcode" }]);
+  }, 120000);
+
+  it("with nothing in it to stand on, is the model's file itself, as before", async () => {
+    const { printId } = await importDesign(serveRawZip(await zipOf({ "notes.pdf": "%PDF-1.4\n" })));
+    expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".zip"]);
+    expect(await keptSiteFiles(printId)).toEqual([]);
+  }, 120000);
+});
