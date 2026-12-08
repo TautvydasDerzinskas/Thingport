@@ -703,10 +703,18 @@ async function siteZipFiles(
   const opened = new Set<string>();
   const { plates, sources } = await platesAndSourcesFromZip(zipPath, session ? opened : undefined);
   if (!session) return { files: [...plates, ...sources], held: false };
-  const files = [...plates, ...sources];
+  let files = [...plates, ...sources];
   if (!plates.length) {
     try {
-      files.push(...(await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened)));
+      // Read again over all a zip with no mesh's own files, so its scripts, CAD files and the rest share one folder
+      // basis. Scripts it found only inside a zip within it, past CAD files at the top, are kept from the first read.
+      const again = await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened);
+      if (again.some((input) => isGeneratorScript(input.filename)) || !sources.length) {
+        await Promise.all(sources.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+        files = again;
+      } else {
+        files.push(...again);
+      }
     } catch (err) {
       // One entry that can't be read leaves the zip what it gave up before this rule.
       if (!isUnreadableZip(err)) {
@@ -793,11 +801,13 @@ async function fetchParametricSources(source: ParametricSourceInfo | undefined):
  *  twice over (platesAndSourcesFromZip), get the same folders. */
 const ZIP_FOLDER_EXTS: ReadonlySet<string> = LEGACY.zipFolder;
 
-/** What a zip with no mesh or laser file in it brings as the model's own beside its scripts: its CAD and sliced files,
+/** What a zip with no mesh or laser file in it brings as the model's own: its scripts, and its CAD and sliced files,
  *  which a model stands on alone (K3). */
-const CAD_AND_SLICED_EXTS: ReadonlySet<string> = new Set([...extensionsOf("cad"), ...extensionsOf("sliced")]);
-/** All of a zip with no mesh's own files. */
-const NO_MESH_ZIP_EXTS: ReadonlySet<string> = new Set([...extensionsOf("script"), ...CAD_AND_SLICED_EXTS]);
+const NO_MESH_ZIP_EXTS: ReadonlySet<string> = new Set([
+  ...extensionsOf("script"),
+  ...extensionsOf("cad"),
+  ...extensionsOf("sliced"),
+]);
 
 /** The files a read of `exts` works its folders out over: a plate's and a script's always, so either read of one zip
  *  gives the same folders, and those it asks for. */
@@ -1410,7 +1420,11 @@ export async function downloadSourcedModelFiles(
 
 /** For the link import (MakerWorld, and any other page or file link): whatever the link downloads to, unpacked the
  *  same way a new import would unpack it. */
-export async function downloadLinkedModelFiles(url: string, body: ImportRequestBody): Promise<DownloadedModelFiles> {
+export async function downloadLinkedModelFiles(
+  url: string,
+  body: ImportRequestBody,
+  { plateless = false }: { plateless?: boolean } = {},
+): Promise<DownloadedModelFiles> {
   const source = identifySourceModel(url);
   const { tempPath, filename, mime, meta } = await downloadImportToTemp(url, body);
   let plates: NewPlateInput[] = [];
@@ -1421,8 +1435,12 @@ export async function downloadLinkedModelFiles(url: string, body: ImportRequestB
     await fs.rm(tempPath, { force: true }).catch(() => undefined);
     throw err;
   }
-  if (!plates.length) {
+  // A model with no plates (`plateless`) stands on its scripts: a zip that gives them back repairs it, and is never made
+  // a plate it didn't have. A model whose plate is the zip itself, from before raw zips were opened so, gets it back.
+  if (!plates.length && !(plateless && isOpenedArchiveName(filename))) {
     plates = [{ filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null }];
+  } else if (!plates.length) {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
   }
   if (!sources.length) sources = await fetchParametricSources(meta.parametricSource);
   const profiles = makerworldProfileDetails(meta.makerworldProfile);

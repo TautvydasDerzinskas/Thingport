@@ -19,6 +19,7 @@ vi.mock("node:dns/promises", () => ({
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { STAGING } from "../src/modelFiles/staging";
+import { downloadLinkedModelFiles } from "../src/services/importService";
 import { setSiteFilesLimit } from "../src/services/settingsService";
 import { keptSiteFiles } from "./providers/contract";
 import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
@@ -180,6 +181,32 @@ describe("a site's zip", () => {
       { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: "hinge.f3d" },
       { filename: "hinge.scad", folder: null, role: "SUPPORTING", importedFrom: null },
     ]);
+  }, 120000);
+
+  it("with no mesh in it, gives its scripts, CAD files and the rest one folder basis", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(
+        await zipOf({ "design.f3d": "fusion design", "wrap/model.scad": "cube(5);\n", "wrap/README.md": "# Wrap\n" }),
+      ),
+    );
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "README.md", folder: "wrap", role: "SUPPORTING", importedFrom: "wrap/README.md" },
+      { filename: "design.f3d", folder: null, role: "SUPPORTING", importedFrom: "design.f3d" },
+      { filename: "model.scad", folder: "wrap", role: "SUPPORTING", importedFrom: null },
+    ]);
+  }, 120000);
+
+  it("repairs a model with no plates from its scripts, never making the zip a plate it didn't have", async () => {
+    const designId = serveRawZip(await zipOf({ "box.scad": "cube(10);\n" }));
+    const url = `https://makerworld.com/en/models/${designId}-raw`;
+    const body = { url, makerworld_cookie: "token=test-bearer" };
+    const plateless = await downloadLinkedModelFiles(url, body, { plateless: true });
+    expect(plateless.inputs.map((input) => input.filename)).toEqual(["box.scad"]);
+    // One whose plate is the zip itself, from before raw zips were opened so, gets it back.
+    const zipped = await downloadLinkedModelFiles(url, body);
+    expect(zipped.inputs.map((input) => path.extname(input.filename)).toSorted()).toEqual([".scad", ".zip"]);
+    for (const input of [...plateless.inputs, ...zipped.inputs]) await fs.rm(input.tempFilePath!, { force: true });
+    expect(await stagedZips()).toEqual([]);
   }, 120000);
 
   it("with no mesh in it, makes plates of its sliced files", async () => {

@@ -219,7 +219,7 @@ Rules of thumb:
   each other). Thingiverse offers everything it doesn't import; a repair or a
   later profile import offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
   `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is
-  offered for it, read from the zip, and a zip with no mesh in it brings its CAD and sliced files as the model's own.
+  offered for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own.
   Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered
   ones go where those do (PIXUP's file groups). A file's `url` is fetched without the
   provider's credentials, each within `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
