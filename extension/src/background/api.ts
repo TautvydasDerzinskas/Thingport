@@ -17,11 +17,13 @@ const CLIENT_HEADERS = { "X-Thingport-Client": "grab" };
 
 type Credentials = Pick<ConfiguredConfig, "instanceUrl" | "email" | "password" | "connectionToken">;
 
-/** The instance answered a call with an error status, its own message as the message. */
+/** The instance answered a call with an error status, its own message as the message, and its code for why where it
+ *  gave one. */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }

@@ -15,6 +15,7 @@
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
 import type { NewPlateInput } from "../../services/printCreation";
+import type { ImportRequestBody } from "../../services/importService";
 import type {
   ProviderLists,
   ResolvedModel,
@@ -30,6 +31,7 @@ import {
   thingiverseRefusal,
   type ThingiverseRead,
 } from "./token";
+import { thingiverseUserToken } from "./account";
 import { likesCollectionName } from "../names";
 import {
   fetchThingiverseCollectionThings,
@@ -38,7 +40,9 @@ import {
   parseThingiverseCollectionUrl,
   parseThingiverseLikesUrl,
   resolveThingiverseThing,
+  resolveThingiverseThingFromPage,
   ThingiverseAuthError,
+  ThingiverseNsfwError,
   ThingiverseRateLimitError,
   type ThingiversePlateFile,
   type ThingiverseThingResolution,
@@ -49,8 +53,11 @@ import manifest from "./manifest.generated";
 import { detailsOf } from "../details";
 
 const DOWNLOAD_CONCURRENCY = 2;
+const NSFW_CODE = manifest.errorCodes.needsGrab;
 
 type Thing = ResolvedModel & { plateFiles: ThingiversePlateFile[] };
+/** What an import reads with, and whose it is, for the user's own sign-in an NSFW Thing may need. */
+type ThingiverseImportAuth = ThingiverseRead & { userId: string };
 
 /** The instance's App Token, else the user's own sign-in. */
 async function requireToken(userId: string): Promise<ThingiverseRead> {
@@ -64,12 +71,36 @@ async function requireToken(userId: string): Promise<ThingiverseRead> {
   return found;
 }
 
+/** The Thing, read as the account its token is. One marked NSFW shows only to a signed-in account with NSFW content
+ *  turned on, which the App Token never is: then it's what Grab read in the user's own tab, else the user's own
+ *  sign-in, where they have one. */
+async function readThing(
+  thingId: string,
+  auth: ThingiverseImportAuth,
+  body?: ImportRequestBody,
+): Promise<ThingiverseThingResolution | null> {
+  try {
+    return await resolveThingiverseThing(thingId, auth.token);
+  } catch (err) {
+    if (!(err instanceof ThingiverseNsfwError)) throw err;
+    const fromPage = body?.thingiverse_thing
+      ? await resolveThingiverseThingFromPage(thingId, body.thingiverse_thing, auth.token)
+      : null;
+    if (fromPage) return fromPage;
+    const own = auth.own ? null : await thingiverseUserToken(auth.userId);
+    if (!own) throw err;
+    return readingThingiverse(auth.userId, { token: own, own: true }, (token) =>
+      resolveThingiverseThing(thingId, token),
+    );
+  }
+}
+
 /** Every model file bundled with the Thing becomes its own plate on one print. Read and downloaded with the
  *  instance's App Token, which an admin sets, else the user's own sign-in. */
-export const thingiverseImport: SourcedImport<ThingiverseRead, Thing> = {
-  requireAuth: (userId) => requireToken(userId),
-  async resolveModel(thingId, { token }) {
-    const resolved: ThingiverseThingResolution | null = await resolveThingiverseThing(thingId, token);
+export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
+  requireAuth: async (userId) => ({ ...(await requireToken(userId)), userId }),
+  async resolveModel(thingId, auth, body) {
+    const resolved = await readThing(thingId, auth, body);
     return (
       resolved && {
         meta: resolved.meta,
@@ -80,6 +111,8 @@ export const thingiverseImport: SourcedImport<ThingiverseRead, Thing> = {
   },
   async mapError(userId, err, auth) {
     if (err instanceof ThingiverseRateLimitError) return new HttpError(429, err.message);
+    // 403, which a batch counts as unavailable: no token is at fault.
+    if (err instanceof ThingiverseNsfwError) return new HttpError(403, err.message, NSFW_CODE);
     // What the import was read with, not what's stored now.
     if (err instanceof ThingiverseAuthError)
       return auth ? thingiverseRefusal(userId, auth, err) : new HttpError(400, err.message);
@@ -178,12 +211,14 @@ export const thingiverseLists: ProviderLists = {
   rateLimitText:
     "blocked by Thingiverse's rate-limit protection (too many requests at once) — wait a while, then retry",
   authText: "failed because Thingiverse turned down the sign-in it was read with",
+  unavailableText:
+    "unavailable (deleted, private, or marked NSFW: import those with Thingport Grab on thingiverse.com)",
 };
 
 /** Read as its imports are. */
 export const thingiverseDetails: ProviderDetails = {
   async read(userId, thingId) {
-    const found = await requireToken(userId);
+    const found = await thingiverseImport.requireAuth(userId, thingId);
     try {
       return detailsOf(await thingiverseImport.resolveModel(thingId, found));
     } catch (err) {

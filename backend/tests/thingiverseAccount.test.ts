@@ -283,7 +283,11 @@ describe("a user's own Thingiverse sign-in", () => {
       await expect(thingiverseDetails.read(user.id, "123")).rejects.toThrow(/connect your account again/);
       expect(await thingiverseReadToken(user.id)).toEqual({ token: NEWER, own: true });
 
-      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), { token: NEWER, own: true });
+      const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), {
+        token: NEWER,
+        own: true,
+        userId: user.id,
+      });
       expect((err as Error).message).toMatch(/connect your account again/);
       expect(await status()).toBe("expired");
     });
@@ -294,6 +298,7 @@ describe("a user's own Thingiverse sign-in", () => {
       const err = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), {
         token: "instance-token",
         own: false,
+        userId: user.id,
       });
       expect((err as Error).message).toBe(new ThingiverseAuthError().message);
       expect(await status()).toBe("connected");
@@ -303,6 +308,7 @@ describe("a user's own Thingiverse sign-in", () => {
       const older = await thingiverseImport.mapError(user.id, new ThingiverseAuthError(), {
         token: "instance-token",
         own: false,
+        userId: user.id,
       });
       expect((older as Error).message).toBe(new ThingiverseAuthError().message);
     });

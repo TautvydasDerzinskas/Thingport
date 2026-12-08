@@ -36,11 +36,27 @@ const withUserLock = createKeyedLock();
 
 // Single imports notify whether or not anyone is still waiting: a closed tab or extension, or a proxy
 // timing out, would otherwise lose the result.
+/** `replacesFailure`: a second try of the link, whose first one failed only for it to be tried again (Thingport Grab's,
+ *  with an NSFW Thingiverse Thing read in the user's tab): once it imports, that failure isn't how it ended, so the
+ *  link's unread "Couldn't import" notifications from the last few minutes are taken back. */
 export async function notifySingleImport(
   userId: string,
   url: string,
   result: { printId: string; name: string; outcome: ImportOutcome } | { error: string; internalPath?: string },
+  { replacesFailure = false }: { replacesFailure?: boolean } = {},
 ): Promise<void> {
+  if (replacesFailure && !("error" in result)) {
+    await prisma.notification.deleteMany({
+      where: {
+        userId,
+        type: "import",
+        externalUrl: url,
+        readAt: null,
+        createdAt: { gte: new Date(Date.now() - MERGE_WINDOW_MS) },
+        message: { path: ["key"], equals: "importFailed" },
+      },
+    });
+  }
   if ("error" in result) {
     await createNotification(userId, {
       type: "import",

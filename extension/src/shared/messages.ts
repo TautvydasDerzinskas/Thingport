@@ -155,6 +155,8 @@ export type ImportSinglePayload = {
   resolved?: ResolvedDownload | null;
   /** MakerOnline's files, signed by its own page (see providers/makeronline/background.ts). */
   files?: MakeronlineSignedFile[] | null;
+  /** A Thingiverse Thing as the user's tab read it, for one the instance isn't shown (providers/thingiverse). */
+  thing?: Record<string, unknown> | null;
   title?: string | null;
 };
 
@@ -294,6 +296,8 @@ export type BackgroundMessages = {
   GET_TAB_PROVIDER: { payload: { tabId: number }; result: Provider | null };
   API_CALL: { payload: ApiCallPayload; result: unknown };
   IMPORT_SINGLE: { payload: ImportSinglePayload; result: Print | null };
+  /** IMPORT_SINGLE for a Thingiverse Thing, which an NSFW one needs read in the sender's tab. */
+  IMPORT_THINGIVERSE_THING: { payload: ImportSinglePayload; result: Print | null };
   QUEUE_IMPORT: { payload: QueueImportPayload; result: QueueImportResult };
   START_MAKERWORLD_COLLECTION_JOB: {
     payload: {

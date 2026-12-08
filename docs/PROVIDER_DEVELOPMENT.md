@@ -120,6 +120,8 @@ how lists are read. When a new site resembles one of these, copy that provider's
 - `browserFetchOrigins` in the manifest lists the exact HTTPS origins that need a browser's TLS handshake
   (`backend/src/utils/browserFetch.ts`). Include every affected origin, including CDN and download hosts, as with
   Thingiverse, MyMiniFactory and Thangs. Headers and cookies don't help where Cloudflare distinguishes the handshake.
+  It's Chrome's, except for the origins in `browserFetchFirefoxOrigins`, which get Firefox 128's: Thingiverse's CDN
+  turns Chrome's away. When a host starts refusing files, try each of impit's browsers against it before anything else.
 - FlareSolverr is a fallback for declared pages and API reads (`services/flaresolverr.ts`). A manifest's
   `solverRoutes` owns exact hosts, anchored path patterns, allowed query names and route-specific `credentials`
   (`query` names or `cookies: true`). Only those HTTPS destinations may enter the solver; ordinary query fields
@@ -365,7 +367,8 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 - `session`: the sign-in is missing or was turned down;
 - `downloadLimit`: the account's downloads are used up for now (MakerWorld's and Thangs' daily ones, CGTrader's free
   ones);
-- `needsGrab`: only Grab can fetch the files (MakerOnline, OwlCAD).
+- `needsGrab`: only Grab can fetch the files (MakerOnline, OwlCAD), or read the model on the site's page (an NSFW
+  Thingiverse thing, which Grab reads in the user's tab and sends as `thingiverse_thing`).
 
 `authStopText` and `stopTexts` explain why a batch stopped.
 

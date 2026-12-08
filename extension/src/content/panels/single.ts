@@ -428,8 +428,10 @@ async function importChosen(
             nullUnlessBlocking,
           )
         : null;
-    // One message so import and collection filing finish even if the page is gone.
-    const print = await request("IMPORT_SINGLE", { url, entries: opts?.entries, collectionId, resolved, title });
+    // One message so import and collection filing finish even if the page is gone. A Thing marked NSFW is read in this
+    // tab when the instance isn't shown it.
+    const type = classification.provider === MANIFESTS.thingiverse.id ? "IMPORT_THINGIVERSE_THING" : "IMPORT_SINGLE";
+    const print = await request(type, { url, entries: opts?.entries, collectionId, resolved, title });
     const link = print ? `${instanceUrl}/models/${print.id}` : `${instanceUrl}/models`;
     if (print?.import_outcome === "profile_added") {
       renderPanel(successHtml(link, t("profileFileAdded"), t("profileAdded")));

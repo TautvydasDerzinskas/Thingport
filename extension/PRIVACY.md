@@ -142,6 +142,10 @@ from the image servers of the sites you viewed them on, without saying which pag
   Where the page got a MakerWorld model's download link from MakerWorld, its import carries that link and the model's
   details as the page holds them (its title, summary, tags, pictures, creator and categories, its print profiles' names
   and pictures, and which of its files are generator scripts), so your instance needn't ask MakerWorld for them again.
+  Where your instance can't read a Thingiverse thing marked NSFW (Thingiverse shows those only to a signed-in account
+  that allows them), its import from the thing's page carries the thing's details as thingiverse.com gave them to your
+  tab (its title, description, tags, pictures, creator, license and file list), and your instance downloads its files
+  from Thingiverse. Your Thingiverse sign-in isn't sent.
 - On a collection, likes or bookmarks page, when you open the extension's panel: the page's address, to check whether
   that list is synced. When you turn sync on: the list's name and the ids of the models listed in it, so your instance
   knows which models are new later.
@@ -360,6 +364,9 @@ from the image servers of the sites you viewed them on, without saying which pag
 - On Redpah, once you've allowed it there: when you open the panel on a model page while signed in there, the
   extension asks Redpah's own API (api.redpah.com) for the model's details, with the sign-in the page keeps, the same
   way the page does, to see whether you've bought a paid model. This doesn't download anything.
+- On Thingiverse: when your Thingport instance can't read a thing marked NSFW that you import from its page, the
+  extension asks thingiverse.com's own API for that thing from your tab, with the sign-in the page keeps in its own
+  storage, the same way the page does. The sign-in stays on thingiverse.com. This doesn't download anything.
 - On Meshy, once you've allowed it there: when you open the panel on a post's page, the extension asks Meshy whether
   your account's plan may download the post's model, with the sign-in the page itself keeps, the same way the page
   does before it shows its Download button. This doesn't download anything.
@@ -368,7 +375,7 @@ from the image servers of the sites you viewed them on, without saying which pag
 
 **The extension reads, on supported pages only:** the model's title and main picture, MakerWorld's page data for the
 model, the model links listed on collection pages, on Thingiverse and MyMiniFactory your username from the page's
-header, on Thingiverse the address it sends you back to once you allow your own app for Thingport, for that sign-in, on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
+header, on Thingiverse the address it sends you back to once you allow your own app for Thingport, for that sign-in, and the sign-in the page keeps in its own storage, for an NSFW thing you import (above), on Cults3D, Pinshape, Toymakr3D and GrabCAD whether the page shows you signed in, on MyMiniFactory and
 Cults3D whether a paid model's page offers you its download, on Meshy the sign-in and device id cookies the page
 keeps, for the plan check above, and on Redpah the sign-in the page keeps in its own storage, for the purchase check above. On your Thingport instance, it reads only the address of
 the approval page it opens there while you pair it, for the code your instance puts in it. It doesn't read any other

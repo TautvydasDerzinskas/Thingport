@@ -4,16 +4,30 @@ import { manifestOf, PROVIDER_IDS } from "../providers/index.generated";
 import { withIdleLimit } from "./readCapped";
 
 // Some providers' Cloudflare challenges clients by their TLS handshake, whatever the headers or cookies, and Node's
-// fetch is on its list. impit sends Chrome's handshake and headers.
-const following = new Impit({ browser: "chrome", timeout: null });
-const manual = new Impit({ browser: "chrome", timeout: null, followRedirects: false });
+// fetch is on its list. impit sends Chrome's handshake and headers, or Firefox's where a manifest says Chrome's is
+// turned away. Firefox 128's exactly: Thingiverse's CDN refuses impit's later Firefox versions as well.
+const CLIENTS = {
+  chrome: {
+    follow: new Impit({ browser: "chrome", timeout: null }),
+    manual: new Impit({ browser: "chrome", timeout: null, followRedirects: false }),
+  },
+  firefox128: {
+    follow: new Impit({ browser: "firefox128", timeout: null }),
+    manual: new Impit({ browser: "firefox128", timeout: null, followRedirects: false }),
+  },
+};
 
-const BROWSER_FETCH_ORIGINS = new Set<string>(
-  PROVIDER_IDS.flatMap((id) => {
-    const manifest = manifestOf(id);
-    return ("browserFetchOrigins" in manifest ? manifest.browserFetchOrigins : undefined) ?? [];
-  }),
-);
+function originsOf(key: "browserFetchOrigins" | "browserFetchFirefoxOrigins"): Set<string> {
+  return new Set<string>(
+    PROVIDER_IDS.flatMap((id) => {
+      const manifest = manifestOf(id);
+      return (key in manifest ? (manifest as Partial<Record<typeof key, readonly string[]>>)[key] : undefined) ?? [];
+    }),
+  );
+}
+
+const BROWSER_FETCH_ORIGINS = originsOf("browserFetchOrigins");
+const FIREFOX_ORIGINS = originsOf("browserFetchFirefoxOrigins");
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
@@ -50,13 +64,24 @@ function streamedForm(form: FormData): { body: ReadableStream<Uint8Array>; heade
   };
 }
 
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** Exact provider origins that challenge Node's own fetch. */
 export function needsBrowserFetch(url: string): boolean {
-  try {
-    return BROWSER_FETCH_ORIGINS.has(new URL(url).origin);
-  } catch {
-    return false;
-  }
+  const origin = originOf(url);
+  return origin !== null && (BROWSER_FETCH_ORIGINS.has(origin) || FIREFOX_ORIGINS.has(origin));
+}
+
+/** Whose handshake a request to `url` is sent with. A redirect followed keeps the first one's. */
+export function browserFetchAs(url: string): keyof typeof CLIENTS {
+  const origin = originOf(url);
+  return origin !== null && FIREFOX_ORIGINS.has(origin) ? "firefox128" : "chrome";
 }
 
 /** fetch with Chrome's TLS fingerprint. `timeoutMs` covers waiting for the response, not reading
@@ -87,7 +112,7 @@ export async function browserFetch(
   signal?.addEventListener("abort", onAbort);
   const timeout = timeoutMs ? setTimeout(onAbort, timeoutMs) : undefined;
   try {
-    const client = redirect === "follow" ? following : manual;
+    const client = CLIENTS[browserFetchAs(url)][redirect === "follow" ? "follow" : "manual"];
     const res = await client.fetch(url, {
       method,
       body: form?.body ?? body,

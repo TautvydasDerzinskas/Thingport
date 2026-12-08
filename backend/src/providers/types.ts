@@ -59,7 +59,8 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
   /** The user's credentials for the model `externalId` names (a region's are that site's), or the HttpError (400 with
    *  the manifest's session code) that says to connect. */
   requireAuth(userId: string, externalId: string): Promise<Auth>;
-  resolveModel(externalId: string, auth: Auth): Promise<Model | null>;
+  /** `body`, a new import's request, for what its client read of the model on the site's own page. */
+  resolveModel(externalId: string, auth: Auth, body?: ImportRequestBody): Promise<Model | null>;
   /** The id a model is kept under, where it isn't the one its link has (Creality Cloud's alias, for a link by id). */
   canonicalId?(model: Model): string;
   /** The provider's errors as the HttpErrors an import reports, remembering a rejected sign-in (`auth`, the one the

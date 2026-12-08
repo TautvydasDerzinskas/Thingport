@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { prisma } from "../../src/db";
+import { readConnection, writeConnection } from "../../src/providers/connections";
+import { buildAuthorId } from "../../src/services/authorService";
+import { createNotification } from "../../src/services/notificationService";
+import { thingiverseAccountConnection } from "../../src/providers/thingiverse/account";
 import { thingiverseConnection } from "../../src/providers/thingiverse/connection";
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
@@ -18,11 +23,17 @@ vi.mock("node:dns/promises", () => ({
 // shapes in fixtures/providers/thingiverse (its own suites' thingiverseImport and thingiverseCollection).
 
 const TOKEN = "test-access-token";
+/** A user's own sign-in, which sees an NSFW Thing in "nsfw" and has NSFW content turned off in "nsfw-hidden". */
+const OWN_TOKEN = "own-oauth-token";
 const THING_ID = "9990001";
+// Thingiverse's answers for an NSFW Thing, as recorded live on 2026-12-08.
+const NOT_LOGGED_IN = { error: "Thing has been marked as NSFW and user is not logged in" };
+const HIDDEN = { error: "Thing has been marked as NSFW and user has selected that they don't want to see that" };
 const COLLECTION_ID = "40781574";
 const COLLECTION_URL = `https://www.thingiverse.com/Derzinskas/collections/${COLLECTION_ID}/things`;
 
-/** "rejected": Thingiverse turns the App Token down, 401 to every call. */
+/** "rejected": Thingiverse turns the App Token down, 401 to every call. "nsfw": the Thing is marked NSFW, which the
+ *  App Token (nobody) isn't shown and the user's own sign-in is; "nsfw-hidden": that sign-in has NSFW turned off. */
 function handlerFor(scenario: string): FetchHandler {
   // Only the files the Thing lists download, so a request for any other one fails the test.
   const listed = new Set(
@@ -35,10 +46,14 @@ function handlerFor(scenario: string): FetchHandler {
       return name.endsWith(".stl") && listed.has(url.href) ? binary(stl(name)) : undefined;
     }
     if (url.hostname !== "api.thingiverse.com") return undefined;
-    assertThat(url.searchParams.get("access_token") === TOKEN, "every API call carries the instance's App Token");
+    const token = url.searchParams.get("access_token");
+    const nsfw = scenario.startsWith("nsfw");
+    assertThat(token === TOKEN || (nsfw && token === OWN_TOKEN), "every API call carries the instance's App Token");
     if (scenario === "rejected") return json({ error: "invalid" }, 401);
     switch (url.pathname) {
       case `/things/${THING_ID}`:
+        if (nsfw && token === TOKEN) return json(NOT_LOGGED_IN, 403);
+        if (scenario === "nsfw-hidden") return json(HIDDEN, 403);
         return scenario === "missing" ? json({ error: "not found" }, 404) : json(loadFixture("thingiverse", "thing"));
       case `/things/${THING_ID}/categories`:
         return json(loadFixture("thingiverse", "thing-categories"));
@@ -125,5 +140,125 @@ describe("Thingiverse specifics", () => {
     expect(await ctx.prints()).toHaveLength(0);
     // An instance's token has no expired state: the admin's health check is what tells a rejected one.
     expect((await thingiverseConnection.status(ctx.userId)).status).toBe("connected");
+  });
+});
+
+describe("an NSFW Thing (#470)", () => {
+  /** The user's own Thingiverse sign-in, for the test, then forgotten so no other test reads with it. */
+  async function withOwnSignIn(run: () => Promise<void>): Promise<void> {
+    await writeConnection(ctx.userId, "thingiverse", { secret: { token: OWN_TOKEN }, accountName: "maker" }, "publish");
+    try {
+      await run();
+    } finally {
+      await writeConnection(ctx.userId, "thingiverse", { secret: null, rejectedAt: null }, "publish");
+    }
+  }
+
+  it("answers one the App Token isn't shown with 403 and the Grab code, never as a rejected token", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("nsfw");
+    const res = await ctx.importUrl();
+    expectStatus(res, 403);
+    expect(res.body.code).toBe("thingiverse_nsfw");
+    expect(res.body.detail).toMatch(/marked NSFW on Thingiverse.*Thingport Grab/);
+    expect(res.body.detail).not.toMatch(/App Token/);
+    expect(await ctx.prints()).toHaveLength(0);
+    expect(stub.callsTo("cdn.thingiverse.com")).toHaveLength(0);
+  });
+
+  it("reads it as the user's own sign-in where the App Token isn't shown it", async () => {
+    await spec.connect(ctx.userId);
+    await withOwnSignIn(async () => {
+      const stub = ctx.stub("nsfw");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect(print.title).toBe("Test Articulated Widget");
+      const thingReads = stub.callsTo("api.thingiverse.com").filter((c) => c.url.pathname === `/things/${THING_ID}`);
+      expect(thingReads.map((c) => c.url.searchParams.get("access_token"))).toEqual([TOKEN, OWN_TOKEN]);
+    });
+  });
+
+  it("asks a user whose own sign-in hides NSFW to turn it on, and keeps that sign-in", async () => {
+    await withOwnSignIn(async () => {
+      ctx.stub("nsfw-hidden");
+      const res = await ctx.importUrl();
+      expectStatus(res, 403);
+      expect(res.body.code).toBe("thingiverse_nsfw");
+      expect(res.body.detail).toMatch(/NSFW content turned off/);
+      expect((await thingiverseAccountConnection.status(ctx.userId)).status).toBe("connected");
+      expect((await readConnection(ctx.userId, "thingiverse", "publish"))?.rejectedAt).toBeNull();
+    });
+  });
+
+  it("imports it from the Thing Grab read in the user's tab, downloading only from Thingiverse's CDN", async () => {
+    await spec.connect(ctx.userId);
+    const thing = loadFixture("thingiverse", "thing");
+    thing.zip_data.files.push({ name: "elsewhere.stl", url: "https://files.example.com/elsewhere.stl" });
+    const stub = ctx.stub("nsfw");
+    const res = await ctx.importUrl(undefined, { thingiverse_thing: thing });
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(print.title).toBe("Test Articulated Widget");
+    expect(stub.callsTo("files.example.com")).toHaveLength(0);
+    expect(stub.callsTo("cdn.thingiverse.com").map((c) => c.url.pathname.split("/").pop())).toEqual(
+      expect.arrayContaining(["body.stl", "wheels.stl"]),
+    );
+  });
+
+  it("never lets the Thing Grab sent rewrite its author's record", async () => {
+    await spec.connect(ctx.userId);
+    const id = buildAuthorId("thingiverse", "424242");
+    const kept = { name: "TestCreator", sourceName: "TestCreator", links: ["https://www.thingiverse.com/TestCreator"] };
+    await prisma.author.upsert({
+      where: { id },
+      create: { id, provider: "thingiverse", externalId: "424242", ...kept },
+      update: kept,
+    });
+    try {
+      const thing = loadFixture("thingiverse", "thing");
+      thing.creator = { ...thing.creator, name: "Someone Else", public_url: "https://evil.example/me" };
+      ctx.stub("nsfw");
+      expectStatus(await ctx.importUrl(undefined, { thingiverse_thing: thing }), 200);
+      const [print] = await ctx.prints();
+      expect(print.authorId).toBe(id);
+      expect(
+        await prisma.author.findUnique({ where: { id }, select: { name: true, sourceName: true, links: true } }),
+      ).toEqual(kept);
+    } finally {
+      await prisma.author.deleteMany({ where: { id } });
+    }
+  });
+
+  it("takes back the first try's failure once Grab's second try imports it", async () => {
+    await spec.connect(ctx.userId);
+    await prisma.notification.deleteMany({ where: { userId: ctx.userId } });
+    const otherLink = "https://www.thingiverse.com/thing:1";
+    await createNotification(ctx.userId, {
+      type: "import",
+      title: "Couldn't import a model",
+      message: { key: "importFailed" },
+      externalUrl: otherLink,
+    });
+    ctx.stub("nsfw");
+    expectStatus(await ctx.importUrl(), 403);
+    expectStatus(await ctx.importUrl(undefined, { thingiverse_thing: loadFixture("thingiverse", "thing") }), 200);
+    const [print] = await ctx.prints();
+    const notes = await prisma.notification.findMany({ where: { userId: ctx.userId } });
+    expect(notes.filter((note) => note.title === "Couldn't import a model").map((note) => note.externalUrl)).toEqual([
+      otherLink,
+    ]);
+    expect(notes.filter((note) => note.internalPath === `/models/${print.id}`)).toHaveLength(1);
+  });
+
+  it("doesn't take a Thing from Grab that isn't the one linked", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("nsfw");
+    const res = await ctx.importUrl(undefined, {
+      thingiverse_thing: { ...loadFixture("thingiverse", "thing"), id: 1 },
+    });
+    expectStatus(res, 403);
+    expect(res.body.code).toBe("thingiverse_nsfw");
+    expect(await ctx.prints()).toHaveLength(0);
   });
 });

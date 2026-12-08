@@ -113,6 +113,9 @@ export type ImportRequestBody = ImportCookies & {
   /** The page's MakerWorld design data, so the backend needn't fetch a Cloudflare-gated page.
    *  Client-supplied -- see makerworldMetaFromExtension. */
   makerworld_design?: Record<string, unknown> | null;
+  /** A Thingiverse Thing as Thingport Grab read it from thingiverse.com's own API in the user's tab, for an NSFW one
+   *  the official API won't show the instance. Client-supplied -- see resolveThingiverseThingFromPage. */
+  thingiverse_thing?: Record<string, unknown> | null;
   /** Internal only: per-request delay for MakerWorld collection imports. Never from the body. */
   makerworldPaceMs?: number;
   /** Internal only: the 3MF Thingport Grab exported from OwlCAD's editor, already written to a temp file by its
@@ -896,7 +899,7 @@ async function importSourced(
   const auth = await impl.requireAuth(userId, linked.externalId);
   let resolved: ResolvedModel | null;
   try {
-    resolved = await impl.resolveModel(linked.externalId, auth);
+    resolved = await impl.resolveModel(linked.externalId, auth, body);
   } catch (err) {
     throw await impl.mapError(userId, err, auth);
   }
