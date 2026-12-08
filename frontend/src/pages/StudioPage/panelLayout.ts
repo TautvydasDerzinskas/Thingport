@@ -33,6 +33,31 @@ export const PANEL_SIZES: Record<RailSide, { default: number; min: number; max: 
   bottom: { default: 220, min: 120, max: 480 },
 };
 
+/** The least of the view the docked sides leave beside it, in px. */
+export const VIEW_LEAST = 320;
+
+/**
+ * The most a left or right docked side may be: what `cap` (its own limits in this window) allows, but no more than the
+ * row leaves once `reserved` (the rails and anything else beside the view), the `other` side and the least of the view
+ * are kept, and never less than `min`. A row not measured yet (0) leaves `cap`.
+ */
+export function sideWidthLimit({
+  row,
+  reserved,
+  other,
+  min,
+  cap,
+}: {
+  row: number;
+  reserved: number;
+  other: number;
+  min: number;
+  cap: number;
+}): number {
+  if (row <= 0) return cap;
+  return Math.max(min, Math.min(cap, row - reserved - other - VIEW_LEAST));
+}
+
 /** As Studio was before panels moved: the tree on the left, Properties open on the right with Print beside it, and
  *  Parameters floating when it's opened. */
 export const DEFAULT_LAYOUT: PanelLayout = {

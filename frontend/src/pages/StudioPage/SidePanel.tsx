@@ -1,7 +1,7 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { alpha, keyframes } from "@mui/material/styles";
+import { alpha, keyframes, useTheme } from "@mui/material/styles";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
@@ -60,11 +60,21 @@ export type DockFrame = {
       dropTarget: React.ComponentProps<typeof FloatingPanel>["dropTarget"];
       layer: number;
       onRaise: () => void;
+      /** Where it was just dropped onto the view, for its window to go to. */
+      placeAt?: { x: number; y: number };
     };
   };
 };
 
 export const DockFrameContext = createContext<DockFrame | null>(null);
+
+// A panel moved from its own header (its pin or its ⋮ menu) is drawn again where it went, and the button that was
+// pressed goes with the old one: the focus moves on to the pin of the new one, unless something else has taken it.
+let refocus: { id: StudioPanelId; until: number } | null = null;
+const refocusAfter = (id: StudioPanelId, change: () => void) => {
+  refocus = { id, until: performance.now() + 1000 };
+  change();
+};
 
 type Props = {
   title: string;
@@ -76,11 +86,27 @@ type Props = {
 
 export default function SidePanel({ title, titleExtra, actions, children }: Props) {
   const { t } = useTranslation("app");
+  const theme = useTheme();
   const frame = useContext(DockFrameContext);
+  const pinButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!refocus || refocus.id !== frame?.id || performance.now() > refocus.until) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    refocus = null;
+    pinButton.current?.focus();
+  });
   if (!frame) return null;
-  const { id, side, mode, arrange } = frame;
+  const { id, side, mode } = frame;
+  // Each change that moves it, made from its header, hands the focus on to where it went.
+  const arrange = frame.arrange && {
+    ...frame.arrange,
+    onMode: (next: PanelMode) => refocusAfter(id, () => frame.arrange?.onMode(next)),
+    onMove: (to: RailSide) => refocusAfter(id, () => frame.arrange?.onMove(to)),
+    onReset: () => refocusAfter(id, () => frame.arrange?.onReset()),
+  };
   const Icon = PANEL_ICONS[id];
-  const icon = <Icon sx={(theme) => ({ fontSize: 18, color: panelColor(theme, id), flexShrink: 0 })} />;
+  const icon = <Icon sx={{ fontSize: 18, color: panelColor(theme, id), flexShrink: 0 }} />;
   const menu = arrange && <PanelMenu title={title} side={side} mode={mode as PanelMode} {...arrange} />;
 
   if (mode === "floating" && arrange) {
@@ -93,11 +119,18 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
         onClose={frame.onClose}
         moveHint={t("studio.panels.windowHint")}
         {...arrange.floating}
+        flash={frame.flash ? { count: frame.flash, color: panelColor(theme, id) } : undefined}
         actions={
           <>
             {actions}
             <Tooltip title={dock}>
-              <IconButton size="small" aria-label={dock} onClick={() => arrange.onMode("docked")} sx={{ p: 0.25 }}>
+              <IconButton
+                ref={pinButton}
+                size="small"
+                aria-label={dock}
+                onClick={() => arrange.onMode("docked")}
+                sx={{ p: 0.25 }}
+              >
                 <PushPinOutlinedIcon fontSize="small" />
               </IconButton>
             </Tooltip>
@@ -137,7 +170,7 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
           <Box
             key={frame.flash}
             aria-hidden
-            sx={(theme) => ({
+            sx={{
               position: "absolute",
               inset: 0,
               pointerEvents: "none",
@@ -145,7 +178,7 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
               opacity: 0,
               animation: `${fade} 700ms ease-out`,
               "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-            })}
+            }}
           />
         )}
         {arrange && (
@@ -183,6 +216,7 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
         {arrange && (
           <Tooltip title={pin}>
             <IconButton
+              ref={pinButton}
               size="small"
               aria-label={pin}
               aria-pressed={mode === "docked"}

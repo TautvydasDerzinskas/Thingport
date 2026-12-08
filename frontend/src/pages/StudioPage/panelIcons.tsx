@@ -1,5 +1,5 @@
 import type React from "react";
-import type { Theme } from "@mui/material/styles";
+import { darken, lighten, type Theme } from "@mui/material/styles";
 import SvgIcon, { type SvgIconProps } from "@mui/material/SvgIcon";
 import type { StudioPanelId } from "./panelLayout";
 
@@ -82,4 +82,10 @@ export const PANEL_ICONS: Record<StudioPanelId, React.ComponentType<SvgIconProps
 
 export function panelColor(theme: Theme, id: StudioPanelId): string {
   return theme.thingport.studioPanels[id];
+}
+
+/** A panel's colour for small text on its own tint: deep enough to read in a light theme, and light enough in a dark. */
+export function panelTextColor(theme: Theme, id: StudioPanelId): string {
+  const color = panelColor(theme, id);
+  return theme.palette.mode === "light" ? darken(color, 0.3) : lighten(color, 0.3);
 }

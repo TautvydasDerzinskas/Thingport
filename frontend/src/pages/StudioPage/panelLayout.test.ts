@@ -10,6 +10,7 @@ import {
   railOf,
   setPanelMode,
   setPanelOpen,
+  sideWidthLimit,
   setRailSize,
   setWeights,
   STUDIO_PANELS,
@@ -143,5 +144,18 @@ describe("panel layout", () => {
     const floating = layoutFromEarlier({ rightTab: "parameters", parametersPinned: "false" });
     expect(floating.panels.parameters).toMatchObject({ mode: "floating", open: false });
     expect(floating.panels.properties.open).toBe(true);
+  });
+});
+
+describe("sideWidthLimit", () => {
+  it("leaves the view its least when both sides are wide in a narrow row", () => {
+    // 728 px of row, two 36 px rails, the right side at 350: the left gets what's left above the view's 320, or its 180.
+    expect(sideWidthLimit({ row: 728, reserved: 72, other: 350, min: 180, cap: 350 })).toBe(180);
+    expect(sideWidthLimit({ row: 1000, reserved: 72, other: 280, min: 180, cap: 350 })).toBe(328);
+  });
+
+  it("keeps to its own limit in a wide row, and to it alone before the row is measured", () => {
+    expect(sideWidthLimit({ row: 1800, reserved: 72, other: 350, min: 180, cap: 480 })).toBe(480);
+    expect(sideWidthLimit({ row: 0, reserved: 72, other: 350, min: 180, cap: 350 })).toBe(350);
   });
 });

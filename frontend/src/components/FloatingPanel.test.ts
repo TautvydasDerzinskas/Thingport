@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampRect, keyedMove, movedRect, resizedRect } from "./FloatingPanel";
+import { clampRect, keyedMove, movedRect, placedRect, resizedRect } from "./FloatingPanel";
 
 describe("clampRect", () => {
   const box = { width: 1000, height: 600 };
@@ -102,6 +102,20 @@ describe("movedRect", () => {
     expect(movedRect(asked, { ...asked, right: -40, top: -40 }, { width: 1000, height: 600 })).toMatchObject({
       right: 8,
       top: 8,
+    });
+  });
+});
+
+describe("placedRect", () => {
+  const rect = { right: 120, top: 12, width: 300, height: null };
+
+  it("puts its grip under the point, measured from where its box is in the page", () => {
+    // A box from x 200 to 1200, y 100 down: a drop at (700, 400) puts its left edge at 676 and its top at 282.
+    expect(placedRect(rect, { x: 700, y: 400 }, { right: 1200, top: 100 })).toEqual({
+      right: 1200 - 676 - 300,
+      top: 282,
+      width: 300,
+      height: null,
     });
   });
 });

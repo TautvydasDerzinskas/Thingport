@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { alpha, keyframes } from "@mui/material/styles";
@@ -21,6 +21,8 @@ const reduceMotion = "@media (prefers-reduced-motion: reduce)";
 const ICON = 28;
 const GAP = 6;
 const RAIL = 36;
+/** How wide a left or right rail is, in px, for the page to fit the docked sides beside it. */
+export const RAIL_WIDTH = RAIL;
 
 export type RailItem = { id: StudioPanelId; label: string; open: boolean; badge?: boolean };
 
@@ -269,8 +271,9 @@ export function DockColumn({ side, size, min, max, defaultSize, onSize, panels, 
         label={t(across ? "studio.panels.resizeHeight" : "studio.panels.resize", { panel: label })}
         hint={t(across ? "studio.panels.resizeHeightHint" : "studio.panels.resizeHint")}
       />
+      {/* A divider and the panels either side of it are siblings in the page, which is how it measures them. */}
       {panels.map((panel, index) => (
-        <Box key={panel.id} sx={{ display: "contents" }}>
+        <Fragment key={panel.id}>
           {index > 0 && (
             <PanelSplit
               across={across}
@@ -292,7 +295,7 @@ export function DockColumn({ side, size, min, max, defaultSize, onSize, panels, 
           >
             {panel.node}
           </Box>
-        </Box>
+        </Fragment>
       ))}
     </Box>
   );

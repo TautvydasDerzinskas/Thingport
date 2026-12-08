@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { keyframes } from "@mui/material/styles";
+import { alpha, keyframes } from "@mui/material/styles";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
@@ -26,6 +26,10 @@ const STEP = 16;
 const BIG_STEP = 64;
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-6px); }`;
+const fade = keyframes`from { opacity: 1; } to { opacity: 0; }`;
+
+/** Where in its header a point it's put at lands: on the grip, a little in from its left edge, half way down. */
+const GRIP_AT = { x: 24, y: 18 };
 
 /** The rect kept inside a box this big: none of it outside, and no smaller than the least it can be unless the box
  *  itself is smaller than that. */
@@ -68,6 +72,19 @@ export function movedRect(
 ): FloatingRect {
   const at = box ? clampRect(to, box) : to;
   return { ...asked, right: at.right, top: at.top };
+}
+
+/** Where it goes to sit with its grip under a point in the page, over `area`, its box's place in the page. */
+export function placedRect(
+  rect: FloatingRect,
+  at: { x: number; y: number },
+  area: { right: number; top: number },
+): FloatingRect {
+  return {
+    ...rect,
+    right: Math.round(area.right - (at.x - GRIP_AT.x) - rect.width),
+    top: Math.round(at.y - area.top - GRIP_AT.y),
+  };
 }
 
 /** Where an arrow key moves it, or null for a key that doesn't. */
@@ -126,6 +143,11 @@ type Props = {
   layer?: number;
   /** Told when it's pressed anywhere, as to come above the others. */
   onRaise?: () => void;
+  /** Put with its grip under this point in the page, once for each new one, as where it's dropped onto its box. It's
+   *  measured once the change it came with is on screen, so a panel beside its box that went with it has gone. */
+  placeAt?: { x: number; y: number };
+  /** Its header flashes once in this colour each time a new one is given, to show where it is. */
+  flash?: { count: number; color: string };
   children: React.ReactNode;
 };
 
@@ -145,6 +167,8 @@ export default function FloatingPanel({
   moveHint,
   layer = 0,
   onRaise,
+  placeAt,
+  flash,
   children,
 }: Props) {
   const { t } = useTranslation("app");
@@ -241,6 +265,12 @@ export default function FloatingPanel({
     else if (dragged.current) keep(dragged.current);
     dragged.current = null;
   };
+  useLayoutEffect(() => {
+    const area = placeAt && self.current?.parentElement?.getBoundingClientRect();
+    if (placeAt && area) keep(placedRect(asked, placeAt, area));
+    // Only a new place moves it; the size it has then is the one it keeps.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeAt]);
   // Its first size again, fitting what it holds where that had no height of its own.
   const toDefaultSize = () => keep({ ...rect, width: defaultRect.width, height: defaultRect.height });
   const dragHandlers = { onPointerMove: follow, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end };
@@ -285,6 +315,7 @@ export default function FloatingPanel({
         }}
         {...dragHandlers}
         sx={{
+          position: "relative",
           pl: 0.25,
           pr: 0.5,
           minHeight: 38,
@@ -295,6 +326,21 @@ export default function FloatingPanel({
           "&:active": { cursor: "grabbing" },
         }}
       >
+        {flash && (
+          <Box
+            key={flash.count}
+            aria-hidden
+            sx={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              bgcolor: alpha(flash.color, 0.24),
+              opacity: 0,
+              animation: `${fade} 700ms ease-out`,
+              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            }}
+          />
+        )}
         <Tooltip title={moveHint ?? t("floatingPanel.moveHint")}>
           <IconButton
             data-grip

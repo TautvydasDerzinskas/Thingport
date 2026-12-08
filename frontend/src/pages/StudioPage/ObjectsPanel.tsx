@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -67,7 +67,7 @@ import {
   type StudioPlate,
 } from "../../studio/document";
 import { FeatureIcon, IntersectIcon, SubtractIcon, UnionIcon } from "./studioIcons";
-import { PlateIcon, PrintPanelIcon } from "./panelIcons";
+import { panelTextColor, PlateIcon, PrintPanelIcon } from "./panelIcons";
 import { PRESET_ICONS } from "./printProfileUi";
 import { printPreset } from "../../studio/printProfile";
 import { featureLabel, plateLabel, profileLabel } from "./labels";
@@ -282,6 +282,7 @@ function BranchItem({
 }: BranchItemProps) {
   const { t } = useTranslation(["app", "common"]);
   const branchRef = useRef<HTMLDivElement>(null);
+  const tagId = useId();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useSortable({
     id,
     data: { kind, branchRef },
@@ -333,6 +334,8 @@ function BranchItem({
         dense
         selected={active && !profile}
         aria-label={name}
+        // The tag says the preset and material even where the box is too narrow to show it.
+        aria-describedby={tag ? tagId : undefined}
         onClick={onActivate}
         onDoubleClick={onOpen && ((event) => !onRowControl(event) && onOpen())}
         onContextMenu={
@@ -376,6 +379,8 @@ function BranchItem({
               }),
           "& .row-action": { opacity: 0, transition: "opacity 150ms" },
           "&:hover .row-action, &:focus-within .row-action": { opacity: 1 },
+          // Reached by the keyboard, a narrow box shows its tag too, which its icon's tooltip only shows to a mouse.
+          "&.Mui-focusVisible .preset-tag": { display: "block" },
         })}
       >
         {canEdit && (
@@ -455,6 +460,8 @@ function BranchItem({
         {tag && (
           <Tooltip title={tag}>
             <Typography
+              id={tagId}
+              className="preset-tag"
               variant="caption"
               noWrap
               sx={(theme) => ({
@@ -467,7 +474,7 @@ function BranchItem({
                 lineHeight: "18px",
                 borderRadius: 2,
                 fontWeight: 600,
-                color: theme.thingport.studioPanels.print,
+                color: panelTextColor(theme, "print"),
                 bgcolor: alpha(theme.thingport.studioPanels.print, 0.12),
                 opacity: hidden ? 0.5 : 1,
               })}
@@ -937,8 +944,11 @@ export default function ObjectsPanel({
                     if (!children.length) {
                       setEmptySelection({ profileId: profile.id, activePlate });
                       onShowProfile(profile.id);
-                    } else if (active) setEmptySelection(null);
-                    else {
+                    } else if (active) {
+                      // Back from an empty profile picked meanwhile: Print shows this one again too.
+                      setEmptySelection(null);
+                      onShowProfile(profile.id);
+                    } else {
                       const first = children.find((plate) => !plate.hidden) ?? children[0];
                       activatePlate(first.id, profile.id);
                     }

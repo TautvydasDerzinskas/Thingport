@@ -71,7 +71,7 @@ import PropertiesPanel from "./PropertiesPanel";
 import RenameDialog from "../../components/RenameDialog";
 import SidePanel, { DockFrameContext, type DockFrame } from "./SidePanel";
 import { widthLimit } from "../../components/ResizeHandle";
-import { DockColumn, DragGhost, FloatHint, PanelRail, PeekFlyout } from "./PanelDock";
+import { DockColumn, DragGhost, FloatHint, PanelRail, PeekFlyout, RAIL_WIDTH } from "./PanelDock";
 import {
   closePeeks,
   DEFAULT_LAYOUT,
@@ -83,6 +83,7 @@ import {
   setPanelOpen,
   setRailSize,
   setWeights,
+  sideWidthLimit,
   STUDIO_PANELS,
   type PanelMode,
   type RailSide,
@@ -161,6 +162,9 @@ type Props = {
   onUnauthorized?: () => void;
 };
 
+/** The assistant's column beside the view, in the account's side panel layout, in px. */
+const ASSISTANT_WIDTH = 300;
+
 // How far a copy lands from the original, so it isn't hidden inside it.
 const COPY_OFFSET: [number, number, number] = [10, 10, 0];
 /** Where each panel floats when it's floating, kept by this browser, and where it first floats: clear of the view cube
@@ -173,29 +177,6 @@ const FLOATING: Record<StudioPanelId, { key: string; rect: FloatingRect }> = {
 };
 
 const SKETCH_KEYS: Record<string, SketchTool> = { l: "line", a: "arc", r: "rectangle", c: "circle", p: "polygon" };
-
-/** A floating panel's place, moved so its header sits under the point it was dropped at, in page coordinates, over the
- *  view in `box`. Its size stays the one it was left at. */
-function placeFloating(id: StudioPanelId, x: number, y: number, box: DOMRect) {
-  const { key, rect } = FLOATING[id];
-  let kept = rect;
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
-    if (value && typeof value === "object") kept = { ...rect, ...(value as Partial<FloatingRect>) };
-    const width = typeof kept.width === "number" ? kept.width : rect.width;
-    window.localStorage.setItem(
-      key,
-      JSON.stringify({
-        ...kept,
-        width,
-        right: Math.round(box.right - x + 24 - width),
-        top: Math.round(y - box.top - 18),
-      }),
-    );
-  } catch {
-    // It floats where it was before.
-  }
-}
 
 export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const { t, i18n } = useTranslation("app");
@@ -306,6 +287,12 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     const timer = window.setTimeout(() => setFlash(null), 800);
     return () => window.clearTimeout(timer);
   }, [flash]);
+  // Where a panel was just dropped onto the view, for its window to go to as it's drawn; let go once it has, so it
+  // isn't put back there the next time it opens.
+  const [droppedAt, setDroppedAt] = useState<{ id: StudioPanelId; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (droppedAt) setDroppedAt(null);
+  }, [droppedAt]);
   const [sketch, setSketch] = useState<{ id: string; tool: SketchTool } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [menu, setMenu] = useState<{ id: string; at: { top: number; left: number } } | null>(null);
@@ -1077,6 +1064,19 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     };
   }, []);
 
+  // The row the view and its docked sides share on a wide screen, which their widths are fitted into.
+  const studioRow = useRef<HTMLDivElement>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  useEffect(() => {
+    const row = studioRow.current;
+    if (!row) return;
+    const measure = () => setRowWidth(row.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [wide]);
+
   const menuFeature = menu && doc ? featureById(doc, menu.id) : undefined;
   const closeMenu = () => setMenu(null);
   const menuAction = (action: () => void) => () => {
@@ -1410,8 +1410,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     layout,
     onDrop: ({ id, source, target, x, y }: PanelDrag & { target: DropTarget }) => {
       if (target.kind === "view") {
-        const box = viewBox.current?.getBoundingClientRect();
-        if (box) placeFloating(id, x, y, box);
+        setDroppedAt({ id, x, y });
         raisePanel(id);
         return changeLayout((prev) => setPanelMode(prev, id, "floating"));
       }
@@ -1419,7 +1418,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       changeLayout((prev) => movePanel(prev, id, target.side, target.index, source === "icon" ? undefined : "docked"));
     },
   });
-  const viewBox = useRef<HTMLDivElement>(null);
   const frameFor = (id: StudioPanelId, placement: DockFrame["mode"], side: RailSide): DockFrame => ({
     id,
     side,
@@ -1451,6 +1449,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             dropTarget: panelDrag.windowTarget(id),
             layer: floatOrder.indexOf(id) + 1,
             onRaise: () => raisePanel(id),
+            placeAt: droppedAt?.id === id ? droppedAt : undefined,
           },
         }
       : undefined,
@@ -1464,9 +1463,19 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   );
   const sideLimit = (side: RailSide) => {
     const { min, max } = PANEL_SIZES[side];
-    return side === "bottom"
-      ? Math.max(min, Math.min(max, Math.floor(windowSize.height * 0.45)))
-      : widthLimit(windowSize.width, { min, max, share: 0.35 });
+    if (side === "bottom") return Math.max(min, Math.min(max, Math.floor(windowSize.height * 0.45)));
+    // The two sides share what the row has once the rails, the assistant and the least of the view are kept.
+    const other = side === "left" ? "right" : "left";
+    const rails = canArrange
+      ? (["left", "right"] as const).filter((each) => layout.rails[each].length > 0 || panelDrag.drag).length
+      : 0;
+    return sideWidthLimit({
+      row: rowWidth,
+      reserved: rails * RAIL_WIDTH + (assistantPanel ? ASSISTANT_WIDTH : 0),
+      other: canArrange && dockedOpen(layout, other).length ? Math.min(layout.sizes[other], PANEL_SIZES[other].max) : 0,
+      min,
+      cap: widthLimit(windowSize.width, { min, max, share: 0.35 }),
+    });
   };
   /** These panels docked beside a rail, one after another. */
   const dockColumn = (side: RailSide, ids: StudioPanelId[], placement: DockFrame["mode"]) => {
@@ -1563,7 +1572,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       );
   const viewArea = (
     <Box
-      ref={viewBox}
       data-dock-view
       sx={(theme) => ({
         position: "relative",
@@ -1662,7 +1670,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           onFit={() => viewport.current?.fit()}
         />
         {wide ? (
-          <Box sx={{ flex: 1, minHeight: 0, display: "flex" }}>
+          <Box ref={studioRow} sx={{ flex: 1, minHeight: 0, display: "flex" }}>
             {canArrange && railFor("left")}
             {canArrange ? dockColumn("left", dockedOpen(layout, "left"), "docked") : viewModeTree("left")}
             <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -1675,7 +1683,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             {assistantPanel && (
               <Box
                 sx={{
-                  width: 300,
+                  width: ASSISTANT_WIDTH,
                   flexShrink: 0,
                   display: "flex",
                   flexDirection: "column",
