@@ -393,7 +393,7 @@ export default function MultiPublishDialog({
   const finding = Object.keys(lost) as ProviderId[];
   const sent = Object.keys(jobs).length > 0 || finding.length > 0;
   const refused = (Object.entries(refusals) as [ProviderId, string][]).map(([site, code]) => (
-    <InlineNote key={site} tone="error">
+    <InlineNote key={site} tone="error" announce>
       <Box component="strong" sx={{ fontWeight: 600 }}>
         {MANIFESTS[site].name}
       </Box>
@@ -428,7 +428,9 @@ export default function MultiPublishDialog({
 
       {failed ? (
         <DialogContent>
-          <InlineNote tone="error">{t("models:publish.loadFailed")}</InlineNote>
+          <InlineNote tone="error" announce>
+            {t("models:publish.loadFailed")}
+          </InlineNote>
         </DialogContent>
       ) : sent ? (
         <DialogContent>
@@ -565,6 +567,7 @@ export default function MultiPublishDialog({
                     {checkFailed[s.site] && (
                       <InlineNote
                         tone="warning"
+                        announce
                         sx={{ mb: 1 }}
                         action={
                           <Button size="small" onClick={() => checkAgain(s.site)}>
@@ -581,6 +584,7 @@ export default function MultiPublishDialog({
                         input={s.input}
                         rules={s.rules}
                         checks={checksOf(s)}
+                        checkFailed={Boolean(checkFailed[s.site])}
                         print={print}
                         onChange={(changes) => changeSite(s.site, changes)}
                       />

@@ -439,4 +439,9 @@ describe("a print profile's status", () => {
     expect(profileStatus({ ...ready, needs_printer: true }, null)).toBe("printer");
     expect(profileStatus({ ...ready, needs_printer: true }, printer)).toBe("ready");
   });
+
+  it("isn't checking any more once the site's check failed, but keeps a result it already has", () => {
+    expect(profileStatus(undefined, null, true)).toBeNull();
+    expect(profileStatus(ready, null, true)).toBe("ready");
+  });
 });

@@ -216,8 +216,13 @@ export const isLossyFix = (fix: string | null): boolean => fix !== null && LOSSY
  *  worth knowing (a fix that loses something, or what only the slicer can fix), or simply ready. */
 export type ProfileStatus = "checking" | "cannot" | "printer" | "note" | "ready";
 
-export function profileStatus(check: PublishCheck | undefined, printer: PublishPrinter | null): ProfileStatus {
-  if (!check) return "checking";
+/** Null for one with no result once the site's check failed: it isn't being checked any more. */
+export function profileStatus(
+  check: PublishCheck | undefined,
+  printer: PublishPrinter | null,
+  checkFailed = false,
+): ProfileStatus | null {
+  if (!check) return checkFailed ? null : "checking";
   if (blockingIssue(check)) return "cannot";
   if (check.needs_printer && !printer) return "printer";
   return check.issues.some((issue) => !issue.fix || isLossyFix(issue.fix)) ? "note" : "ready";

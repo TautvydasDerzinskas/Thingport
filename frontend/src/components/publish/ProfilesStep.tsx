@@ -33,6 +33,8 @@ type Props = {
   input: PublishInput;
   rules: PublishRules;
   checks: Record<string, PublishCheck | undefined>;
+  /** The site's check failed, so a profile without a result has none coming. */
+  checkFailed?: boolean;
   print: Print;
   onChange: (changes: Partial<PublishInput>) => void;
 };
@@ -116,7 +118,7 @@ function StatusWord({ status }: { status: ProfileStatus }) {
 
 /** Which of the model's 3MFs go as print profiles, their titles, and what the site's check would find in each: what
  *  the copy sent fixes, and what only the slicer can. */
-export default function ProfilesStep({ form, input, rules, checks, print, onChange }: Props) {
+export default function ProfilesStep({ form, input, rules, checks, checkFailed, print, onChange }: Props) {
   const { t } = useTranslation("models");
   const printers = useBrandPrinters(form);
   // The site's slicer by its name, which what's fixed in a copy, and what only it can fix, name.
@@ -151,7 +153,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
         const thumb = thumbOf.get(plateId);
         // Only a profile that's sent is checked, so only it has a status and notes.
         const checked = Boolean(profile && sent.has(plateId));
-        const status = checked ? profileStatus(check, profile?.printer ?? null) : null;
+        const status = checked ? profileStatus(check, profile?.printer ?? null, checkFailed) : null;
         // Counted as it's sent, trimmed.
         const titleLength = profile?.title.trim().length ?? 0;
         const titleWrong = !titleLength || titleLength > (rules.profileTitleMax ?? Infinity);
@@ -233,6 +235,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
               {profile && (check?.needs_printer || profile.printer) && printers.failed && (
                 <InlineNote
                   tone="error"
+                  announce
                   action={
                     <Button size="small" onClick={printers.retry}>
                       {t("common:retry")}

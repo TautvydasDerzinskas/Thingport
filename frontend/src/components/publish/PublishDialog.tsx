@@ -338,6 +338,7 @@ export default function PublishDialog({
         <DialogContent>
           <InlineNote
             tone="error"
+            announce
             action={
               <Button size="small" onClick={reload}>
                 {t("common:retry")}
@@ -358,7 +359,7 @@ export default function PublishDialog({
       ) : blocked ? (
         <DialogContent>
           {/* Nothing to fill in yet, so no warnings: why, and the way on where there's one. */}
-          <Stack spacing={2} alignItems="center" sx={{ py: 4, textAlign: "center" }}>
+          <Stack spacing={2} alignItems="center" role="alert" sx={{ py: 4, textAlign: "center" }}>
             {form.problems.map((problem) => (
               <Typography key={problem} variant="body1">
                 {t(`models:publish.problems.${problem}`, { site })}
@@ -417,7 +418,7 @@ export default function PublishDialog({
               />
             )}
             {refusal && (
-              <InlineNote tone="error" sx={{ mt: 2 }}>
+              <InlineNote tone="error" announce sx={{ mt: 2 }}>
                 {t([`models:publish.refused.${refusal}`, "models:publish.refused.failed"])}
               </InlineNote>
             )}

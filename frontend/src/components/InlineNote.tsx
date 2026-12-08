@@ -25,16 +25,25 @@ type Props = {
   icon?: ReactNode;
   /** A small button after the text, such as Retry. */
   action?: ReactNode;
+  /** Read out by screen readers when it appears: for a failure or result that arrives on its own, not for guidance
+   *  that's there from the start. */
+  announce?: boolean;
   children: ReactNode;
   sx?: SxProps<Theme>;
 };
 
 /** A line of small text after an icon in the tone's colour: a note beside what it's about, quieter than an alert. Only
  *  the icon is coloured, so a page of them stays calm; neutral ones are grey throughout. */
-export default function InlineNote({ tone, icon, action, children, sx }: Props) {
+export default function InlineNote({ tone, icon, action, announce, children, sx }: Props) {
   const neutral = tone === "neutral";
   return (
-    <Stack direction="row" spacing={0.75} alignItems="flex-start" sx={sx}>
+    <Stack
+      direction="row"
+      spacing={0.75}
+      alignItems="flex-start"
+      role={announce ? (tone === "error" || tone === "warning" ? "alert" : "status") : undefined}
+      sx={sx}
+    >
       <Box
         aria-hidden
         sx={{
