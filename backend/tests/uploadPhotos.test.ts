@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { OperationUnsettledError } from "../src/modelFiles/journal";
-import { faults, useStorageKit, type KitUser } from "./harness";
+import { withModel } from "../src/modelFiles/lane";
+import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
 
 // A photo uploaded beside model files that the gallery can't show is kept beside the model as a file instead (intake
@@ -26,6 +27,14 @@ afterEach(() => {
   keeping.fails = null;
 });
 
+/** The owner's library once the model's next turn has settled whatever was left unread: rows, files and operations agree. */
+async function settledLibraryOf(owner: KitUser) {
+  for (const print of await prisma.print.findMany({ where: { userId: owner.id }, select: { id: true } })) {
+    await withModel(print.id, "look", async () => undefined);
+  }
+  return checkLibraryInvariants({ userIds: [owner.id] });
+}
+
 async function uploadWithBrokenPhoto(owner: KitUser) {
   const seed = kit.nonce();
   return request(app)
@@ -43,6 +52,7 @@ describe("a photo the gallery can't show, in an upload", () => {
     const res = await uploadWithBrokenPhoto(owner);
     expect([res.status, res.body.code]).toEqual([503, "still_settling"]);
     expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(1);
+    expect(await settledLibraryOf(owner)).toEqual([]);
   });
 
   it("answers still settling when the photo's file couldn't be taken back after its placement failed", async () => {
@@ -69,6 +79,8 @@ describe("a photo the gallery can't show, in an upload", () => {
     } finally {
       spy.mockRestore();
     }
+    // The undo failed once: the model's next turn takes the photo's file back, and nothing is left over.
+    expect(await settledLibraryOf(owner)).toEqual([]);
   });
 
   it("still makes the model when the photo can't be kept for another reason", async () => {
@@ -78,5 +90,6 @@ describe("a photo the gallery can't show, in an upload", () => {
     expect(res.status).toBe(200);
     expect(res.body.prints[0].plates.map((plate: { filename: string }) => plate.filename)).toEqual(["Vase.stl"]);
     expect(res.body.prints[0].supporting_files).toEqual([]);
+    expect(await settledLibraryOf(owner)).toEqual([]);
   });
 });
