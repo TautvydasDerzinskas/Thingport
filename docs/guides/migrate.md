@@ -197,7 +197,8 @@ Open **Administration → Migrate** and click **Start** on **From another Thingp
    and secrets are off unless you switch them on: they replace this instance's. Instance settings are how it behaves:
    sign-ups and captchas, widgets, tools, MCP and social features, previews and quality checks, which providers are
    on, file reuse, licence files, **Photos kept per model**, the consume folder, the FlareSolverr address, the AI
-   features and how long sign-ins last. One the old instance never changed leaves this instance's as it is.
+   features and how long sign-ins last. A setting with no stored value on the old instance leaves this instance's as it
+   is.
 5. **Start.** With the old instance's backend still stopped, as in step 1 (online, still running, but unused). A
    migration checked before this instance was updated gets the new release's database changes first.
 
