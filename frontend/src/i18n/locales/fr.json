@@ -6603,7 +6603,7 @@
       "title": "Publier sur {{site}}",
       "help": "Envoie le modèle sur {{site}} : ses informations, images et profils d'impression, chaque 3MF tel que le site en a besoin. Le modèle ici ne change pas.",
       "loadFailed": "Impossible de charger ce dont la publication a besoin. Veuillez réessayer.",
-      "connect": "Connecter",
+      "connect": "Connecter {{site}}",
       "back": "Retour",
       "next": "Suivant",
       "publish": "Publier",
@@ -6650,6 +6650,7 @@
       },
       "pictures": {
         "count": "{{count}} choisies : de {{min}} à {{max}}, la première est la couverture",
+        "realPhotos": "Pour le publier en public, ajoutez de vraies photos d'une impression : la plupart des sites approuvent rarement un modèle montré uniquement en rendus.",
         "render": "Rendu Thingport",
         "photo": "Image",
         "picked": "{{label}}, choisie en {{n}}",
@@ -6664,11 +6665,13 @@
         "title": "Titre du profil",
         "checking": "Vérification…",
         "ready": "Prêt",
+        "readyNote": "Prêt, avec une remarque",
+        "cannotGo": "Impossible à publier",
         "fixed": "Corrigé dans la copie : {{fix}}",
         "slicer": "À corriger dans {{slicer}} : {{problem}}",
         "cannot": "Impossible à publier : {{problem}}",
         "printer": "Imprimante",
-        "pickPrinter": "Choisissez l'imprimante pour laquelle le publier",
+        "needsPrinter": "Il faut une imprimante",
         "printersFailed": "Impossible de charger les imprimantes",
         "printerNozzle": "{{model}} · buse de {{nozzle}} mm"
       },
@@ -6711,6 +6714,7 @@
         "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
         "measuring": "Vérification de la description pour {{site}}…",
+        "before": "Avant l'envoi",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",
         "profiles_other": "{{count}} profils d'impression",
@@ -6797,7 +6801,7 @@
         "description-long": "La description est trop longue pour {{site}} en texte brut, avec l'adresse de chaque lien écrite en entier : raccourcissez-la.",
         "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
         "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
-        "siteSaid": "{{site}} a répondu : {{message}}"
+        "siteSaid": "{{site}} a répondu"
       },
       "actionMany": "Publier sur…",
       "multi": {

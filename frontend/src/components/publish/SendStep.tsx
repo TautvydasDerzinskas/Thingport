@@ -1,11 +1,15 @@
 import { useTranslation } from "react-i18next";
-import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import CircularProgress from "@mui/material/CircularProgress";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import type { PublishInput, PublishVisibility } from "../../api/publish";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
+import InlineNote from "../InlineNote";
 import { descriptionMaxOf, LINKS_MAX, tagMaxOf, type Missing, type PublishStep } from "./publishSteps";
 
 type Props = {
@@ -26,7 +30,7 @@ export default function SendStep({ input, rules, site, steps, missing, measuring
   const { t } = useTranslation("models");
   const gaps = steps.flatMap((step) => missing[step].map((what) => ({ step, what })));
   return (
-    <Stack spacing={2}>
+    <Stack spacing={1.5}>
       <Segmented<PublishVisibility>
         label={t("publish.send.as")}
         fullWidth
@@ -37,9 +41,7 @@ export default function SendStep({ input, rules, site, steps, missing, measuring
         }))}
         onChange={(visibility) => onChange({ visibility })}
       />
-      <Alert severity={input.visibility === "public" ? "warning" : "info"} variant="outlined">
-        {t(`publish.send.${input.visibility}Help`, { site })}
-      </Alert>
+      <InlineNote tone="info">{t(`publish.send.${input.visibility}Help`, { site })}</InlineNote>
       <Typography variant="body2" color="text.secondary">
         {t("publish.send.summary", {
           title: input.title,
@@ -50,31 +52,47 @@ export default function SendStep({ input, rules, site, steps, missing, measuring
         })}
       </Typography>
       {measuring && gaps.length === 0 && (
-        <Alert severity="info" variant="outlined">
+        <InlineNote tone="neutral" icon={<CircularProgress size={14} color="inherit" />}>
           {t("publish.send.measuring", { site })}
-        </Alert>
+        </InlineNote>
       )}
       {gaps.length > 0 && (
-        <Alert severity="error">
-          <Stack spacing={0.25}>
+        <Box component="section" aria-labelledby="publish-before">
+          <Typography
+            id="publish-before"
+            variant="caption"
+            component="h3"
+            color="text.secondary"
+            sx={{ m: 0, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6 }}
+          >
+            {t("publish.send.before")}
+          </Typography>
+          <Stack component="ul" spacing={0.5} sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0 }}>
             {gaps.map(({ step, what }) => (
-              <Link
-                key={`${step}-${what}`}
-                component="button"
-                type="button"
-                onClick={() => onGoTo(step)}
-                sx={{ textAlign: "left" }}
-              >
-                {t(`publish.missing.${what}`, {
-                  max: rules.tagsMax,
-                  tagMax: tagMaxOf(rules),
-                  descriptionMax: descriptionMaxOf(rules),
-                  linksMax: LINKS_MAX,
-                })}
-              </Link>
+              <li key={`${step}-${what}`}>
+                <Link
+                  component="button"
+                  type="button"
+                  underline="hover"
+                  color="error"
+                  onClick={() => onGoTo(step)}
+                  sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, textAlign: "left" }}
+                >
+                  <ErrorOutlineIcon aria-hidden sx={{ fontSize: 16 }} />
+                  <Typography variant="body2" component="span">
+                    {t(`publish.missing.${what}`, {
+                      max: rules.tagsMax,
+                      tagMax: tagMaxOf(rules),
+                      descriptionMax: descriptionMaxOf(rules),
+                      linksMax: LINKS_MAX,
+                    })}
+                  </Typography>
+                  <ChevronRightIcon aria-hidden sx={{ fontSize: 16, opacity: 0.6 }} />
+                </Link>
+              </li>
             ))}
           </Stack>
-        </Alert>
+        </Box>
       )}
     </Stack>
   );

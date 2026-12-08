@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -15,6 +14,7 @@ import Step from "@mui/material/Step";
 import StepButton from "@mui/material/StepButton";
 import Stepper from "@mui/material/Stepper";
 import Typography from "@mui/material/Typography";
+import LoginIcon from "@mui/icons-material/Login";
 import { UnauthorizedError } from "../../api/client";
 import {
   PublishError,
@@ -29,6 +29,7 @@ import { ACCOUNT_DIALOGS } from "../../providers/accountDialogs";
 import { MANIFESTS, isProviderId } from "../../providers/index.generated";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import HelpTip from "../HelpTip";
+import InlineNote from "../InlineNote";
 import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 import { useToast } from "../ToastProvider";
 import DetailsStep from "./DetailsStep";
@@ -335,16 +336,16 @@ export default function PublishDialog({
         <PublishProgress job={job} site={site} onCancel={cancelJob} />
       ) : failed ? (
         <DialogContent>
-          <Alert
-            severity="error"
+          <InlineNote
+            tone="error"
             action={
-              <Button color="inherit" size="small" onClick={reload}>
+              <Button size="small" onClick={reload}>
                 {t("common:retry")}
               </Button>
             }
           >
             {t("models:publish.loadFailed")}
-          </Alert>
+          </InlineNote>
         </DialogContent>
       ) : !loaded || !form || !input || !rules ? (
         <DialogContent>
@@ -356,22 +357,18 @@ export default function PublishDialog({
         </DialogContent>
       ) : blocked ? (
         <DialogContent>
-          <Stack spacing={1}>
+          {/* Nothing to fill in yet, so no warnings: why, and the way on where there's one. */}
+          <Stack spacing={2} alignItems="center" sx={{ py: 4, textAlign: "center" }}>
             {form.problems.map((problem) => (
-              <Alert
-                key={problem}
-                severity="warning"
-                action={
-                  problem === "not-signed-in" && account ? (
-                    <Button color="inherit" size="small" onClick={() => setConnecting(true)}>
-                      {t("models:publish.connect")}
-                    </Button>
-                  ) : undefined
-                }
-              >
+              <Typography key={problem} variant="body1">
                 {t(`models:publish.problems.${problem}`, { site })}
-              </Alert>
+              </Typography>
             ))}
+            {form.problems.includes("not-signed-in") && account && (
+              <Button variant="contained" startIcon={<LoginIcon />} onClick={() => setConnecting(true)}>
+                {t("models:publish.connect", { site })}
+              </Button>
+            )}
           </Stack>
         </DialogContent>
       ) : (
@@ -420,9 +417,9 @@ export default function PublishDialog({
               />
             )}
             {refusal && (
-              <Alert severity="error" sx={{ mt: 2 }}>
+              <InlineNote tone="error" sx={{ mt: 2 }}>
                 {t([`models:publish.refused.${refusal}`, "models:publish.refused.failed"])}
-              </Alert>
+              </InlineNote>
             )}
           </DialogContent>
         </>

@@ -1,22 +1,32 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import type { PublishCheck, PublishForm, PublishInput, PublishPrinter } from "../../api/publish";
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
+import BlockIcon from "@mui/icons-material/Block";
+import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import type { PublishCheck, PublishForm, PublishInput, PublishIssue, PublishPrinter } from "../../api/publish";
 import { printersApi, type PrinterSummary } from "../../api/printers";
 import { printsApi, type Print } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import { SLICER_OPTIONS } from "../../constants/settingsOptions";
-import { blockingIssue, sentProfiles, sitePrinters } from "./publishSteps";
+import InlineNote, { type NoteTone } from "../InlineNote";
+import {
+  blockingIssue,
+  isLossyFix,
+  profileStatus,
+  sentProfiles,
+  sitePrinters,
+  type ProfileStatus,
+} from "./publishSteps";
 
 type Props = {
   form: PublishForm;
@@ -62,6 +72,48 @@ function useBrandPrinters(form: Pick<PublishForm, "printer_brand" | "printer_ids
 
 const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}|${printer.nozzle}` : "");
 
+/** A fix that only changes the copy is grey; one that loses something, or what only the slicer can fix, is amber; what
+ *  stops the 3MF going at all is red. */
+const issueTone = (issue: PublishIssue, blocked: string | null): NoteTone =>
+  blocked === issue.problem ? "error" : issue.fix && !isLossyFix(issue.fix) ? "neutral" : "warning";
+
+const issueIcon = (issue: PublishIssue, blocked: string | null) =>
+  blocked === issue.problem ? (
+    <BlockIcon />
+  ) : !issue.fix ? (
+    <BuildOutlinedIcon />
+  ) : isLossyFix(issue.fix) ? (
+    <WarningAmberIcon />
+  ) : (
+    <AutoFixHighIcon />
+  );
+
+const STATUS: Record<ProfileStatus, { key: string; color: string }> = {
+  checking: { key: "publish.profiles.checking", color: "text.secondary" },
+  cannot: { key: "publish.profiles.cannotGo", color: "error.main" },
+  printer: { key: "publish.profiles.needsPrinter", color: "text.secondary" },
+  note: { key: "publish.profiles.readyNote", color: "warning.main" },
+  ready: { key: "publish.profiles.ready", color: "success.main" },
+};
+
+/** A profile's status in a word, after a dot in its colour (a spinner while it's checked). */
+function StatusWord({ status }: { status: ProfileStatus }) {
+  const { t } = useTranslation("models");
+  const { key, color } = STATUS[status];
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color, flex: "none" }}>
+      {status === "checking" ? (
+        <CircularProgress size={10} color="inherit" />
+      ) : (
+        <Box aria-hidden sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "currentColor" }} />
+      )}
+      <Typography variant="caption" fontWeight={600} sx={{ color: "inherit", whiteSpace: "nowrap" }}>
+        {t(key)}
+      </Typography>
+    </Stack>
+  );
+}
+
 /** Which of the model's 3MFs go as print profiles, their titles, and what the site's check would find in each: what
  *  the copy sent fixes, and what only the slicer can. */
 export default function ProfilesStep({ form, input, rules, checks, print, onChange }: Props) {
@@ -90,15 +142,19 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
   return (
     <Stack spacing={1}>
       {input.visibility === "draft" && input.profiles.length > 1 && (
-        <Typography variant="body2" color="text.secondary">
-          {t("publish.profiles.draftFirstOnly")}
-        </Typography>
+        <InlineNote tone="info">{t("publish.profiles.draftFirstOnly")}</InlineNote>
       )}
       {form.profiles.map(({ plate_id: plateId, filename, title }) => {
         const profile = included.get(plateId);
         const check = checks[plateId];
         const blocked = blockingIssue(check);
         const thumb = thumbOf.get(plateId);
+        // Only a profile that's sent is checked, so only it has a status and notes.
+        const checked = Boolean(profile && sent.has(plateId));
+        const status = checked ? profileStatus(check, profile?.printer ?? null) : null;
+        // Counted as it's sent, trimmed.
+        const titleLength = profile?.title.trim().length ?? 0;
+        const titleWrong = !titleLength || titleLength > (rules.profileTitleMax ?? Infinity);
         return (
           <Paper
             key={plateId}
@@ -118,7 +174,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                 <Box component="img" src={thumb} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover" }} />
               )}
             </Box>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Stack spacing={0.75} sx={{ flex: 1, minWidth: 0 }}>
               {profile ? (
                 <TextField
                   size="small"
@@ -126,73 +182,76 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   label={t("publish.profiles.title")}
                   value={profile.title}
                   onChange={(event) => edit(plateId, { title: event.target.value })}
-                  // Counted as it's sent, trimmed.
-                  error={!profile.title.trim() || profile.title.trim().length > (rules.profileTitleMax ?? Infinity)}
-                  helperText={t("publish.details.count", {
-                    count: profile.title.trim().length,
-                    max: rules.profileTitleMax ?? 0,
-                  })}
+                  error={titleWrong}
+                  slotProps={{
+                    input: {
+                      endAdornment: (
+                        <Typography
+                          variant="caption"
+                          color={titleWrong ? "error" : "text.disabled"}
+                          sx={{ whiteSpace: "nowrap", ml: 1 }}
+                        >
+                          {t("publish.details.count", { count: titleLength, max: rules.profileTitleMax ?? 0 })}
+                        </Typography>
+                      ),
+                    },
+                  }}
                 />
               ) : (
                 <Typography variant="body2" fontWeight={600} noWrap>
                   {title}
                 </Typography>
               )}
-              <Typography variant="caption" color="text.secondary" noWrap component="div">
-                {filename}
-              </Typography>
-              {profile && sent.has(plateId) && (
-                <Box sx={{ mt: 0.5, display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
-                  {!check && (
-                    <Chip size="small" icon={<CircularProgress size={12} />} label={t("publish.profiles.checking")} />
-                  )}
-                  {check && !check.issues.length && !check.needs_printer && (
-                    <Chip size="small" color="success" variant="outlined" label={t("publish.profiles.ready")} />
-                  )}
-                  {check?.issues.map((issue, i) => (
-                    <Chip
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
+                  {filename}
+                </Typography>
+                {status && <StatusWord status={status} />}
+              </Stack>
+              {checked &&
+                check?.issues.map((issue, i) => {
+                  const fix = issue.fix ? t(`publish.fix.${issue.fix}`, { slicer }) : "";
+                  const problem = t(`publish.issue.${issue.problem}`);
+                  return (
+                    <InlineNote
                       // An issue repeats per plate: its place in the list keeps it apart.
                       // oxlint-disable-next-line react/no-array-index-key
                       key={`${issue.problem}-${issue.plate ?? "file"}-${i}`}
-                      size="small"
-                      color={blocked === issue.problem ? "error" : issue.fix ? "warning" : "error"}
-                      variant="outlined"
-                      label={
-                        issue.fix
-                          ? t("publish.profiles.fixed", { fix: t(`publish.fix.${issue.fix}`, { slicer }) })
-                          : t(blocked === issue.problem ? "publish.profiles.cannot" : "publish.profiles.slicer", {
-                              problem: t(`publish.issue.${issue.problem}`),
-                              slicer,
-                            })
-                      }
-                    />
-                  ))}
-                </Box>
-              )}
+                      tone={issueTone(issue, blocked)}
+                      icon={issueIcon(issue, blocked)}
+                    >
+                      {issue.fix
+                        ? t("publish.profiles.fixed", { fix })
+                        : t(blocked === issue.problem ? "publish.profiles.cannot" : "publish.profiles.slicer", {
+                            problem,
+                            slicer,
+                          })}
+                    </InlineNote>
+                  );
+                })}
               {/* Once a printer is picked the check finds one, and the choice stays to change. */}
               {profile && (check?.needs_printer || profile.printer) && printers.failed && (
-                <Alert
-                  severity="error"
-                  sx={{ mt: 1 }}
+                <InlineNote
+                  tone="error"
                   action={
-                    <Button color="inherit" size="small" onClick={printers.retry}>
+                    <Button size="small" onClick={printers.retry}>
                       {t("common:retry")}
                     </Button>
                   }
                 >
                   {t("publish.profiles.printersFailed")}
-                </Alert>
+                </InlineNote>
               )}
+              {/* Not red while unpicked: its status says it's needed, and Send lists it until it is. */}
               {profile && (check?.needs_printer || profile.printer) && !printers.failed && (
                 <TextField
                   select
                   size="small"
                   fullWidth
+                  // Clear of the note above its floating label.
                   sx={{ mt: 1 }}
                   label={t("publish.profiles.printer")}
                   value={printerKey(profile.printer)}
-                  error={!profile.printer}
-                  helperText={profile.printer ? undefined : t("publish.profiles.pickPrinter")}
                   onChange={(event) => {
                     const [id, nozzle] = event.target.value.split("|");
                     edit(plateId, { printer: id && nozzle ? { id, nozzle } : null });
@@ -205,7 +264,7 @@ export default function ProfilesStep({ form, input, rules, checks, print, onChan
                   ))}
                 </TextField>
               )}
-            </Box>
+            </Stack>
           </Paper>
         );
       })}

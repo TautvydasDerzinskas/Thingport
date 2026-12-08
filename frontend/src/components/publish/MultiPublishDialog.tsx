@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -15,6 +14,7 @@ import Step from "@mui/material/Step";
 import StepButton from "@mui/material/StepButton";
 import Stepper from "@mui/material/Stepper";
 import Tooltip from "@mui/material/Tooltip";
+import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
 import { UnauthorizedError } from "../../api/client";
 import { useToast } from "../ToastProvider";
@@ -30,6 +30,7 @@ import { printsApi, type LicenseOption, type Print, type SiteLink } from "../../
 import { MANIFESTS, type ProviderId } from "../../providers/index.generated";
 import type { PublishRules } from "../../providers/_lib/types.generated";
 import Segmented from "../controls/Segmented";
+import InlineNote from "../InlineNote";
 import { ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 import FilesStep from "./FilesStep";
 import MultiDetailsStep, { type SiteForm } from "./MultiDetailsStep";
@@ -257,25 +258,28 @@ export default function MultiPublishDialog({
   // Sites go once the description is measured, a moment after typing stops: how each counts it, and whether its links
   // come to more than any takes.
   const measuring = measured === undefined;
-  /** Why a site can't go yet: a problem with the site, else the first thing a step lacks, else its description being
-   *  measured. */
-  const blockerOf = (s: SiteForm): string | null => {
-    if (s.form.problems.length) return t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name });
-    if (checkFailed[s.site]) return t("models:publish.multi.checkFailed");
+  /** Why a site can't go yet, and the step that fixes it where one does: a problem with the site, else the first thing
+   *  a step lacks, else its description being measured. */
+  const blockerOf = (s: SiteForm): { text: string; step?: MultiStep; measuring?: true } | null => {
+    if (s.form.problems.length) return { text: t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name }) };
+    if (checkFailed[s.site]) return { text: t("models:publish.multi.checkFailed") };
     const missing = missingOf(s);
-    const first: Missing | undefined = (["details", "pictures", "profiles", "files"] as const)
-      .map((k) => missing[k][0])
-      .find(Boolean);
-    return first
-      ? t(`models:publish.missing.${first}`, {
-          site: s.name,
-          max: s.rules.tagsMax,
-          tagMax: tagMaxOf(s.rules),
-          descriptionMax: descriptionMaxOf(s.rules),
-          linksMax: LINKS_MAX,
-        })
+    const first = (["details", "pictures", "profiles", "files"] as const)
+      .map((k) => ({ k, what: missing[k][0] as Missing | undefined }))
+      .find(({ what }) => what);
+    return first?.what
+      ? {
+          text: t(`models:publish.missing.${first.what}`, {
+            site: s.name,
+            max: s.rules.tagsMax,
+            tagMax: tagMaxOf(s.rules),
+            descriptionMax: descriptionMaxOf(s.rules),
+            linksMax: LINKS_MAX,
+          }),
+          step: first.k === "files" ? "profiles" : first.k,
+        }
       : measuring
-        ? t("models:publish.multi.measuring")
+        ? { text: t("models:publish.multi.measuring"), measuring: true }
         : null;
   };
   const ready = siteForms.filter((s) => !blockerOf(s) && !jobs[s.site] && !lost[s.site]);
@@ -389,10 +393,12 @@ export default function MultiPublishDialog({
   const finding = Object.keys(lost) as ProviderId[];
   const sent = Object.keys(jobs).length > 0 || finding.length > 0;
   const refused = (Object.entries(refusals) as [ProviderId, string][]).map(([site, code]) => (
-    <Alert key={site} severity="error">
-      {MANIFESTS[site].name}:{" "}
-      {t([`models:publish.refused.${code}`, "models:publish.refused.failed"], { site: MANIFESTS[site].name })}
-    </Alert>
+    <InlineNote key={site} tone="error">
+      <Box component="strong" sx={{ fontWeight: 600 }}>
+        {MANIFESTS[site].name}
+      </Box>
+      : {t([`models:publish.refused.${code}`, "models:publish.refused.failed"], { site: MANIFESTS[site].name })}
+    </InlineNote>
   ));
   const siteHeading = (site: ProviderId) => (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
@@ -408,6 +414,7 @@ export default function MultiPublishDialog({
     ...firstPicture.rules,
     minPictures: Math.max(...siteForms.map((s) => s.rules.minPictures)),
     maxPictures: Math.max(...siteForms.map((s) => s.rules.maxPictures)),
+    visibilities: [...new Set(siteForms.flatMap((s) => s.rules.visibilities))],
   };
 
   return (
@@ -421,7 +428,7 @@ export default function MultiPublishDialog({
 
       {failed ? (
         <DialogContent>
-          <Alert severity="error">{t("models:publish.loadFailed")}</Alert>
+          <InlineNote tone="error">{t("models:publish.loadFailed")}</InlineNote>
         </DialogContent>
       ) : sent ? (
         <DialogContent>
@@ -526,7 +533,14 @@ export default function MultiPublishDialog({
               <Stack spacing={1}>
                 <PicturesStep
                   form={firstPicture.form}
-                  input={{ ...firstPicture.input, pictures: shared.pictures }}
+                  input={{
+                    ...firstPicture.input,
+                    pictures: shared.pictures,
+                    // Going public anywhere is what its photo note is about.
+                    visibility: siteForms.some((s) => s.input.visibility === "public")
+                      ? "public"
+                      : firstPicture.input.visibility,
+                  }}
                   rules={pictureRules}
                   onChange={(changes) => changes.pictures && changeShared({ pictures: changes.pictures })}
                 />
@@ -549,17 +563,17 @@ export default function MultiPublishDialog({
                       </Typography>
                     </Stack>
                     {checkFailed[s.site] && (
-                      <Alert
-                        severity="warning"
+                      <InlineNote
+                        tone="warning"
                         sx={{ mb: 1 }}
                         action={
-                          <Button color="inherit" size="small" onClick={() => checkAgain(s.site)}>
+                          <Button size="small" onClick={() => checkAgain(s.site)}>
                             {t("models:publish.multi.checkAgain")}
                           </Button>
                         }
                       >
                         {t("models:publish.multi.checkFailed")}
-                      </Alert>
+                      </InlineNote>
                     )}
                     {s.rules.content === "profiles" ? (
                       <ProfilesStep
@@ -593,9 +607,31 @@ export default function MultiPublishDialog({
                         <Typography variant="body2" fontWeight={600}>
                           {s.name}
                         </Typography>
-                        <Typography variant="caption" color={blocker ? "warning.main" : "success.main"}>
-                          {blocker ?? t("models:publish.multi.ready")}
-                        </Typography>
+                        {!blocker ? (
+                          <InlineNote tone="success">{t("models:publish.multi.ready")}</InlineNote>
+                        ) : blocker.measuring ? (
+                          <InlineNote tone="neutral" icon={<CircularProgress size={12} color="inherit" />}>
+                            {blocker.text}
+                          </InlineNote>
+                        ) : (
+                          <InlineNote tone="error">
+                            {blocker.step ? (
+                              <Link
+                                component="button"
+                                type="button"
+                                underline="hover"
+                                color="inherit"
+                                onClick={() => blocker.step && setStep(blocker.step)}
+                                disabled={starting}
+                                sx={{ typography: "caption", textAlign: "left", verticalAlign: "baseline" }}
+                              >
+                                {blocker.text}
+                              </Link>
+                            ) : (
+                              blocker.text
+                            )}
+                          </InlineNote>
+                        )}
                       </Box>
                       {checkFailed[s.site] && (
                         <Button size="small" onClick={() => checkAgain(s.site)} disabled={starting}>

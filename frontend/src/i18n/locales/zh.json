@@ -6122,7 +6122,7 @@
       "title": "发布到 {{site}}",
       "help": "将模型发送到 {{site}}：包括它的信息、图片和打印配置，每个 3MF 都按网站的要求处理。这里的模型不会改变。",
       "loadFailed": "无法加载发布所需的内容。请重试。",
-      "connect": "连接",
+      "connect": "连接 {{site}}",
       "back": "上一步",
       "next": "下一步",
       "publish": "发布",
@@ -6169,6 +6169,7 @@
       },
       "pictures": {
         "count": "已选 {{count}} 张：{{min}} 到 {{max}} 张，第一张为封面",
+        "realPhotos": "要公开发布，请添加真实的打印照片：大多数网站很少批准只有渲染图的模型。",
         "render": "Thingport 渲染图",
         "photo": "图片",
         "picked": "{{label}}，第 {{n}} 张",
@@ -6183,11 +6184,13 @@
         "title": "配置标题",
         "checking": "检查中…",
         "ready": "就绪",
+        "readyNote": "就绪，附有提示",
+        "cannotGo": "无法发布",
         "fixed": "已在副本中修复：{{fix}}",
         "slicer": "请在 {{slicer}} 中修复：{{problem}}",
         "cannot": "无法发布：{{problem}}",
         "printer": "打印机",
-        "pickPrinter": "选择要发布到的打印机",
+        "needsPrinter": "需要选择打印机",
         "printersFailed": "无法加载打印机",
         "printerNozzle": "{{model}} · {{nozzle}} mm 喷嘴"
       },
@@ -6230,6 +6233,7 @@
         "privateHelp": "{{site}} 检查后只对你发布。准备好后在那里设为公开。",
         "publicHelp": "{{site}} 会先审核公开模型再让其他人看到：需要更长时间，并要求每个打印件的真实照片。",
         "measuring": "正在为 {{site}} 检查描述…",
+        "before": "发送前还需",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_other": "{{count}} 个打印配置",
         "pictures_other": "{{count}} 张图片"
@@ -6312,7 +6316,7 @@
         "description-long": "以纯文本计（每个链接都写出其地址），描述对 {{site}} 来说太长了：请缩短。",
         "other-account": "你登录的 {{site}} 账号不是开始发布时的那个：请重新发布，发送到当前账号。",
         "link-failed": "模型已在 {{site}} 上，但无法将其页面添加到模型的链接中。",
-        "siteSaid": "{{site}} 回复：{{message}}"
+        "siteSaid": "{{site}} 回复"
       },
       "actionMany": "发布到…",
       "multi": {

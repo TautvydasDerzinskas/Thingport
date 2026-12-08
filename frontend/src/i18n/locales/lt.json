@@ -6729,7 +6729,7 @@
       "title": "Paskelbti {{site}}",
       "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
       "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
-      "connect": "Prijungti",
+      "connect": "Prijungti {{site}}",
       "back": "Atgal",
       "next": "Toliau",
       "publish": "Paskelbti",
@@ -6776,6 +6776,7 @@
       },
       "pictures": {
         "count": "Pasirinkta {{count}}: nuo {{min}} iki {{max}}, pirmoji yra viršelis",
+        "realPhotos": "Norėdami paskelbti viešai, pridėkite tikrų spaudinio nuotraukų: dauguma svetainių retai patvirtina modelį, rodomą tik atvaizdais.",
         "render": "Thingport atvaizdas",
         "photo": "Nuotrauka",
         "picked": "{{label}}, pasirinkta {{n}}",
@@ -6790,11 +6791,13 @@
         "title": "Profilio pavadinimas",
         "checking": "Tikrinama…",
         "ready": "Paruošta",
+        "readyNote": "Paruošta, su pastaba",
+        "cannotGo": "Negalima paskelbti",
         "fixed": "Pataisyta kopijoje: {{fix}}",
         "slicer": "Pataisykite {{slicer}}: {{problem}}",
         "cannot": "Negalima paskelbti: {{problem}}",
         "printer": "Spausdintuvas",
-        "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
+        "needsPrinter": "Reikia spausdintuvo",
         "printersFailed": "Nepavyko įkelti spausdintuvų",
         "printerNozzle": "{{model}} · {{nozzle}} mm antgalis"
       },
@@ -6837,6 +6840,7 @@
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
         "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
+        "before": "Prieš siunčiant",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",
@@ -6925,7 +6929,7 @@
         "description-long": "Aprašymas per ilgas {{site}} kaip paprastas tekstas, su išrašytu kiekvienos nuorodos adresu: sutrumpinkite jį.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
-        "siteSaid": "{{site}} atsakė: {{message}}"
+        "siteSaid": "{{site}} atsakė"
       },
       "actionMany": "Paskelbti…",
       "multi": {
