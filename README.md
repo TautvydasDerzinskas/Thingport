@@ -52,7 +52,7 @@ Your collection stays yours — offline, organised, and ready whenever you need 
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=8g-JoWckL2Y"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
+  <a href="https://www.youtube.com/watch?v=runIMF5ncWw"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
   <a href="docs/SCREENSHOTS.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screenshots-dark.webp"><img src="docs/assets/readme/screenshots-light.webp" width="400" alt="Screenshots of the app, page by page, in light and dark"></picture></a>
 </p>
 
