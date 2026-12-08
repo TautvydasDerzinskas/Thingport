@@ -34,6 +34,8 @@ export type PrintFilters = {
   licenseAllows?: LicenseAction[];
   /** Only models with a licence, whatever it allows. */
   licensed?: boolean;
+  /** true: only the models with a print record; false: only those without; left out: both. */
+  printed?: boolean;
 };
 
 /** A query string's `license_allows` (comma-separated) as the actions the listing filters by; unknown ones dropped. */
@@ -45,7 +47,7 @@ export function licenseAllowsFromQuery(values: string[]): LicenseAction[] {
  *  sources count them the same way. */
 export const UPLOADED_PROVIDER = "thingport";
 
-export const PRINT_SORT_MODES = ["newest", "popular", "downloads", "relevance", "name"] as const;
+export const PRINT_SORT_MODES = ["newest", "popular", "relevance", "name"] as const;
 export type PrintSortMode = (typeof PRINT_SORT_MODES)[number];
 
 const printNameCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -126,6 +128,8 @@ export async function buildPrintWhere(
   }
   if (filters.licenseAllows?.length) andClauses.push({ licenseAllows: { hasEvery: filters.licenseAllows } });
   if (filters.licensed) andClauses.push({ license: { not: Prisma.DbNull } });
+  // printCount is the copies its print records add up to, so it's 0 exactly when it has none.
+  if (filters.printed !== undefined) where.printCount = filters.printed ? { gt: 0 } : 0;
   if (filters.generative) {
     // A generator script is kept beside a model, never as one of its plates, so this is what marks one as generated
     // rather than only printed. Each file is judged as the model's generator_scripts judge it, by the kind table on its
@@ -188,7 +192,6 @@ export async function listPrints(
   const sortValue = (p: (typeof prints)[number]): number => {
     if (rank) return -(rank.get(p.id) ?? rank.size);
     if (sortMode === "popular") return p.viewCount;
-    if (sortMode === "downloads") return p.printCount;
     if (recencyField) return p[recencyField]?.getTime() ?? 0;
     return p.createdAt.getTime();
   };

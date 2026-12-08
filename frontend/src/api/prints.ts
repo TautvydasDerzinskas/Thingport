@@ -544,7 +544,7 @@ export type FillGapsResult = {
 };
 
 /** "relevance" ranks by how well a model matches `q`, as the search palette does. */
-export type PrintSortMode = "newest" | "popular" | "downloads" | "relevance" | "name";
+export type PrintSortMode = "newest" | "popular" | "relevance" | "name";
 
 /** A site the library's models came from; `provider` is "thingport" for the ones uploaded here. */
 export type PrintSource = { provider: string; model_count: number };
@@ -702,6 +702,8 @@ export const printsApi = {
       license_allows?: LicenseAction[];
       /** Only models with a licence. */
       licensed?: boolean;
+      /** true: only the printed models; false: only the ones never printed; left out: both. */
+      printed?: boolean;
       order_by?: PrintSortMode;
       order_direction?: SortDirection;
       limit?: number;
@@ -715,6 +717,7 @@ export const printsApi = {
     if (params.hide_providers?.length) qs.set("hide_providers", params.hide_providers.join(","));
     if (params.license_allows?.length) qs.set("license_allows", params.license_allows.join(","));
     if (params.licensed) qs.set("licensed", "1");
+    if (params.printed !== undefined) qs.set("printed", params.printed ? "1" : "0");
     if (params.category_id && params.category_id.length) {
       qs.set("category_id", Array.isArray(params.category_id) ? params.category_id.join(",") : params.category_id);
     }

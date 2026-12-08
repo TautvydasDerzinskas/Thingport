@@ -2,18 +2,27 @@ import { useSearchParams } from "react-router-dom";
 import type { PrintSortMode } from "../api/prints";
 import { defaultSortDirection, type SortDirection } from "../utils/sortDirection";
 
-export const PRINT_SORT_MODES = ["newest", "popular", "downloads", "name"] as const;
+export const PRINT_SORT_MODES = ["newest", "popular", "name"] as const;
 export const SEARCH_SORT_MODES = ["relevance", ...PRINT_SORT_MODES] as const;
+
+/** The sort an address asks for. A sort it doesn't know (an old link's, like the print-count sort that became the
+ *  Printed filter) gives the page's default in its own direction: the address's direction belonged to that sort. */
+export function readPrintSort(params: URLSearchParams, search: boolean) {
+  const modes: readonly PrintSortMode[] = search ? SEARCH_SORT_MODES : PRINT_SORT_MODES;
+  const fallback: PrintSortMode = search ? "relevance" : "newest";
+  const value = params.get("orderBy");
+  const known = modes.find((mode) => mode === value);
+  const sortMode = known ?? fallback;
+  const order = params.get("orderDirection");
+  const direction: SortDirection =
+    (known || !value) && (order === "asc" || order === "desc") ? order : defaultSortDirection(sortMode);
+  return { sortMode, direction, fallback };
+}
 
 /** Keep the sort in the address alongside the filters and the remembered model grid. */
 export function usePrintSort({ search = false, replace = false } = {}) {
   const [params, setParams] = useSearchParams();
-  const modes: readonly PrintSortMode[] = search ? SEARCH_SORT_MODES : PRINT_SORT_MODES;
-  const fallback = search ? "relevance" : "newest";
-  const value = params.get("orderBy");
-  const sortMode = modes.find((mode) => mode === value) ?? fallback;
-  const order = params.get("orderDirection");
-  const direction = order === "asc" || order === "desc" ? order : defaultSortDirection(sortMode);
+  const { sortMode, direction, fallback } = readPrintSort(params, search);
 
   const setSort = (mode: PrintSortMode, nextDirection: SortDirection) => {
     setParams(

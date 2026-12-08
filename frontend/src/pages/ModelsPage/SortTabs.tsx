@@ -15,11 +15,10 @@ type Props = {
 const REVERSE_LABELS = {
   newest: "oldest",
   popular: "leastPopular",
-  downloads: "fewestDownloads",
   relevance: "leastRelevant",
 } as const;
 
-/** "Popular" sorts by views, "Downloads" by print count. */
+/** "Popular" sorts by views. */
 export default function PrintSortTabs({ search = false, ...sort }: Props) {
   const { t } = useTranslation("models");
   const modes = search ? SEARCH_SORT_MODES : PRINT_SORT_MODES;

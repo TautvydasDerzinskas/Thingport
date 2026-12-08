@@ -97,7 +97,7 @@ export default function ModelsPage({
   const { sortMode, direction, setSortMode, setDirection } = usePrintSort();
 
   const filters = useModelFilters();
-  const { generative, hiddenProviders, licenseAllows, licensed } = filters;
+  const { generative, hiddenProviders, licenseAllows, licensed, printed } = filters;
   // Bumped when a model is removed from the list here, so the site it came from loses its chip once it holds nothing.
   const [sourcesVersion, setSourcesVersion] = useState(0);
   const refreshSources = useCallback(() => setSourcesVersion((version) => version + 1), []);
@@ -245,6 +245,7 @@ export default function ModelsPage({
             hide_providers: hiddenProviders,
             license_allows: licenseAllows,
             licensed: licensed || undefined,
+            printed,
             order_by: sortMode,
             order_direction: direction,
             limit: background ? keepLoaded(PAGE_SIZE, kept ?? items.length) : PAGE_SIZE,
@@ -275,6 +276,7 @@ export default function ModelsPage({
     hiddenProviders,
     licenseAllows,
     licensed,
+    printed,
   ]);
 
   const loadMore = async () => {
@@ -289,6 +291,7 @@ export default function ModelsPage({
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit: PAGE_SIZE,

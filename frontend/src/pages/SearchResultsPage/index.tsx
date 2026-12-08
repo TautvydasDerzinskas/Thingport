@@ -61,7 +61,7 @@ export default function SearchResultsPage({ theme, previewMode, onUnauthorized, 
   const { sortMode, direction, setSortMode, setDirection } = usePrintSort({ search: true });
 
   const filters = useModelFilters();
-  const { generative, hiddenProviders, licenseAllows, licensed } = filters;
+  const { generative, hiddenProviders, licenseAllows, licensed, printed } = filters;
   const sources = useLibrarySources(null);
 
   usePageHeader({
@@ -112,6 +112,7 @@ export default function SearchResultsPage({ theme, previewMode, onUnauthorized, 
           hide_providers: hiddenProviders,
           license_allows: licenseAllows,
           licensed: licensed || undefined,
+          printed,
           order_by: sortMode,
           order_direction: direction,
           limit: quiet ? keepLoaded(PAGE_SIZE, kept ?? offset) : PAGE_SIZE,
@@ -135,7 +136,7 @@ export default function SearchResultsPage({ theme, previewMode, onUnauthorized, 
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, sortMode, direction, generative, hiddenProviders, licenseAllows, licensed, finishedVersion]);
+  }, [query, sortMode, direction, generative, hiddenProviders, licenseAllows, licensed, printed, finishedVersion]);
 
   const loadMore = async () => {
     if (loading || loadingMore || !hasMore || !query) return;
@@ -148,6 +149,7 @@ export default function SearchResultsPage({ theme, previewMode, onUnauthorized, 
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit: PAGE_SIZE,
