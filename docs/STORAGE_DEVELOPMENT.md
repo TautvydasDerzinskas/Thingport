@@ -103,8 +103,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   of its files would stand on its own, and a model with no plates keeps the last one (409 `last_stand_alone_file`)
   against a removal or a rename that makes it something else. The missing-files scan, Repair and an import's check of
   what's gone count only what it stands on, and a repair of a model with no plates fails, its rows put back, unless a
-  file it stands on is there afterwards. A library copy and a partner's copy carry it, its files listed with what it
-  stands on first. Pinned by `tests/standAlone.test.ts` and the intake cells for shape 6.
+  file it stands on is there afterwards. The limit: a database that fails after the sweep and also refuses the put-back
+  (logged) leaves the model no row to stand on, and the scan passes over it, until a repair stores into the old row in
+  the same commit. A library copy and a partner's copy carry it, its files listed with what it stands on first. Pinned
+  by `tests/standAlone.test.ts` and the intake cells for shape 6.
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
   `removeModel.test.ts`.
