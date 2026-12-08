@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -9,7 +9,9 @@ import Typography from "@mui/material/Typography";
 import { adminApi, type PhotoKeep, type StorageUsage } from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 import { settingsApi } from "../../api/settings";
+import { useSettingRow } from "../../components/settingRow";
 import { AnimatedTile } from "../../components/storageAnimations/parts";
+import { useToast } from "../../components/ToastProvider";
 import FloatingFolderAnimation from "../../components/storageAnimations/FloatingFolderAnimation";
 import ConsumeSection from "./ConsumeSection";
 import FileReuseSection from "./FileReuseSection";
@@ -32,36 +34,24 @@ export default function StoragePage({ onUnauthorized }: Props) {
   const [freeing, setFreeing] = useState(false);
   // undefined while loading; null when it couldn't be measured.
   const [usage, setUsage] = useState<StorageUsage | null | undefined>(undefined);
-  // null is "All", so a setting that couldn't be read is undefined, with keepFailed.
-  const [keep, setKeep] = useState<PhotoKeep | null | undefined>(undefined);
-  const [keepFailed, setKeepFailed] = useState(false);
-  // Moves on when the photos setting is changed here: a read sent before then may answer with the old value.
-  const keepChanges = useRef(0);
-  const changeKeep = useCallback((next: PhotoKeep | null) => {
-    keepChanges.current++;
-    setKeep(next);
-  }, []);
+  const toast = useToast();
+  // null is "All". Saved as it's picked, in order: a read can't put back what a pick changed (useSettingRow).
+  const [photos, photosRow] = useSettingRow<PhotoKeep | null>({
+    load: settingsApi.getPhotosPerModel,
+    save: settingsApi.updatePhotosPerModel,
+    onError: (err, during) => {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else if (during === "save") toast({ message: t("adminSettings.photosPerModel.saveFailed"), severity: "error" });
+    },
+  });
 
   const load = useCallback(() => {
     adminApi.getStorageUsage().then(setUsage, (err: unknown) => {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       setUsage(null);
     });
-    const asked = keepChanges.current;
-    settingsApi.getPhotosPerModel().then(
-      (saved) => {
-        if (asked !== keepChanges.current) return;
-        setKeep(saved);
-        setKeepFailed(false);
-      },
-      (err: unknown) => {
-        if (err instanceof UnauthorizedError) onUnauthorized?.();
-        if (asked !== keepChanges.current) return;
-        setKeep(undefined);
-        setKeepFailed(true);
-      },
-    );
-  }, [onUnauthorized]);
+    void photosRow.reload();
+  }, [onUnauthorized, photosRow]);
   useEffect(load, [load]);
   // A clean-up that ends changes both: what's on disk, and the photos setting when it trimmed them.
   const { cleanup, running, start } = useStorageCleanup(load, onUnauthorized);
@@ -88,7 +78,7 @@ export default function StoragePage({ onUnauthorized }: Props) {
                 {t("adminSettings.storageBrowser.open")}
               </Button>
             </Stack>
-            <PhotosPerModelRow keep={keep} failed={keepFailed} onChange={changeKeep} onUnauthorized={onUnauthorized} />
+            <PhotosPerModelRow state={photos} onPick={(keep) => void photosRow.pick(keep)} />
           </Stack>
         </Stack>
       </Paper>
@@ -102,7 +92,7 @@ export default function StoragePage({ onUnauthorized }: Props) {
         <FreeUpSpaceDialog
           usage={usage ?? null}
           cleanup={cleanup}
-          keepSetting={keep ?? null}
+          keepSetting={photos.value ?? null}
           onStart={start}
           onClose={() => setFreeing(false)}
           onUnauthorized={onUnauthorized}

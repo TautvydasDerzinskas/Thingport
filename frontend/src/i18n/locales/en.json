@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Saving…",
+      "saved": "Saved."
+    },
     "shell": {
       "apiUnreachable": "API unreachable. Ensure the API container is running and reachable.",
       "backToLibrary": "Back to library",

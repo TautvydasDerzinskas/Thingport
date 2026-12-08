@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Wird gespeichert …",
+      "saved": "Gespeichert."
+    },
     "shell": {
       "apiUnreachable": "API nicht erreichbar. Stelle sicher, dass der API-Container läuft und erreichbar ist.",
       "backToLibrary": "Zurück zur Bibliothek",

@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Guardando…",
+      "saved": "Guardado."
+    },
     "shell": {
       "apiUnreachable": "No se puede acceder a la API. Asegúrate de que el contenedor de la API esté en marcha y sea accesible.",
       "backToLibrary": "Volver a la biblioteca",
