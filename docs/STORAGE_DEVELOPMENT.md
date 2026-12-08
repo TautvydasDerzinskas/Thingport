@@ -37,6 +37,21 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   listing, `/import/zip` (before its empty check and its job's total) and the consume folder drop it. Customize and the
   Generative filter go by it too, so a script named with a leading dot isn't one. Pinned by the cases table (A14, C14
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
+- **One archive reader (D4-H).** An import opens a site's archive through `utils/archiveReader.ts`: a zip, or a tar
+  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps. Only plain
+  files and folders whose paths stay inside it are listed or read: a link, a device, an absolute path or `..` never
+  is. A 7z or a rar isn't opened; it's kept as a file. Pinned by `tests/archiveReader.test.ts` and
+  `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
+- **A site's other files are optional.** A provider only offers what a site lists beside a model's files
+  (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by
+  the kind table's `fromSite` (`fromCatalogue` for a catalogue site), by the name and folder each will be kept under,
+  and against one budget from `import_supporting_files`, at most `SITE_FILES_MAX_COUNT` files and
+  `SITE_FILES_DOWNLOAD_FACTOR` times the limit downloaded. Each is fetched after the model's files as an optional
+  download: a refusal, a block, a CAPTCHA or a timeout leaves it out and changes no state, never failing the import.
+  A kept one is a `SUPPORTING` file, never a plate or the prepared print, and its `PrintFile.importedFrom` says where
+  it was on the site; null means someone added it, as for every file from before the column. Pinned by
+  `tests/siteFiles.test.ts`, `tests/providers/thingiverse.contract.test.ts` ("its other files") and
+  `tests/storageCleanup.test.ts` ("counts every file from before it as added by someone").
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at

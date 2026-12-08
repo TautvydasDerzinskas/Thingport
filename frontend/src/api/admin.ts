@@ -61,6 +61,7 @@ export type LogAction =
   | "file_reuse_backfill_started"
   | "storage_cleanup_started"
   | "photos_per_model_changed"
+  | "import_supporting_files_changed"
   | "custom_widgets_changed"
   | "tool_installed"
   | "tool_availability_changed"
@@ -159,6 +160,10 @@ export type StorageKind =
 
 export const PHOTO_KEEP_OPTIONS = [1, 3, 5, 10] as const;
 export type PhotoKeep = (typeof PHOTO_KEEP_OPTIONS)[number];
+
+/** How much of a site's other files an import keeps per model: Off, a size in MB, or Any (up to the import cap). */
+export const SITE_FILES_LIMIT_OPTIONS = ["off", 25, 100, 500, "any"] as const;
+export type SiteFilesLimit = (typeof SITE_FILES_LIMIT_OPTIONS)[number];
 
 /** In the order they run. */
 export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos"] as const;

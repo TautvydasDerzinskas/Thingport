@@ -140,6 +140,36 @@ beforeAll(async () => {
   return () => setPhotosPerModel(null);
 });
 
+describe("Site files kept per model", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  it("is 100 MB unless an admin picks another, from Off to Any, and only admins may", async () => {
+    const read = () => request(app).get("/api/settings/import-supporting-files").set(auth());
+    expect((await read()).body).toEqual({ limit: 100 });
+    for (const limit of ["off", 25, 500, "any"]) {
+      const saved = await request(app).post("/api/settings/import-supporting-files").set(auth()).send({ limit });
+      expect(saved.body).toEqual({ limit });
+      expect((await read()).body).toEqual({ limit });
+    }
+    const wrong = await request(app).post("/api/settings/import-supporting-files").set(auth()).send({ limit: 50 });
+    expect(wrong.status).toBe(400);
+    const member = await request(app)
+      .post("/api/settings/import-supporting-files")
+      .set(auth(memberToken))
+      .send({ limit: "off" });
+    expect(member.status).toBe(403);
+  });
+
+  it("counts every file from before it as added by someone: where an import found it is empty", async () => {
+    const [column] = await prisma.$queryRaw<{ is_nullable: string; column_default: string | null }[]>`
+      SELECT is_nullable, column_default FROM information_schema.columns
+      WHERE table_name = 'PrintFile' AND column_name = 'importedFrom'`;
+    expect(column).toEqual({ is_nullable: "YES", column_default: null });
+  });
+});
+
 describe("Photos kept per model", () => {
   const originalFetch = global.fetch;
   afterEach(async () => {

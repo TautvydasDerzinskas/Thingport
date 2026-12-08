@@ -1510,6 +1510,15 @@
         "saveFailed": "Couldn't save how many photos to keep",
         "loadFailed": "Couldn't load how many photos to keep."
       },
+      "siteFilesLimit": {
+        "label": "Site files kept per model",
+        "help": "How much of a site's other files an import keeps for each model, beside its model files: instructions, documents, drawings and pictures not in its gallery. Off keeps none; Any keeps them all, up to the import size limit. Models already stored keep theirs.",
+        "off": "Off",
+        "any": "Any",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "Couldn't save how much of a site's files to keep",
+        "loadFailed": "Couldn't load how much of a site's files to keep."
+      },
       "freeSpace": {
         "open": "Free up space",
         "freeing": "Freeing space…",
@@ -2296,7 +2305,8 @@
           "migration_export_read": "Copied by another instance",
           "achievement_settings_changed": "Achievements changed",
           "storage_cleanup_started": "Started freeing space",
-          "photos_per_model_changed": "Changed how many photos are kept per model"
+          "photos_per_model_changed": "Changed how many photos are kept per model",
+          "import_supporting_files_changed": "Changed how much of a site's files imports keep"
         },
         "authorsLinked": "{{count}} model(s) linked",
         "descriptionsRefetched": "{{email}} — {{updated}} of {{total}} description(s) changed",

@@ -21,6 +21,8 @@ import { openSourceGaps, type SourceGap } from "./sourceGaps";
 import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
 import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFilesService";
 import { createLogger } from "../logger";
+import { disposeSiteFiles, SiteFilesSession, type KeptSiteFile, type SkippedFile } from "../import/siteFiles";
+import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 
 /** An import refused because the user's MyMiniFactory session has expired. */
 export const MYMINIFACTORY_SESSION_CODE = MANIFESTS.myminifactory.errorCodes.session;
@@ -37,7 +39,14 @@ export const THANGS_DOWNLOAD_LIMIT_CODE = MANIFESTS.thangs.errorCodes.downloadLi
 /** A Cults3D import refused for want of the user's API key, or of the browser's sign-in, or because one was turned
  *  down. */
 export const CULTS3D_SESSION_CODE = MANIFESTS.cults3d.errorCodes.session;
-import { extractZipEntryToFile, listZipEntries, type ZipEntryInfo } from "../utils/zipReader";
+import {
+  extractArchiveEntriesToFiles,
+  extractArchiveEntryToFile,
+  isOpenedArchiveName,
+  listArchiveEntries,
+  withoutArchiveExtension,
+  type ArchiveEntryInfo,
+} from "../utils/archiveReader";
 import { joinFolders, normalizeFolder, sharedTopLevels, withoutSharedTop, withoutTopLevels } from "../utils/fileFolder";
 import { enqueueAiDescription } from "./aiDescriptionService";
 import { importedLicenseData } from "./licenseService";
@@ -585,8 +594,8 @@ async function filesFromNestedZips(
   depth: number,
   budget: NestedZipBudget,
 ): Promise<NewPlateInput[]> {
-  const nested = (await listZipEntries(zipPath)).filter(
-    (entry) => !entry.isDirectory && !isJunk(entry.name) && entryExtension(entry.name) === ".zip",
+  const nested = (await listArchiveEntries(zipPath)).filter(
+    (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entryBaseName(entry.name)),
   );
   const inputs: NewPlateInput[] = [];
   // Every importable file's folder, of both kinds whichever this call takes, so the plates and the scripts of a zip
@@ -599,10 +608,12 @@ async function filesFromNestedZips(
       budget.archives -= 1;
       const tempZipPath = await stagingPath("zip", ".zip");
       try {
-        const written = await extractZipEntryToFile(zipPath, entry.name, tempZipPath, budget.bytes);
+        const written = await extractArchiveEntryToFile(zipPath, entry.name, tempZipPath, budget.bytes);
         if (written === null) continue;
         budget.bytes -= written;
-        const folder = normalizeFolder(entry.name.replace(/\.zip$/i, ""));
+        // Named by where it sat, its own name as Thingport reads it less its extension; read by its name as stored.
+        const where = entry.name.replace(/\\/g, "/").split("/").slice(0, -1);
+        const folder = normalizeFolder([...where, withoutArchiveExtension(entryBaseName(entry.name))].join("/"));
         const found = await filesFromZip(tempZipPath, exts, depth + 1, budget);
         for (const input of found) inputs.push({ ...input, folder: joinFolders(folder, input.folder) });
         // A zip that only wraps yet another has no files of its own to go by: the ones found in it stand in.
@@ -679,20 +690,25 @@ const ZIP_FOLDER_EXTS: ReadonlySet<string> = LEGACY.zipFolder;
 /** A zip's plates and scripts, each with the folder it's in, less the top folders every one of them shares. */
 async function placedZipEntries(
   zipPath: string,
-): Promise<{ entry: ZipEntryInfo; parts: string[]; folder: string | null }[]> {
+): Promise<{ entry: ArchiveEntryInfo; parts: string[]; folder: string | null }[]> {
   return withoutSharedTop(await zipEntriesInFolders(zipPath));
 }
 
 /** A zip entry's extension by its name as it will be kept, so "part.STL " is an STL. */
 function entryExtension(entryPath: string): string {
-  return path.extname(normalizeFileName(entryPath.replace(/\\/g, "/").split("/").pop())).toLowerCase();
+  return path.extname(entryBaseName(entryPath)).toLowerCase();
+}
+
+/** An entry's own name, as Thingport reads names. */
+function entryBaseName(entryPath: string): string {
+  return normalizeFileName(entryPath.replace(/\\/g, "/").split("/").pop());
 }
 
 /** A zip's plates and scripts, each with the folder it's in, as the zip has it. */
 async function zipEntriesInFolders(
   zipPath: string,
-): Promise<{ entry: ZipEntryInfo; parts: string[]; folder: string | null }[]> {
-  return (await listZipEntries(zipPath))
+): Promise<{ entry: ArchiveEntryInfo; parts: string[]; folder: string | null }[]> {
+  return (await listArchiveEntries(zipPath))
     .filter((entry) => !entry.isDirectory && !isJunk(entry.name))
     .map((entry) => ({ entry, parts: entry.name.replace(/\\/g, "/").split("/").filter(Boolean) }))
     .filter(({ parts }) => parts.length && ZIP_FOLDER_EXTS.has(entryExtension(parts.at(-1)!)))
@@ -712,12 +728,32 @@ async function filesFromZip(
   const inputs: NewPlateInput[] = [];
   try {
     const entries = (await placedZipEntries(zipPath)).filter(({ parts }) => exts.has(entryExtension(parts.at(-1)!)));
-    for (const { entry, parts, folder } of entries) {
+    const planned: (NewPlateInput & { tempFilePath: string })[] = [];
+    for (const { parts, folder } of entries) {
       const filename = normalizeFileName(parts.at(-1)!);
-      const tempFilePath = await stagingPath("zip", path.extname(filename));
-      // Straight to the file: a model file is as big as an import is allowed to be, and holding it is pointless.
-      if ((await extractZipEntryToFile(zipPath, entry.name, tempFilePath, IMPORT_MAX_BYTES)) === null) continue;
-      inputs.push({ filename, mime: guessMimeFromPath(filename), tempFilePath, folder });
+      planned.push({
+        filename,
+        mime: guessMimeFromPath(filename),
+        folder,
+        tempFilePath: await stagingPath("zip", path.extname(filename)),
+      });
+    }
+    // Straight to the files, in one pass: a model file is as big as an import is allowed to be, and holding it is
+    // pointless.
+    const written = await extractArchiveEntriesToFiles(
+      zipPath,
+      entries.map(({ entry }, at) => ({
+        name: entry.name,
+        destPath: planned[at].tempFilePath,
+        maxBytes: IMPORT_MAX_BYTES,
+      })),
+    ).catch(async (err: unknown) => {
+      await Promise.all(planned.map((input) => fs.rm(input.tempFilePath, { force: true }).catch(() => undefined)));
+      throw err;
+    });
+    for (const [at, input] of planned.entries()) {
+      if (written[at] === null) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
+      else inputs.push(input);
     }
   } catch (err) {
     await Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
@@ -746,7 +782,7 @@ async function downloadSignedFile(
   if (result && "rateLimited" in result) throw new HttpError(429, blockedMessage);
   if (!result) return null;
   const ext = path.extname(result.input.filename).toLowerCase();
-  if (ext === ".zip") {
+  if (isOpenedArchiveName(result.input.filename)) {
     try {
       // The scripts come along with the model files; createPrint keeps each as what it is.
       const { plates, sources } = await platesAndSourcesFromZip(result.input.tempFilePath!);
@@ -772,6 +808,7 @@ async function createSourcedPrint(
   downloaded: NewPlateInput[],
   nameHint: string,
   profiles: ProfileDetails = {},
+  siteFiles: KeptSiteFile[] = [],
 ): Promise<ImportResult> {
   const { meta, galleryImages } = resolved;
   try {
@@ -799,7 +836,7 @@ async function createSourcedPrint(
         printMeta,
         meta.title || nameHint,
         nameInputsApart(downloaded, profiles.titles),
-        IMPORTED,
+        { ...IMPORTED, files: siteFiles },
       );
     } catch (err) {
       // Race guard: a concurrent import of the same source model won.
@@ -828,6 +865,7 @@ async function createSourcedPrint(
         await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
       }
     }
+    await disposeSiteFiles(siteFiles);
   }
 }
 
@@ -840,6 +878,8 @@ const IMPORT_KIT: PipelineKit = {
     const ext = path.extname(normalizeFileName(name)).toLowerCase();
     return MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext);
   },
+  // Only a new model's import keeps a site's other files (importSourced lends its own); elsewhere they're let go.
+  offerFiles: () => undefined,
   createPrint: (userId, source, body, resolved, downloaded, details) =>
     createSourcedPrint(userId, source, body, resolved, downloaded, `${source.provider}-${source.externalId}`, details),
   async addProfiles(existing, inputs, details) {
@@ -913,22 +953,28 @@ async function importSourced(
     if (existing) return addSourcedProfile(existing, url, body, impl, resolved);
   }
   const requested = body.resolved_instance_id ?? requestedProfileOf(source.provider, url);
+  // What the site lists beside the model's files, kept up to the admin's limit once the model's own are in.
+  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
   let downloaded: NewPlateInput[];
   try {
-    downloaded = await impl.downloadModel(
-      { userId, externalId: source.externalId },
-      resolved,
-      auth,
-      requested,
-      IMPORT_KIT,
-    );
+    downloaded = await impl.downloadModel({ userId, externalId: source.externalId }, resolved, auth, requested, {
+      ...IMPORT_KIT,
+      offerFiles: siteFiles.offer,
+    });
   } catch (err) {
     throw await impl.mapError(userId, err, auth);
   }
   if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
   // A folder every file shares says nothing of which is which.
   downloaded = withoutSharedTop(downloaded);
-  return createSourcedPrint(
+  // Outside mapError: a site file that doesn't come is left out, and never reads as the provider refusing the import.
+  let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
+  try {
+    kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
+  } catch (err) {
+    log.warn("couldn't keep a site's other files", { provider: source.provider, model: source.externalId, err });
+  }
+  const result = await createSourcedPrint(
     userId,
     source,
     body,
@@ -936,7 +982,9 @@ async function importSourced(
     downloaded,
     impl.nameHint?.(source.externalId) ?? `${source.provider}-${source.externalId}`,
     profileDetailsOf(resolved.profiles ?? [], { names: impl.profiles?.namedAlike ?? true }),
+    kept.files,
   );
+  return kept.skipped.length && !result.alreadyImported ? { ...result, skippedFiles: kept.skipped } : result;
 }
 
 /** Re-import of a model naming a profile it doesn't have yet: that profile's file becomes another plate. A link
@@ -982,6 +1030,8 @@ export type ImportResult = {
   alreadyImported: boolean;
   /** Set when an existing MakerWorld or Snapmaker print gained another profile's file. */
   profileAdded?: boolean;
+  /** A site's other files the import left out, and why. */
+  skippedFiles?: SkippedFile[];
 };
 
 /** Returns the existing print with `alreadyImported: true` instead of re-downloading a model
@@ -1125,7 +1175,7 @@ async function rawFilesZipContents(
   filename: string,
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
   const zipOfFiles = source && isProviderId(source.provider) && manifestOf(source.provider).capabilities.rawFilesZip;
-  if (!zipOfFiles || path.extname(filename).toLowerCase() !== ".zip") return { plates: [], sources: [] };
+  if (!zipOfFiles || !isOpenedArchiveName(filename)) return { plates: [], sources: [] };
   const { plates, sources } = await platesAndSourcesFromZip(tempPath);
   // Only once it has given up something to print. A zip of nothing but scripts has no geometry in it, so the
   // zip itself stands in as the model's file, and removing it would leave that pointing at nothing.

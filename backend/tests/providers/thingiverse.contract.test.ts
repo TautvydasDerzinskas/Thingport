@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { gzipSync } from "node:zlib";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import { readConnection, writeConnection } from "../../src/providers/connections";
 import { buildAuthorId } from "../../src/services/authorService";
@@ -6,6 +7,8 @@ import { createNotification } from "../../src/services/notificationService";
 import { thingiverseAccountConnection } from "../../src/providers/thingiverse/account";
 import { thingiverseConnection } from "../../src/providers/thingiverse/connection";
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import { tar } from "../helpers/tar";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
 
@@ -42,7 +45,16 @@ function handlerFor(scenario: string): FetchHandler {
   return async ({ url }) => {
     if (url.hostname === "cdn.thingiverse.com") {
       const name = url.pathname.split("/").pop()!;
-      // Pictures fall through to the stub's own PNG; the PDF isn't a model file, so it's never asked for.
+      // The PDF is one of the Thing's other files, kept within the limit: "pdf-refused" turns it down.
+      if (name === "instructions.pdf" && listed.has(url.href)) {
+        return scenario === "pdf-refused" ? json({ error: "Unauthorized" }, 401) : binary(Buffer.from(PDF));
+      }
+      if (name === "parts.tgz" && ["archive-only", "archive-blocked", "archive-spaced"].includes(scenario))
+        return binary(gzipSync(tar([{ name: "parts/arm.stl", body: stl("arm") }])));
+      if (name === "more.tgz" && scenario === "archive-blocked") return json({ error: "slow down" }, 429);
+      // Gzipped, but not a tar.
+      if (name === "parts.tgz" && scenario === "archive-damaged") return binary(gzipSync(Buffer.alloc(2048, 7)));
+      // Pictures fall through to the stub's own PNG.
       return name.endsWith(".stl") && listed.has(url.href) ? binary(stl(name)) : undefined;
     }
     if (url.hostname !== "api.thingiverse.com") return undefined;
@@ -54,7 +66,18 @@ function handlerFor(scenario: string): FetchHandler {
       case `/things/${THING_ID}`:
         if (nsfw && token === TOKEN) return json(NOT_LOGGED_IN, 403);
         if (scenario === "nsfw-hidden") return json(HIDDEN, 403);
-        return scenario === "missing" ? json({ error: "not found" }, 404) : json(loadFixture("thingiverse", "thing"));
+        if (scenario === "missing") return json({ error: "not found" }, 404);
+        return json(
+          scenario.startsWith("archive-")
+            ? archiveOnlyThing(
+                scenario === "archive-blocked"
+                  ? ["parts.tgz", "more.tgz"]
+                  : scenario === "archive-spaced"
+                    ? ["parts.tgz "]
+                    : ["parts.tgz"],
+              )
+            : loadFixture("thingiverse", "thing"),
+        );
       case `/things/${THING_ID}/categories`:
         return json(loadFixture("thingiverse", "thing-categories"));
       case `/collections/${COLLECTION_ID}`:
@@ -65,6 +88,15 @@ function handlerFor(scenario: string): FetchHandler {
         return undefined;
     }
   };
+}
+
+const PDF = "%PDF-1.4 Print both parts.";
+
+/** The Thing with archives for its Thing Files, the first holding its model file. */
+function archiveOnlyThing(names: string[]) {
+  const thing = loadFixture("thingiverse", "thing");
+  thing.zip_data.files = names.map((name) => ({ name, url: `https://cdn.thingiverse.com/assets/test/${name.trim()}` }));
+  return thing;
 }
 
 const spec: ProviderContractSpec = {
@@ -81,7 +113,7 @@ const spec: ProviderContractSpec = {
     category: { name: "Test Models", parent: "3D Printer" },
     // The default image and the render.
     galleryImages: 2,
-    // A plate per model file; the PDF isn't one.
+    // A plate per model file; the PDF is kept beside them (pinned below).
     plateInstanceIds: [null, null],
     plateFilenames: ["body.stl", "wheels.stl"],
   },
@@ -260,5 +292,90 @@ describe("an NSFW Thing (#470)", () => {
     expectStatus(res, 403);
     expect(res.body.code).toBe("thingiverse_nsfw");
     expect(await ctx.prints()).toHaveLength(0);
+  });
+  describe("its other files", () => {
+    afterEach(async () => {
+      await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+    });
+
+    const filesOf = async (printId: string) =>
+      prisma.printFile.findMany({ where: { printId }, select: { filename: true, role: true, importedFrom: true } });
+
+    it("keeps the PDF the Thing lists beside its model files, with where it came from", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("ok");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      expect(await filesOf(print.id)).toEqual([
+        { filename: "instructions.pdf", role: "SUPPORTING", importedFrom: "instructions.pdf" },
+      ]);
+    });
+
+    it("keeps none with the limit Off, never asking for them", async () => {
+      await setSiteFilesLimit("off");
+      await spec.connect(ctx.userId);
+      const stub = ctx.stub("ok");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      expect(await filesOf(print.id)).toEqual([]);
+      expect(stub.callsTo("cdn.thingiverse.com").some((call) => call.url.pathname.endsWith(".pdf"))).toBe(false);
+    });
+
+    it("imports the model when one is turned down, leaving it out and remembering nothing", async () => {
+      await spec.connect(ctx.userId);
+      await prisma.notification.deleteMany({ where: { userId: ctx.userId } });
+      ctx.stub("pdf-refused");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      expect(await filesOf(print.id)).toEqual([]);
+      expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
+      // Only the import's own: nothing about Thingiverse turning the sign-in down.
+      const notes = await prisma.notification.findMany({
+        where: { userId: ctx.userId },
+        select: { type: true, title: true },
+      });
+      expect(notes).toEqual([{ type: "import", title: 'Imported "Test Articulated Widget"' }]);
+    });
+
+    it("keeps a damaged archive Thing File as a file rather than failing the import on it", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("archive-damaged");
+      const res = await ctx.importUrl();
+      // Nothing holds the design, so the import says so, as for any thing without model files: not a zip error.
+      expect(res.status).not.toBe(200);
+      expect(JSON.stringify(res.body)).not.toMatch(/tar archive|Not an archive|damaged/i);
+    });
+
+    it("keeps what one archive brought when Thingiverse turns the next one away for coming too often", async () => {
+      await spec.connect(ctx.userId);
+      const stub = ctx.stub("archive-blocked");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["arm.stl"]);
+      // Asked twice by the download's own retry, then not again as one of the Thing's other files.
+      expect(
+        stub.callsTo("cdn.thingiverse.com").filter((call) => call.url.pathname.endsWith("/more.tgz")),
+      ).toHaveLength(2);
+    });
+
+    it("reads an archive Thing File's name as Thingport reads names, a trailing space and all", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("archive-spaced");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["arm.stl"]);
+    });
+
+    it("opens a .tgz Thing File for its model files when nothing beside it holds the design", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("archive-only");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["arm.stl"]);
+      expect(await filesOf(print.id)).toEqual([]);
+    });
   });
 });

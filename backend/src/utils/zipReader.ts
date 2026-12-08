@@ -6,6 +6,9 @@ import yauzl from "yauzl";
 
 export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean };
 
+const S_IFMT = 0o170000;
+const S_IFLNK = 0o120000;
+
 function openZip(filePath: string): Promise<yauzl.ZipFile> {
   return new Promise((resolve, reject) => {
     yauzl.open(filePath, { lazyEntries: true, autoClose: false }, (err, zipfile) => {
@@ -15,13 +18,21 @@ function openZip(filePath: string): Promise<yauzl.ZipFile> {
   });
 }
 
+/** A symbolic link, whose "contents" are the path it points at: never listed or read. Made on Unix or macOS (the high byte of "version made by" is 3 or 19), a
+ *  member's mode is in the attributes' top half. */
+function isLinkEntry(entry: yauzl.Entry): boolean {
+  const host = entry.versionMadeBy >> 8;
+  return (host === 3 || host === 19) && ((entry.externalFileAttributes >>> 16) & S_IFMT) === S_IFLNK;
+}
+
 export async function listZipEntries(filePath: string): Promise<ZipEntryInfo[]> {
   const zipfile = await openZip(filePath);
   return new Promise((resolve, reject) => {
     const entries: ZipEntryInfo[] = [];
     zipfile.on("entry", (entry) => {
       const isDirectory = entry.fileName.endsWith("/");
-      entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory });
+      // A link is never read, so it isn't listed either: a caller reading all it lists would fail on it.
+      if (!isLinkEntry(entry)) entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory });
       zipfile.readEntry();
     });
     zipfile.on("end", () => {
@@ -58,7 +69,7 @@ export async function readZipEntry(
     };
     zipfile.on("entry", (entry) => {
       const candidate = ignoreCase ? entry.fileName.toLowerCase() : entry.fileName;
-      if (candidate !== name || entry.fileName.endsWith("/")) {
+      if (candidate !== name || entry.fileName.endsWith("/") || isLinkEntry(entry)) {
         zipfile.readEntry();
         return;
       }
@@ -108,7 +119,7 @@ export async function readZipEntryHead(filePath: string, entryName: string, byte
       else resolve(value);
     };
     zipfile.on("entry", (entry) => {
-      if (entry.fileName !== entryName || entry.fileName.endsWith("/")) {
+      if (entry.fileName !== entryName || entry.fileName.endsWith("/") || isLinkEntry(entry)) {
         zipfile.readEntry();
         return;
       }
@@ -164,7 +175,7 @@ export async function extractZipEntryToFile(
         else resolve(value);
       };
       zipfile.on("entry", (entry) => {
-        if (entry.fileName !== entryName || entry.fileName.endsWith("/")) {
+        if (entry.fileName !== entryName || entry.fileName.endsWith("/") || isLinkEntry(entry)) {
           zipfile.readEntry();
           return;
         }
@@ -213,7 +224,7 @@ export async function walkZipEntries(
     zipfile.on("entry", (entry) => {
       const isDirectory = entry.fileName.endsWith("/");
       const info: ZipEntryInfo = { name: entry.fileName, size: entry.uncompressedSize, isDirectory };
-      if (isDirectory || !shouldExtract(info)) {
+      if (isDirectory || isLinkEntry(entry) || !shouldExtract(info)) {
         zipfile.readEntry();
         return;
       }

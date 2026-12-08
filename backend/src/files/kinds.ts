@@ -33,7 +33,14 @@ export type KindRow = {
   names?: readonly string[];
   /** What one makes on its own (D4-A): a model whose plate it is, or a model with no plates. Absent: nothing. */
   standAlone?: StandAlone;
+  /** What an import does with one a site lists beside the model's files (Q5, D4-I): a plate of it, keeps it within the
+   *  limit on a site's other files, or leaves it out. */
+  fromSite: FromSite;
+  /** Kept by a catalogue site too, which keeps only documents and drawings. */
+  fromCatalogue?: boolean;
 };
+
+export type FromSite = "plate" | "keep" | "skip";
 
 /** What a file makes sent or imported on its own: a plate (a model, laser or sliced file), a model with no plates (a
  *  script or a CAD source), or nothing (false). */
@@ -42,6 +49,17 @@ export type StandAlone = "plate" | "p0" | false;
 export const KINDS: readonly KindRow[] = table as KindRow[];
 
 const STAND_ALONE = new Map(KINDS.map((row) => [row.kind, row.standAlone ?? false] as const));
+
+const FROM_SITE = new Map(KINDS.map((row) => [row.kind, row] as const));
+
+/** What an import does with a file of this kind a site lists beside the model's files; a catalogue site keeps only
+ *  documents and drawings. */
+export function fromSiteOf(kind: Kind, { catalogue = false } = {}): FromSite {
+  const row = FROM_SITE.get(kind);
+  if (!row) return "skip";
+  if (catalogue && row.fromSite === "keep" && !row.fromCatalogue) return "skip";
+  return row.fromSite;
+}
 
 /** What a kind makes on its own. */
 export function standAloneOf(kind: Kind): StandAlone {

@@ -909,6 +909,10 @@ model PrintFile {
   // See Plate.reuseIno.
   reuseIno      BigInt?
   reuseCtimeNs  BigInt?
+  // Where an import found it on the model's site: the file's name as the site lists it, under the archive it came in
+  // ("Thing Files.zip/Guide.pdf"). Null for a file someone added, and for every file from before imports kept a site's
+  // other files (Q8), so a clean-up of what imports kept spares them and a missing one can be fetched again.
+  importedFrom  String?
   createdAt     DateTime      @default(now())
   preparedFor   Print?        @relation("PreparedFile")
 

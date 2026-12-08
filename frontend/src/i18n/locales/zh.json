@@ -1449,6 +1449,15 @@
         "saveFailed": "无法保存图片保留数量",
         "loadFailed": "无法加载图片保留数量。"
       },
+      "siteFilesLimit": {
+        "label": "每个模型保留的网站文件",
+        "help": "导入时为每个模型在其模型文件旁保留多少网站上的其他文件：说明书、文档、图纸以及不在图库中的图片。选“关”则一个也不保留；选“不限”则在导入大小上限内全部保留。已存储的模型保留原有文件。",
+        "off": "关",
+        "any": "不限",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "无法保存网站文件保留量",
+        "loadFailed": "无法加载网站文件保留量。"
+      },
       "freeSpace": {
         "open": "释放空间",
         "freeing": "正在释放空间…",
@@ -2216,7 +2225,8 @@
           "migration_export_read": "被另一个实例复制",
           "achievement_settings_changed": "更改成就设置",
           "storage_cleanup_started": "开始释放空间",
-          "photos_per_model_changed": "更改每个模型保留的图片数"
+          "photos_per_model_changed": "更改每个模型保留的图片数",
+          "import_supporting_files_changed": "更改每个模型保留的网站文件量"
         },
         "authorsLinked": "已关联 {{count}} 个模型",
         "descriptionsRefetched": "{{email}}：{{total}} 条描述中有 {{updated}} 条已更改",

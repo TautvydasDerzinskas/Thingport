@@ -1571,6 +1571,15 @@
         "saveFailed": "No se pudo guardar cuántas fotos conservar",
         "loadFailed": "No se pudo cargar cuántas fotos conservar."
       },
+      "siteFilesLimit": {
+        "label": "Archivos del sitio por modelo",
+        "help": "Cuánto de los demás archivos de un sitio guarda una importación para cada modelo, junto a sus archivos de modelo: instrucciones, documentos, planos e imágenes que no están en su galería. «Desactivado» no guarda ninguno; «Todo» los guarda todos, hasta el límite de tamaño de las importaciones. Los modelos ya guardados conservan los suyos.",
+        "off": "Desactivado",
+        "any": "Todo",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "No se pudo guardar cuánto conservar de los archivos del sitio",
+        "loadFailed": "No se pudo cargar cuánto conservar de los archivos del sitio."
+      },
       "freeSpace": {
         "open": "Liberar espacio",
         "freeing": "Liberando espacio…",
@@ -2376,7 +2385,8 @@
           "migration_export_read": "Copiada por otra instancia",
           "achievement_settings_changed": "Logros cambiados",
           "storage_cleanup_started": "Se empezó a liberar espacio",
-          "photos_per_model_changed": "Cambió cuántas fotos se conservan por modelo"
+          "photos_per_model_changed": "Cambió cuántas fotos se conservan por modelo",
+          "import_supporting_files_changed": "Cambió cuánto se conserva de los archivos del sitio por modelo"
         },
         "authorsLinked": "{{count}} modelo(s) vinculado(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} de {{total}} descripción(es) modificada(s)",

@@ -60,6 +60,9 @@ import {
   getLicenseFiles,
   setLicenseFiles,
   getPhotosPerModel,
+  getSiteFilesLimit,
+  setSiteFilesLimit,
+  type SiteFilesLimit,
   setPhotosPerModel,
   PHOTO_KEEP_OPTIONS,
   type PhotoKeep,
@@ -478,6 +481,29 @@ router.post(
     await setPhotosPerModel(keep);
     res.json({ keep });
     void createLog({ userId: req.userId!, action: "photos_per_model_changed", details: { keep } });
+  }),
+);
+
+// How much of a site's other files an import keeps per model.
+router.get(
+  "/settings/import-supporting-files",
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    res.json({ limit: await getSiteFilesLimit() });
+  }),
+);
+
+const siteFilesLimitSchema = z.object({
+  limit: z.union([z.literal("off"), z.literal(25), z.literal(100), z.literal(500), z.literal("any")]),
+});
+router.post(
+  "/settings/import-supporting-files",
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { limit } = parseBody(siteFilesLimitSchema, req.body) as { limit: SiteFilesLimit };
+    await setSiteFilesLimit(limit);
+    res.json({ limit });
+    void createLog({ userId: req.userId!, action: "import_supporting_files_changed", details: { limit } });
   }),
 );
 

@@ -600,6 +600,8 @@ export type NewModelFile = {
   mime?: string | null;
   role?: "SUPPORTING" | "PREPARED";
   folder?: string | null;
+  /** Where an import found it on the model's site (PrintFile.importedFrom). */
+  importedFrom?: string | null;
 };
 
 export type CreateOptions = {
@@ -675,7 +677,13 @@ export async function createPrint(
     }
     for (const file of files) {
       const one = await stageSupportingFile(file.tempFilePath, file.filename, { role: file.role, folder: file.folder });
-      kept.push({ staged: one, mime: file.mime ?? null, folder: normalizeFolder(file.folder), role: file.role });
+      kept.push({
+        staged: one,
+        mime: file.mime ?? null,
+        folder: normalizeFolder(file.folder),
+        role: file.role,
+        importedFrom: file.importedFrom ?? null,
+      });
     }
     // The first plate's print facts, read from its staged file before the turn.
     const first = staged[0]?.file ?? plates[0]?.sourcePath ?? null;
@@ -723,6 +731,7 @@ type KeptFile = {
   mime: string | null;
   folder: string | null;
   role: "SUPPORTING" | "PREPARED" | undefined;
+  importedFrom?: string | null;
   /** Its row's id, given before the commit so the shared-copy check after the turn finds it. */
   rowId?: string;
 };
@@ -819,6 +828,7 @@ async function createModelIn(
         size: one.staged.size,
         contentSha256: one.staged.contentSha256,
         metadata: (one.staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+        importedFrom: one.importedFrom ?? null,
       };
       fileRows.push(row);
       placing.push({ staged: one.staged.file, candidates: [path.join(STORAGE, storagePath)], row });

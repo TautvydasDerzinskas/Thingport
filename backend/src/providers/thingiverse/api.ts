@@ -179,7 +179,7 @@ export async function checkThingiverseAccessToken(
   }
 }
 
-export type ThingiversePlateFile = { name: string; url: string };
+export type ThingiversePlateFile = { name: string; url: string; size?: number };
 export type ThingiverseGalleryImage = { name: string; url: string };
 
 export type ThingiverseThingResolution = {
@@ -308,10 +308,13 @@ async function thingiverseThingFrom(
   }
 
   const zipData = isRecord(detail.zip_data) ? detail.zip_data : null;
-  const namedLinks = (list: unknown): { name: string; url: string }[] =>
+  const namedLinks = (list: unknown): { name: string; url: string; size?: number }[] =>
     (Array.isArray(list) ? list : []).flatMap((f) => {
       const url = isRecord(f) && typeof f.name === "string" ? asset(f.url) : null;
-      return url ? [{ name: (f as { name: string }).name, url }] : [];
+      if (!url) return [];
+      // The size it lists, when it does, so a file over the limit on a site's files is never asked for.
+      const size = isRecord(f) && typeof f.size === "number" && Number.isFinite(f.size) ? f.size : undefined;
+      return [{ name: (f as { name: string }).name, url, ...(size === undefined ? {} : { size }) }];
     });
   const plateFiles: ThingiversePlateFile[] = namedLinks(zipData?.files);
   const galleryImages: ThingiverseGalleryImage[] = namedLinks(zipData?.images);

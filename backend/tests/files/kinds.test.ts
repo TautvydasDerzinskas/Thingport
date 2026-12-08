@@ -122,6 +122,10 @@ describe("extension lists outside the table", () => {
     "src/services/tagMosaicService.ts": [1, "Thingport's own tag pictures"],
     "src/routes/icons.ts": [1, "an icon's own type"],
     "src/import/download.ts": [1, "a host name, not a file"],
+    "src/utils/archiveReader.ts": [
+      1,
+      "the archives the one reader opens (D4-H): the archive kind's zips and tars, not its 7z or rar",
+    ],
     "src/utils/urlUtils.ts": [1, "a host name, not a file"],
     "src/federation/addresses.ts": [1, "host names, not files"],
     "src/providers/makerworld/pageData.ts": [1, "a site's own list of a design's files, until its pull request"],

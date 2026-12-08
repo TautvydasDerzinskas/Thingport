@@ -85,6 +85,15 @@ already stored keep theirs until **Free up space** trims them, and photos users 
 once: the row dims with a spinner until it's saved, then shows a tick, and one that couldn't be saved goes back to what
 is.
 
+### Site files kept per model
+
+**Site files kept per model** says how much of a site's other files an import keeps for each model, beside its model
+files: instructions, documents, drawings and pictures not in its gallery. Off keeps none, 25, 100 (the default) or
+500 MB, or Any, up to the instance's import size limit. A model keeps 100 of them at most, and an import stops asking
+the site for more once it has downloaded two and a half times the limit for one model, counting files it read and then
+left out. What doesn't fit is left out and the model imports without it. Models already stored keep theirs, and files
+users add aren't limited. The sites that bring them are listed under [importing](importing.md#what-comes-with-a-model).
+
 ## The same model for several users
 
 When several users import the same model, each gets a copy of its files in their own folder. Admins can have

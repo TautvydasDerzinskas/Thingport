@@ -6,7 +6,7 @@ import Divider from "@mui/material/Divider";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { adminApi, type PhotoKeep, type StorageUsage } from "../../api/admin";
+import { adminApi, type PhotoKeep, type SiteFilesLimit, type StorageUsage } from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 import { settingsApi } from "../../api/settings";
 import { useSettingRow } from "../../components/settingRow";
@@ -18,6 +18,7 @@ import FileReuseSection from "./FileReuseSection";
 import FreeUpSpaceDialog from "./FreeUpSpaceDialog";
 import LicenseFilesSection from "./LicenseFilesSection";
 import PhotosPerModelRow from "./PhotosPerModelRow";
+import SiteFilesLimitRow from "./SiteFilesLimitRow";
 import StorageBrowserDialog from "./StorageBrowserDialog";
 import StorageSection from "./StorageSection";
 import StorageUsageCard from "./StorageUsageCard";
@@ -44,6 +45,15 @@ export default function StoragePage({ onUnauthorized }: Props) {
       else if (during === "save") toast({ message: t("adminSettings.photosPerModel.saveFailed"), severity: "error" });
     },
   });
+  const [siteFiles, siteFilesRow] = useSettingRow<SiteFilesLimit>({
+    load: settingsApi.getSiteFilesLimit,
+    save: settingsApi.updateSiteFilesLimit,
+    onError: (err, during) => {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else if (during === "save") toast({ message: t("adminSettings.siteFilesLimit.saveFailed"), severity: "error" });
+    },
+  });
+  useEffect(() => void siteFilesRow.reload(), [siteFilesRow]);
 
   const load = useCallback(() => {
     adminApi.getStorageUsage().then(setUsage, (err: unknown) => {
@@ -79,6 +89,7 @@ export default function StoragePage({ onUnauthorized }: Props) {
               </Button>
             </Stack>
             <PhotosPerModelRow state={photos} onPick={(keep) => void photosRow.pick(keep)} />
+            <SiteFilesLimitRow state={siteFiles} onPick={(limit) => void siteFilesRow.pick(limit)} />
           </Stack>
         </Stack>
       </Paper>

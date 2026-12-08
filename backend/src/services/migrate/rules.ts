@@ -102,6 +102,7 @@ export const SETTING_KEYS = [
   "file_reuse",
   "license_files",
   "photos_per_model",
+  "import_supporting_files",
   "mcp_access",
   "disabled_providers",
   "consume_mode",
