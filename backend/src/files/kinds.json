@@ -4,21 +4,24 @@
     "standAlone": "plate",
     "label": "Model files",
     "about": "3D models Thingport shows and slicers open. A .gltf is packed into a .glb with the files it names.",
-    "extensions": [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".gltf"]
+    "extensions": [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".gltf"],
+    "fromSite": "plate"
   },
   {
     "kind": "laser",
     "standAlone": "plate",
     "label": "Laser files",
     "about": "LightBurn projects.",
-    "extensions": [".lbrn", ".lbrn2"]
+    "extensions": [".lbrn", ".lbrn2"],
+    "fromSite": "plate"
   },
   {
     "kind": "sliced",
     "standAlone": "plate",
     "label": "Sliced files",
     "about": "Prints a slicer has prepared. A sliced 3MF is told apart from a model's 3MF by its name.",
-    "extensions": [".gcode.3mf", ".gcode", ".gco", ".bgcode"]
+    "extensions": [".gcode.3mf", ".gcode", ".gco", ".bgcode"],
+    "fromSite": "keep"
   },
   {
     "kind": "cad",
@@ -39,20 +42,24 @@
       ".x_b",
       ".3dm",
       ".skp"
-    ]
+    ],
+    "fromSite": "keep"
   },
   {
     "kind": "script",
     "standAlone": "p0",
     "label": "Scripts",
     "about": "OpenSCAD scripts a model is generated from.",
-    "extensions": [".scad"]
+    "extensions": [".scad"],
+    "fromSite": "keep"
   },
   {
     "kind": "picture",
     "label": "Pictures",
     "about": "Photos and drawings.",
-    "extensions": [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"]
+    "extensions": [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"],
+    "fromSite": "keep",
+    "fromCatalogue": true
   },
   {
     "kind": "document",
@@ -72,25 +79,30 @@
       ".xlsx",
       ".ods",
       ".dxf"
-    ]
+    ],
+    "fromSite": "keep",
+    "fromCatalogue": true
   },
   {
     "kind": "licence",
     "label": "Licences",
     "about": "A creator's licence file, by its name.",
-    "names": ["LICENSE", "LICENSE.txt", "LICENSE.md"]
+    "names": ["LICENSE", "LICENSE.txt", "LICENSE.md"],
+    "fromSite": "keep"
   },
   {
     "kind": "archive",
     "label": "Archives",
     "about": "Files packed together.",
-    "extensions": [".zip", ".tar", ".tar.gz", ".tgz", ".7z", ".rar", ".gz"]
+    "extensions": [".zip", ".tar", ".tar.gz", ".tgz", ".7z", ".rar", ".gz"],
+    "fromSite": "keep"
   },
   {
     "kind": "scene-part",
     "label": "Scene parts",
     "about": "A glTF scene's geometry, which goes into the scene.",
-    "extensions": [".bin"]
+    "extensions": [".bin"],
+    "fromSite": "skip"
   },
   {
     "kind": "cg-scene",
@@ -111,7 +123,8 @@
       ".usda",
       ".usdc",
       ".usdz"
-    ]
+    ],
+    "fromSite": "skip"
   },
   {
     "kind": "program",
@@ -135,17 +148,20 @@
       ".deb",
       ".rpm",
       ".sh"
-    ]
+    ],
+    "fromSite": "skip"
   },
   {
     "kind": "junk",
     "label": "System files",
-    "about": "What a computer leaves among files: __MACOSX, hidden files, Thumbs.db and desktop.ini."
+    "about": "What a computer leaves among files: __MACOSX, hidden files, Thumbs.db and desktop.ini.",
+    "fromSite": "skip"
   },
   {
     "kind": "other",
     "label": "Other files",
     "about": "Anything else, a file without an extension too. AMF and PLY are among them.",
-    "extensions": [".amf", ".ply"]
+    "extensions": [".amf", ".ply"],
+    "fromSite": "keep"
   }
 ]

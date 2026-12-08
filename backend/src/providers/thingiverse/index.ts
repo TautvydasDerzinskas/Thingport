@@ -14,6 +14,7 @@
 
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
+import { isOpenedArchiveName } from "../../utils/archiveReader";
 import type { NewPlateInput } from "../../services/printCreation";
 import type { ImportRequestBody } from "../../services/importService";
 import type {
@@ -125,21 +126,45 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
     // Scripts too, not only what becomes a plate: a customizable Thing publishes its .scad as an ordinary
     // Thing File, and createPrint files it beside the model so it can be generated again.
     const modelFiles = thing.plateFiles.filter((file) => kit.isImportableFile(file.name));
+    const others = thing.plateFiles.filter((file) => !kit.isImportableFile(file.name));
+    // An archive holds the design when no file beside it does (D4-H): opened for its model files, not kept whole.
+    const wrapping = modelFiles.length ? [] : others.filter((file) => isOpenedArchiveName(file.name));
     const results = await mapWithConcurrency(modelFiles, DOWNLOAD_CONCURRENCY, (file) =>
       kit.downloadFile(file.url, file.name),
     );
     const downloaded = results
       .filter((result): result is { input: NewPlateInput } => result !== null && "input" in result)
       .map((result) => result.input);
+    const opened = new Set<string>();
+    for (const archive of wrapping) {
+      // One that can't be read is kept as a file instead, like any other.
+      const inside = await kit
+        .downloadSignedFile(archive, isThingiverseFileHost, THINGIVERSE_BLOCKED)
+        .catch((err: unknown) => {
+          if (err instanceof HttpError) throw err;
+          return null;
+        });
+      if (inside?.length) {
+        downloaded.push(...inside);
+        opened.add(archive.url);
+      }
+    }
+    // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit.
+    kit.offerFiles(others.filter((file) => !opened.has(file.url)));
     if (!downloaded.length && results.some((result) => result !== null && "rateLimited" in result)) {
-      throw new HttpError(
-        429,
-        "Thingiverse blocked a file download with a rate-limit challenge (Cloudflare). This usually clears after a while -- wait, then retry the same import.",
-      );
+      throw new HttpError(429, THINGIVERSE_BLOCKED);
     }
     return downloaded;
   },
 };
+
+const THINGIVERSE_BLOCKED =
+  "Thingiverse blocked a file download with a rate-limit challenge (Cloudflare). This usually clears after a while -- wait, then retry the same import.";
+
+/** Thingiverse's files are on its CDN. */
+function isThingiverseFileHost(hostname: string): boolean {
+  return hostname === "cdn.thingiverse.com";
+}
 
 /** Read with the instance's App Token, else the user's own sign-in. */
 export const thingiverseTrending: ProviderTrending = {

@@ -35,10 +35,13 @@ const code = (items) => items.map((item) => `\`${item}\``).join(", ");
 
 // What one of them makes, sent or imported with no other file.
 const ON_ITS_OWN = { plate: "A model, as its plate", p0: "A model with no plates" };
+// What an import does with one a site lists beside the model's files.
+const FROM_A_SITE = { plate: "A plate", keep: "Kept, within the limit", skip: "Left out" };
 
-const rows = kinds.map(({ label, about, extensions, names, standAlone }) => {
+const rows = kinds.map(({ label, about, extensions, names, standAlone, fromSite, fromCatalogue }) => {
   const by = [extensions?.length ? code(extensions) : "", names?.length ? `named ${code(names)}` : ""].filter(Boolean);
-  return `| ${label} | ${by.join("; ") || "by their names"} | ${about} | ${ON_ITS_OWN[standAlone] ?? "Nothing: it goes with a model"} |`;
+  const site = `${FROM_A_SITE[fromSite]}${fromCatalogue ? ", from a catalogue site too" : ""}`;
+  return `| ${label} | ${by.join("; ") || "by their names"} | ${about} | ${ON_ITS_OWN[standAlone] ?? "Nothing: it goes with a model"} | ${site} |`;
 });
 
 const page = `<!-- Written by scripts/sync-kinds.mjs from ${TABLE}: change the table, then run npm run kinds:sync. -->
@@ -48,8 +51,12 @@ const page = `<!-- Written by scripts/sync-kinds.mjs from ${TABLE}: change the t
 Thingport tells what a file is by its name: its extension, or for a few kinds the whole name. Case doesn't count, and
 a name is read as Thingport keeps it, so \`part.STL \` with a space at the end is an STL.
 
-| Kind | Files | What they are | On its own |
-| --- | --- | --- | --- |
+A site's files beside a model's (instructions, pictures that aren't in its gallery, archives) are kept up to the limit
+an admin sets in Administration > Storage; see [Importing](../guides/importing.md). A catalogue site keeps only
+documents and drawings.
+
+| Kind | Files | What they are | On its own | From a site |
+| --- | --- | --- | --- | --- |
 ${rows.join("\n")}
 `;
 

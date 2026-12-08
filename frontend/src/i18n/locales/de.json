@@ -1510,6 +1510,15 @@
         "saveFailed": "Die Anzahl der zu behaltenden Fotos konnte nicht gespeichert werden",
         "loadFailed": "Die Anzahl der zu behaltenden Fotos konnte nicht geladen werden."
       },
+      "siteFilesLimit": {
+        "label": "Behaltene Website-Dateien pro Modell",
+        "help": "Wie viel von den übrigen Dateien einer Website ein Import für jedes Modell neben seinen Modelldateien behält: Anleitungen, Dokumente, Zeichnungen und Bilder, die nicht in der Galerie sind. „Aus“ behält keine; „Alle“ behält alle bis zur Größengrenze für Importe. Bereits gespeicherte Modelle behalten ihre.",
+        "off": "Aus",
+        "any": "Alle",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "Die Menge der zu behaltenden Website-Dateien konnte nicht gespeichert werden",
+        "loadFailed": "Die Menge der zu behaltenden Website-Dateien konnte nicht geladen werden."
+      },
       "freeSpace": {
         "open": "Speicher freigeben",
         "freeing": "Speicher wird freigegeben …",
@@ -2296,7 +2305,8 @@
           "migration_export_read": "Von einer anderen Instanz kopiert",
           "achievement_settings_changed": "Erfolge geändert",
           "storage_cleanup_started": "Speicherfreigabe gestartet",
-          "photos_per_model_changed": "Anzahl behaltener Fotos pro Modell geändert"
+          "photos_per_model_changed": "Anzahl behaltener Fotos pro Modell geändert",
+          "import_supporting_files_changed": "Menge behaltener Website-Dateien pro Modell geändert"
         },
         "authorsLinked": "{{count}} Modell(e) verknüpft",
         "descriptionsRefetched": "{{email}} – {{updated}} von {{total}} Beschreibung(en) geändert",

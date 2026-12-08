@@ -13,6 +13,7 @@ import type {
   ProfileDetails,
 } from "../services/importService";
 import type { NewPlateInput } from "../services/printCreation";
+import type { OfferedFile } from "../import/siteFiles";
 import type { TrendingSetup } from "../services/providerTrendingService";
 import type { ProviderCollectionCard } from "../services/providerCollectionCard";
 import type { TrendingModel } from "../services/trendingModel";
@@ -49,6 +50,12 @@ export type ImportKit = {
    * holds no geometry, so it must never be one.
    */
   isImportableFile(name: string): boolean;
+  /**
+   * The site's other files, listed beside the model's (instructions, pictures that aren't in its gallery, archives
+   * that don't hold the design): the import keeps what the site policy and the admin's limit allow, as optional
+   * downloads that never fail it. Offered only: a provider never fetches them or counts their bytes itself.
+   */
+  offerFiles(files: readonly OfferedFile[]): void;
 };
 
 /** Whose import it is, and of which model, by the id it's kept under. */

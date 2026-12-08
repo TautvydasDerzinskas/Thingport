@@ -6,7 +6,7 @@ import type { AccentColor, RenderColor, ThemeSelection } from "../constants/sett
 import type { ProviderId } from "../providers/index.generated";
 import { invalidateAiCategorizationStatus } from "./aiCategorization";
 import type { QualityIssueCode, QualitySeverity } from "./prints";
-import type { PhotoKeep } from "./admin";
+import type { PhotoKeep, SiteFilesLimit } from "./admin";
 
 /** What API tokens may do at /api/mcp, instance-wide. */
 export type McpAccess = "off" | "read" | "write";
@@ -531,6 +531,24 @@ export const settingsApi = {
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the photos setting"));
     return (await res.json()).keep;
+  },
+
+  /** How much of a site's other files an import keeps per model. */
+  getSiteFilesLimit: async (): Promise<SiteFilesLimit> => {
+    const res = await fetch(`${apiBase()}/settings/import-supporting-files`, { headers: authHeaders() });
+    assertOk(res, "Failed to load the site files setting");
+    return (await res.json()).limit;
+  },
+
+  updateSiteFilesLimit: async (limit: SiteFilesLimit): Promise<SiteFilesLimit> => {
+    const res = await fetch(`${apiBase()}/settings/import-supporting-files`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ limit }),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the site files setting"));
+    return (await res.json()).limit;
   },
 
   /** Goes over the stored files again; refused with the server's message while the switch is off or files are moving. */

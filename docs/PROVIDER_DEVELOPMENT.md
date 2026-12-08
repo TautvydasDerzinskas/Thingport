@@ -204,10 +204,21 @@ Rules of thumb:
   looking as if Thingport lost the script.
 - **Folders**: where the site keeps a model's files in folders, set each file's `folder` on the `NewPlateInput` it
   gives back (levels joined by "/"), as Printables (`stls { folder }`), GrabCAD (`folder_path`), MyMiniFactory (an
-  archive's paths) and PIXUP (its variants and file groups) do; a zip's own folders are kept by `kit.downloadSignedFile`
-  already, so join a file's folder to theirs (`joinFolders`). Anything a source says is cleaned by
+  archive's paths) and PIXUP (its variants and file groups) do; an archive's own folders (a zip's, or a tar's:
+  `.tar`, `.tar.gz`, `.tgz`, read by `utils/archiveReader.ts`) are kept by `kit.downloadSignedFile` already, so join a file's folder to theirs (`joinFolders`). Anything a source says is cleaned by
   `normalizeFolder` (`utils/fileFolder.ts`), and the folders every file of a model shares are dropped. A file's name is
   then unique within its folder, not the model.
+- **A site's other files** (instructions, documents, drawings, pictures not in its gallery, archives that don't hold
+  the design) are only offered: `kit.offerFiles([{ name, url, size?, folder? }])`, with the size the site lists where
+  it lists one. The import decides what's kept (`import/siteFiles.ts`): by the kind table's `fromSite` (a catalogue
+  site's by `fromCatalogue`), within the admin's limit, after the model's files, each as an optional download that
+  never fails the import or puts the provider in a penalty state. So don't count bytes, filter by kind or download one
+  of them in the provider, and never put one through `mapError`. A provider whose links need signing should offer only
+  what it can still sign once the model's files are in. Every provider says what it does with them in
+  `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to
+  each other). Thingiverse offers everything it doesn't import; a repair or a
+  later profile import offers nothing (`offerFiles` does nothing there). A file's `url` is fetched without the
+  provider's credentials, each within `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
   clears one on the page for an import started there: the refusal (HTTP 418) names a Geetest `captchaId`, which the
@@ -518,22 +529,24 @@ Open an issue first, then:
    `browse.ts` and `sync.ts` for its lists, and `categories.json`. Add its entry to `PROVIDERS` in
    `providers/registry.ts`; tsc requires it, with whatever its manifest's capabilities call for. Add any routes of its
    own to `providers/routes.ts`.
-5. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`
+5. **Its site's other files**: offer them with `kit.offerFiles` (see [Getting files](#getting-files)), or say in
+   `backend/src/import/siteFilesCoverage.ts` why there are none; tsc requires its entry.
+6. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`
    (`tests/providers/contract.ts`), with recorded responses in `tests/fixtures/providers/<id>/`. Never call the real
    site from a test. Every provider has one, so a change to the shared import code runs against all of them.
-6. **App**, `frontend/src/providers/<id>/`: its `CollectionTile.tsx` entered in `collectionTiles.ts`, and an
+7. **App**, `frontend/src/providers/<id>/`: its `CollectionTile.tsx` entered in `collectionTiles.ts`, and an
    `overrides.ts` entry only if needed. Its text goes under `providers.<id>` in every
    `frontend/src/i18n/locales/*.json`; `frontend/src/providers/strings.test.ts` lists what's missing.
-7. **Grab**, `extension/src/providers/<id>/`: its entry in `CONTENT_MODULES`, and its sign-in in `SESSION_SOURCES` if
+8. **Grab**, `extension/src/providers/<id>/`: its entry in `CONTENT_MODULES`, and its sign-in in `SESSION_SOURCES` if
    Grab hands one over. Its `about` is translated as `providerAbout.<id>` in every `extension/src/shared/locales/*.json`. See [extension/CONTRIBUTING.md](../extension/CONTRIBUTING.md#adding-a-provider-site).
-8. **`docs/providers/<docsSlug>.md`**, its own page.
-9. If it serves a GET that a dashboard app would read, give it an API token scope (`services/apiTokenScopes.ts`).
-10. **Its licences** in `backend/src/providers/<id>/license.ts`, set on `meta.license` (see [Licences](#licences)), with
+9. **`docs/providers/<docsSlug>.md`**, its own page.
+10. If it serves a GET that a dashboard app would read, give it an API token scope (`services/apiTokenScopes.ts`).
+11. **Its licences** in `backend/src/providers/<id>/license.ts`, set on `meta.license` (see [Licences](#licences)), with
     a test of the site's whole table in `backend/tests/providers/<id>License.test.ts`.
-11. If the site takes 3MFs as print profiles, **what it needs of one** in `publishThreeMf` (see
+12. If the site takes 3MFs as print profiles, **what it needs of one** in `publishThreeMf` (see
     [What a site needs of a 3MF](#what-a-site-needs-of-a-3mf)). Its slicer reads Bambu Studio's layout, or PrusaSlicer's
     with Thingport having its presets (eufyMake Studio's); any other needs a reader and writer of its own first.
-12. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
+13. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
     [Publishing](#publishing)), its errors and step names in every locale, and a live check on the real site.
 
 ## What never changes

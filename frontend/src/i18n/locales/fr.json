@@ -1571,6 +1571,15 @@
         "saveFailed": "Impossible d’enregistrer le nombre de photos à garder",
         "loadFailed": "Impossible de charger le nombre de photos à garder."
       },
+      "siteFilesLimit": {
+        "label": "Fichiers du site par modèle",
+        "help": "Quelle part des autres fichiers d’un site un import garde pour chaque modèle, à côté de ses fichiers de modèle : instructions, documents, plans et images absentes de sa galerie. « Désactivé » n’en garde aucun ; « Tout » les garde tous, dans la limite de taille des imports. Les modèles déjà enregistrés gardent les leurs.",
+        "off": "Désactivé",
+        "any": "Tout",
+        "megabytes": "{{size}} Mo",
+        "saveFailed": "Impossible d’enregistrer la part des fichiers du site à garder",
+        "loadFailed": "Impossible de charger la part des fichiers du site à garder."
+      },
       "freeSpace": {
         "open": "Libérer de l’espace",
         "freeing": "Libération de l’espace…",
@@ -2376,7 +2385,8 @@
           "migration_export_read": "Copiée par une autre instance",
           "achievement_settings_changed": "Succès modifiés",
           "storage_cleanup_started": "Libération d’espace lancée",
-          "photos_per_model_changed": "Nombre de photos par modèle modifié"
+          "photos_per_model_changed": "Nombre de photos par modèle modifié",
+          "import_supporting_files_changed": "Part des fichiers du site gardés par modèle modifiée"
         },
         "authorsLinked": "{{count}} modèle(s) relié(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} description(s) sur {{total}} modifiée(s)",

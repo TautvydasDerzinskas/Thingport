@@ -1,0 +1,213 @@
+import { createReadStream, createWriteStream } from "node:fs";
+import fs from "node:fs/promises";
+import type { Readable, Writable } from "node:stream";
+import { once } from "node:events";
+import { createGunzip } from "node:zlib";
+
+// A tar archive, plain or gzipped (.tar, .tar.gz, .tgz), read in one pass with Node's own zlib (D4-H: no dependency
+// for it). Only plain files and folders are told apart; a link, a device or anything else is "other", which the
+// archive reader never offers, so nothing is read through one.
+
+/** An entry: `size` is its body's, whatever its type, as that much is read to pass it. */
+export type TarEntry = { name: string; size: number; type: "file" | "directory" | "other" };
+
+/** What an entry's body offers while it's the one being read: copied to a file, or left to be skipped. */
+export type TarBody = {
+  /** Writes the body to `destPath`: its size, or null when it's over `maxBytes` (nothing is left at `destPath`). */
+  copyTo(destPath: string, maxBytes: number): Promise<number | null>;
+};
+
+const BLOCK = 512;
+/** A long name or a pax header bigger than this is refused rather than held: no real one comes near it. */
+const MAX_HEADER_BODY = 64 * 1024;
+
+export class TarFormatError extends Error {}
+
+/** A stream read in exact amounts. */
+class ByteReader {
+  private chunks: Buffer[] = [];
+  private length = 0;
+  private ended = false;
+  private readonly source: AsyncIterator<Buffer>;
+
+  constructor(stream: Readable) {
+    this.source = stream[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  }
+
+  private async fill(n: number): Promise<boolean> {
+    while (this.length < n && !this.ended) {
+      const next = await this.source.next();
+      if (next.done) {
+        this.ended = true;
+        break;
+      }
+      this.chunks.push(next.value);
+      this.length += next.value.length;
+    }
+    return this.length >= n;
+  }
+
+  /** Exactly `n` bytes, or null when the stream ends first. */
+  async read(n: number): Promise<Buffer | null> {
+    if (!(await this.fill(n))) return null;
+    const all = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks);
+    this.chunks = all.length > n ? [all.subarray(n)] : [];
+    this.length = all.length - n;
+    return all.subarray(0, n);
+  }
+
+  /** Hands the next `n` bytes to `each`, a chunk at a time; false when the stream ends first. */
+  async take(n: number, each: (chunk: Buffer) => Promise<void> | void): Promise<boolean> {
+    let left = n;
+    while (left > 0) {
+      if (!this.length && !(await this.fill(1))) return false;
+      const head = this.chunks[0];
+      const part = head.length > left ? head.subarray(0, left) : head;
+      if (head.length > left) this.chunks[0] = head.subarray(left);
+      else this.chunks.shift();
+      this.length -= part.length;
+      left -= part.length;
+      await each(part);
+    }
+    return true;
+  }
+
+  async close(): Promise<void> {
+    await this.source.return?.();
+  }
+}
+
+function text(block: Buffer, start: number, length: number): string {
+  const raw = block.subarray(start, start + length);
+  const end = raw.indexOf(0);
+  return raw.subarray(0, end === -1 ? raw.length : end).toString("utf8");
+}
+
+/** Octal, or base-256 when the first byte's top bit is set (a GNU tar's large file). */
+function sizeOf(block: Buffer): number {
+  const raw = block.subarray(124, 136);
+  if (raw[0] & 0x80) {
+    let value = raw[0] & 0x7f;
+    for (let i = 1; i < raw.length; i++) value = value * 256 + raw[i];
+    return value;
+  }
+  const octal = text(block, 124, 12).trim();
+  return octal ? parseInt(octal, 8) : 0;
+}
+
+function checksumHolds(block: Buffer): boolean {
+  const stored = parseInt(text(block, 148, 8).trim(), 8);
+  if (Number.isNaN(stored)) return false;
+  let sum = 0;
+  for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : block[i];
+  return sum === stored;
+}
+
+/** The `path` of a pax header's "length key=value\n" records, if it has one. */
+function paxPath(body: Buffer): string | null {
+  let at = 0;
+  let found: string | null = null;
+  while (at < body.length) {
+    const space = body.indexOf(0x20, at);
+    if (space === -1) break;
+    const length = parseInt(body.subarray(at, space).toString("utf8"), 10);
+    if (!length || at + length > body.length) break;
+    const record = body.subarray(space + 1, at + length - 1).toString("utf8");
+    const equals = record.indexOf("=");
+    if (equals !== -1 && record.slice(0, equals) === "path") found = record.slice(equals + 1);
+    at += length;
+  }
+  return found;
+}
+
+async function isGzip(filePath: string): Promise<boolean> {
+  const handle = await fs.open(filePath, "r");
+  try {
+    const head = Buffer.alloc(2);
+    const { bytesRead } = await handle.read(head, 0, 2, 0);
+    return bytesRead === 2 && head[0] === 0x1f && head[1] === 0x8b;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function openTar(filePath: string): Promise<Readable> {
+  const file = createReadStream(filePath);
+  return (await isGzip(filePath)) ? file.pipe(createGunzip()) : file;
+}
+
+async function write(sink: Writable, chunk: Buffer): Promise<void> {
+  if (!sink.write(chunk)) await once(sink, "drain");
+}
+
+/**
+ * Reads each entry in order and hands it to `onEntry`, which may copy its body (only while it's called) and returns
+ * "stop" to end the walk there. A damaged or truncated archive throws TarFormatError.
+ */
+export async function walkTar(
+  filePath: string,
+  onEntry: (entry: TarEntry, body: TarBody) => Promise<"stop" | void> | "stop" | void,
+): Promise<void> {
+  const reader = new ByteReader(await openTar(filePath));
+  const truncated = () => new TarFormatError("The archive ends partway through a file");
+  try {
+    let longName: string | null = null;
+    let extendedName: string | null = null;
+    for (;;) {
+      const block = await reader.read(BLOCK);
+      // Two zero blocks end it; a stream that stops at a block's edge is read as ended too.
+      if (!block || block.every((byte) => byte === 0)) return;
+      if (!checksumHolds(block)) throw new TarFormatError("Not a tar archive, or a damaged one");
+      const size = sizeOf(block);
+      const padded = Math.ceil(size / BLOCK) * BLOCK;
+      const flag = block[156] === 0 ? "0" : String.fromCharCode(block[156]);
+      if (flag === "L" || flag === "x") {
+        if (size > MAX_HEADER_BODY) throw new TarFormatError("Not a tar archive, or a damaged one");
+        const data = await reader.read(padded);
+        if (!data) throw truncated();
+        const body = data.subarray(0, size);
+        if (flag === "L") longName = text(body, 0, size);
+        else extendedName = paxPath(body) ?? extendedName;
+        continue;
+      }
+      if (flag === "g" || flag === "K") {
+        if (!(await reader.take(padded, () => undefined))) throw truncated();
+        continue;
+      }
+      const prefix = text(block, 257, 6).startsWith("ustar") ? text(block, 345, 155) : "";
+      const base = text(block, 0, 100);
+      const name = extendedName ?? longName ?? (prefix ? `${prefix}/${base}` : base);
+      extendedName = null;
+      longName = null;
+      const type = flag === "0" || flag === "7" ? "file" : flag === "5" ? "directory" : "other";
+      let consumed = false;
+      const body: TarBody = {
+        async copyTo(destPath, maxBytes) {
+          if (consumed) throw new Error("An entry's body is read once");
+          consumed = true;
+          if (type !== "file" || size > maxBytes) {
+            if (!(await reader.take(padded, () => undefined))) throw truncated();
+            return null;
+          }
+          const sink = createWriteStream(destPath);
+          try {
+            if (!(await reader.take(size, (chunk) => write(sink, chunk)))) throw truncated();
+            sink.end();
+            await once(sink, "close");
+          } catch (err) {
+            sink.destroy();
+            await fs.rm(destPath, { force: true }).catch(() => undefined);
+            throw err;
+          }
+          if (!(await reader.take(padded - size, () => undefined))) throw truncated();
+          return size;
+        },
+      };
+      const said = await onEntry({ name, size, type }, body);
+      if (!consumed && !(await reader.take(padded, () => undefined))) throw truncated();
+      if (said === "stop") return;
+    }
+  } finally {
+    await reader.close();
+  }
+}

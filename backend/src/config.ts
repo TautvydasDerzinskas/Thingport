@@ -112,6 +112,10 @@ export const IMPORT_BLOCKED_EXTS = new Set([
 export const IMPORT_TIMEOUT_SECONDS = envInt("IMPORT_TIMEOUT_SECONDS", 30);
 export const IMPORT_MAX_MB = envInt("IMPORT_MAX_MB", 512);
 export const IMPORT_MAX_BYTES = Math.max(1, IMPORT_MAX_MB) * 1024 * 1024;
+// A site's other files are fetched only if they come in time: each within IMPORT_EXTRA_TIMEOUT_MS, all of one import's
+// within IMPORT_EXTRAS_TOTAL_MS. One that doesn't is left out, and the model imports without it.
+export const IMPORT_EXTRA_TIMEOUT_MS = envInt("IMPORT_EXTRA_TIMEOUT_MS", 60_000);
+export const IMPORT_EXTRAS_TOTAL_MS = envInt("IMPORT_EXTRAS_TOTAL_MS", 300_000);
 export const IMPORT_HTML_MAX_KB = envInt("IMPORT_HTML_MAX_KB", 4096);
 export const IMPORT_HTML_MAX_BYTES = Math.max(64, IMPORT_HTML_MAX_KB) * 1024;
 // Gap between items in a batch import, to avoid anti-abuse bursts.

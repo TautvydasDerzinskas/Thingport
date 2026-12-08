@@ -1,0 +1,329 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+  IMPORT_BROWSER_USER_AGENT,
+  IMPORT_EXTRAS_TOTAL_MS,
+  IMPORT_EXTRA_TIMEOUT_MS,
+  IMPORT_MAX_BYTES,
+} from "../config";
+import { createLogger } from "../logger";
+import { fromSiteOf, kindOfStored } from "../files/kinds";
+import { isJunk, keptFileName, normalizeFileName } from "../files/names";
+import { assertNoLane } from "../modelFiles/lane";
+import { stagingPath } from "../modelFiles/staging";
+import { rawFetch } from "../services/guardedFetch";
+import { sha256OfRegularFile } from "../services/fileReuse";
+import type { NewModelFile } from "../services/printCreation";
+import { normalizeFolder } from "../utils/fileFolder";
+import { guessMimeFromPath } from "../utils/fileUtils";
+
+// A site's other files: what it lists beside the model's own -- instructions, documents, drawings, pictures not in
+// its gallery, archives -- kept as supporting files up to the limit an admin sets (import_supporting_files). A
+// provider only offers them (kit.offerFiles); the import plans them on the listing, by the name each will be kept
+// under, fetches each as an optional download, and keeps what fits. Nothing here can fail an import: a file that
+// doesn't come, or doesn't fit, is left out and listed with why.
+
+const log = createLogger("import");
+
+/** The most site files one model keeps. */
+export const SITE_FILES_MAX_COUNT = 100;
+/** How much one import downloads for a model's site files, as a multiple of the limit: what was read and then left
+ *  out (a copy of a gallery photo, a file cut off at the limit) counts, so files that are all left out can't make an
+ *  import download without end. */
+export const SITE_FILES_DOWNLOAD_FACTOR = 2.5;
+
+/** A file a site lists beside a model's own. */
+export type OfferedFile = {
+  /** Its name as the site lists it. */
+  name: string;
+  url: string;
+  /** Its size as the site lists it, when it does: a file it says is too big is never asked for. */
+  size?: number | null;
+  /** The folder it's in on the site. */
+  folder?: string | null;
+};
+
+export type SkipReason =
+  /** Not a kind kept from a site: a program, a CG scene, a system file. */
+  | "kind"
+  /** The limit is Off. */
+  | "off"
+  /** It doesn't fit in what's left of the limit, or the model has as many site files as it keeps. */
+  | "limit"
+  /** A file of the same name and folder came first. */
+  | "same-name"
+  /** A byte-for-byte copy of one of the model's gallery photos. */
+  | "gallery"
+  /** It didn't come: refused, blocked, broken off or not in time. */
+  | "fetch";
+
+export type SkippedFile = { name: string; reason: SkipReason; size?: number | null };
+
+/** A kept file, ready for createPrint. */
+export type KeptSiteFile = NewModelFile & { importedFrom: string; size: number };
+
+type Planned = OfferedFile & { filename: string; folderKept: string | null; picture: boolean; from: string };
+
+/** What's left of the limit as an import keeps files; never below 0, and never more given back than was taken. */
+export class SiteFilesBudget {
+  private used = 0;
+  constructor(readonly limit: number) {}
+
+  get left(): number {
+    return Math.max(0, this.limit - this.used);
+  }
+
+  fits(bytes: number): boolean {
+    return bytes <= this.left;
+  }
+
+  take(bytes: number): void {
+    if (!this.fits(bytes)) throw new Error("Over the limit on a site's files");
+    this.used += bytes;
+  }
+
+  giveBack(bytes: number): void {
+    this.used = Math.max(0, this.used - bytes);
+  }
+}
+
+/** Where a file was on the site, as PrintFile.importedFrom keeps it. */
+function fromOf(file: OfferedFile): string {
+  const folder = normalizeFolder(file.folder);
+  return folder ? `${folder}/${file.name}` : file.name;
+}
+
+/**
+ * Which offered files to fetch, in the order the site lists them, before any is asked for: each by the name and
+ * folder it will be kept under, so two of one name, or one named as a plate (`taken`, lower case "folder/name"), are
+ * asked for once; a kind kept from no site, and one whose listed size doesn't fit what's left of the limit, never.
+ * Sizes are taken from the budget as listed; the fetch takes the real size instead (SiteFilesSession.collect).
+ */
+export function planSiteFiles(
+  offered: readonly OfferedFile[],
+  budget: SiteFilesBudget,
+  { catalogue = false, taken = new Set<string>() }: { catalogue?: boolean; taken?: ReadonlySet<string> } = {},
+): { fetch: Planned[]; skipped: SkippedFile[] } {
+  const fetch: Planned[] = [];
+  const skipped: SkippedFile[] = [];
+  const names = new Set(taken);
+  for (const file of offered) {
+    const folder = normalizeFolder(file.folder);
+    const filename = keptFileName(normalizeFileName(file.name), folder);
+    const kind = kindOfStored(filename);
+    const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
+    if (isJunk(filename) || fromSiteOf(kind, { catalogue }) === "skip") {
+      skip("kind");
+      continue;
+    }
+    if (budget.limit <= 0) {
+      skip("off");
+      continue;
+    }
+    const key = `${folder ?? ""}/${filename}`.toLowerCase();
+    if (names.has(key)) {
+      skip("same-name");
+      continue;
+    }
+    if (file.size != null && !budget.fits(file.size)) {
+      skip("limit");
+      continue;
+    }
+    names.add(key);
+    if (file.size != null) budget.take(file.size);
+    fetch.push({ ...file, filename, folderKept: folder, picture: kind === "picture", from: fromOf(file) });
+  }
+  return { fetch, skipped };
+}
+
+type Fetched = { path: string; bytes: number };
+
+const WEB_PAGE = /^\s*(text\/html|application\/xhtml\+xml)\b/i;
+
+/** One optional download: the file, "limit" when it's bigger than `maxBytes`, or null when it didn't come in time or
+ *  at all, or came as a web page when it isn't one. Never throws, and nothing it meets -- a refusal, a block, a sign-in turned down -- changes any state.
+ *  `onRead` hears every byte read, kept or not. */
+export async function fetchOptional(
+  url: string,
+  filename: string,
+  maxBytes: number,
+  timeoutMs: number,
+  onRead: (bytes: number) => void = () => undefined,
+): Promise<Fetched | "limit" | null> {
+  assertNoLane("A download");
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  let tempPath: string | null = null;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Not in time")), Math.max(0, deadline - Date.now()));
+  });
+  late.catch(() => undefined);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const res = await Promise.race([rawFetch(url, { "User-Agent": IMPORT_BROWSER_USER_AGENT, Accept: "*/*" }), late]);
+    // A web page in place of a file that isn't one is a sign-in or error page the link was sent on to.
+    if (
+      !res.ok ||
+      (WEB_PAGE.test(res.headers.get("content-type") ?? "") && !WEB_PAGE.test(guessMimeFromPath(filename)))
+    ) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const listed = Number(res.headers.get("content-length"));
+    if (Number.isFinite(listed) && listed > maxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      return "limit";
+    }
+    tempPath = await stagingPath("import", path.extname(filename));
+    const handle = await fs.open(tempPath, "w");
+    let bytes = 0;
+    try {
+      if (res.body) {
+        reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), late]);
+          if (done) break;
+          bytes += value.length;
+          onRead(value.length);
+          if (bytes > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            await handle.close();
+            await fs.rm(tempPath, { force: true }).catch(() => undefined);
+            return "limit";
+          }
+          await handle.write(value);
+        }
+      }
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+    return { path: tempPath, bytes };
+  } catch {
+    await reader?.cancel().catch(() => undefined);
+    if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => undefined);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One import's site files: the limit it started with, what its provider offered, and once its model files are in,
+ * the ones kept and the ones left out. A provider never counts bytes; it only offers (Review risk: one budget).
+ */
+export class SiteFilesSession {
+  private readonly offered: OfferedFile[] = [];
+
+  constructor(
+    readonly limitBytes: number,
+    private readonly options: { catalogue?: boolean } = {},
+  ) {}
+
+  /** What the provider lists beside the model's files; the import decides what of it to keep. */
+  offer = (files: readonly OfferedFile[]): void => {
+    this.offered.push(...files);
+  };
+
+  /**
+   * Fetches what fits, in the order offered, up to SITE_FILES_MAX_COUNT files and SITE_FILES_DOWNLOAD_FACTOR times the
+   * limit downloaded. `taken`: the model files' names ("folder/name", any case), which a site
+   * file of the same name doesn't take. `gallery`: the model's gallery photos, which a site picture copying one
+   * byte for byte doesn't repeat (D4-I); they're only fetched when a site picture is kept, to compare.
+   */
+  async collect({
+    taken = [],
+    gallery = [],
+  }: {
+    taken?: readonly { filename: string; folder?: string | null }[];
+    gallery?: readonly { url: string; filename: string }[];
+  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
+    const budget = new SiteFilesBudget(Math.min(this.limitBytes, IMPORT_MAX_BYTES));
+    let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
+    const takenNames = new Set(
+      taken.map((file) => `${normalizeFolder(file.folder) ?? ""}/${normalizeFileName(file.filename)}`.toLowerCase()),
+    );
+    const { fetch, skipped } = planSiteFiles(this.offered, budget, { ...this.options, taken: takenNames });
+    const files: KeptSiteFile[] = [];
+    const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
+    let galleryHashes: Promise<Set<string>> | null = null;
+    const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
+    for (const file of fetch) {
+      const skip = (reason: SkipReason, size: number | null = file.size ?? null) =>
+        skipped.push({ name: file.from, reason, size });
+      // The size it was planned at is what's held for it until it comes; then the size it came at is.
+      const planned = file.size ?? 0;
+      budget.giveBack(planned);
+      if (files.length >= SITE_FILES_MAX_COUNT || downloadLeft <= 0) {
+        skip("limit");
+        continue;
+      }
+      if (timeLeft() <= 0) {
+        skip("fetch");
+        continue;
+      }
+      const got = await fetchOptional(
+        file.url,
+        file.filename,
+        Math.min(budget.left, downloadLeft),
+        timeLeft(),
+        (bytes) => (downloadLeft -= bytes),
+      );
+      if (got === "limit") {
+        skip("limit");
+        continue;
+      }
+      if (!got) {
+        skip("fetch");
+        continue;
+      }
+      if (file.picture) {
+        galleryHashes ??= hashesOf(gallery, timeLeft);
+        const sha = await sha256OfRegularFile(got.path).catch(() => null);
+        if (sha && (await galleryHashes).has(sha)) {
+          await fs.rm(got.path, { force: true }).catch(() => undefined);
+          skip("gallery", got.bytes);
+          continue;
+        }
+      }
+      budget.take(got.bytes);
+      files.push({
+        tempFilePath: got.path,
+        filename: file.filename,
+        folder: file.folderKept,
+        mime: guessMimeFromPath(file.filename),
+        // A site's sliced file is kept beside the model's files, never as its prepared print (D8).
+        role: "SUPPORTING",
+        importedFrom: file.from,
+        size: got.bytes,
+      });
+    }
+    if (skipped.length) log.info("left out some of a site's files", { skipped: skipped.length, kept: files.length });
+    return { files, skipped };
+  }
+}
+
+/** The gallery photos' hashes, each fetched as an optional download: one that doesn't come is compared with nothing. */
+async function hashesOf(
+  gallery: readonly { url: string; filename: string }[],
+  timeLeft: () => number,
+): Promise<Set<string>> {
+  const hashes = new Set<string>();
+  for (const photo of gallery) {
+    if (timeLeft() <= 0) break;
+    const got = await fetchOptional(photo.url, photo.filename, IMPORT_MAX_BYTES, timeLeft());
+    if (!got || got === "limit") continue;
+    try {
+      hashes.add(await sha256OfRegularFile(got.path));
+    } catch {
+      // Unreadable: compared with nothing.
+    } finally {
+      await fs.rm(got.path, { force: true }).catch(() => undefined);
+    }
+  }
+  return hashes;
+}
+
+/** Removes kept files' temp copies that weren't saved. */
+export async function disposeSiteFiles(files: readonly KeptSiteFile[]): Promise<void> {
+  for (const file of files) await fs.rm(file.tempFilePath, { force: true }).catch(() => undefined);
+}

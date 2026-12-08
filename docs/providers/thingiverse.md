@@ -13,7 +13,10 @@ it through an App Token an admin sets once for the whole instance, or through ea
 
 ## What comes in
 
-- Every file of the thing, its photos, description, tags, category and author.
+- Every model file of the thing, its photos, description, tags, category and author.
+- The thing's other files (instructions, documents, drawings, pictures not in its gallery), up to
+  [Site files kept per model](../features/storage.md#site-files-kept-per-model). A thing whose design is only in an
+  archive (`.zip`, `.tar`, `.tar.gz` or `.tgz`) has it opened.
 - Collections, and anyone's **Likes** page, to import or keep in sync.
 - Things marked NSFW, with [Grab or your own account](#nsfw-things).
 

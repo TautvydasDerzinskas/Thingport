@@ -1586,6 +1586,15 @@
         "saveFailed": "Nepavyko išsaugoti, kiek nuotraukų palikti",
         "loadFailed": "Nepavyko įkelti, kiek nuotraukų palikti."
       },
+      "siteFilesLimit": {
+        "label": "Svetainės failų vienam modeliui",
+        "help": "Kiek kitų svetainės failų importas palieka kiekvienam modeliui šalia jo modelio failų: instrukcijas, dokumentus, brėžinius ir galerijoje nesančias nuotraukas. „Išjungta“ nepalieka nė vieno; „Visi“ palieka visus iki importo dydžio ribos. Jau išsaugoti modeliai savo failus pasilieka.",
+        "off": "Išjungta",
+        "any": "Visi",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "Nepavyko išsaugoti, kiek svetainės failų palikti",
+        "loadFailed": "Nepavyko įkelti, kiek svetainės failų palikti."
+      },
       "freeSpace": {
         "open": "Atlaisvinti vietos",
         "freeing": "Atlaisvinama vieta…",
@@ -2401,7 +2410,8 @@
           "migration_export_read": "Nukopijuotas kito egzemplioriaus",
           "achievement_settings_changed": "Pakeisti pasiekimai",
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
-          "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui"
+          "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui",
+          "import_supporting_files_changed": "Pakeista, kiek svetainės failų paliekama importuojant"
         },
         "authorsLinked": "Susieta modelių: {{count}}",
         "descriptionsRefetched": "{{email}} — pakeista aprašymų: {{updated}} iš {{total}}",
