@@ -21,12 +21,11 @@ import { canRemove, standAloneFiles } from "../modelFiles/standAlone";
 import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
-  abort,
+  abandon,
   beginOp,
   bytesAfter,
   commit,
   move,
-  OperationUnsettledError,
   place,
   removeWithRows,
   stayed,
@@ -294,8 +293,7 @@ async function saveStagedFileIn(
   } catch (err) {
     // A placement that couldn't be taken back is the model's next turn to settle: answered as that (503), not as saved
     // or lost.
-    if ((await abort(op)) === "unknown") throw new OperationUnsettledError();
-    throw err;
+    throw await abandon(op, err);
   }
   const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
   const placedPath = path.relative(STORAGE, placed);
@@ -442,8 +440,7 @@ async function moveFileRowIn(
       throw new HttpError(409, "The file changed while it was being renamed; try again", "file_changed");
     }
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const renamed = await commit(
     op,
@@ -653,8 +650,7 @@ export async function refillFileRowIn(
     } catch (err) {
       // A placement that couldn't be taken back may still sit at the row's place, where it would count as stored until
       // the model's next turn settles it.
-      if ((await abort(op)) === "unknown") throw new OperationUnsettledError();
-      throw err;
+      throw await abandon(op, err);
     }
     const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
     const placedPath = path.relative(STORAGE, placed);

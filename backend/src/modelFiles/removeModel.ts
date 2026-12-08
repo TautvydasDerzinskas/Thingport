@@ -7,7 +7,7 @@ import { removeGalleryFiles } from "../services/previewImageService";
 import { printFilePathOrNull } from "../services/printFileService";
 import { PENDING_STORAGE_PATH } from "./pending";
 import { managedPlatePath, removeAssetHome, removePlatePictures } from "../services/printService";
-import { abort, beginOp, commit, intend, removalOf } from "./journal";
+import { abandon, beginOp, commit, intend, removalOf } from "./journal";
 import { withModel, type Lane } from "./lane";
 
 // One way a model goes, for the owner's delete, an admin's, the discard of a model that couldn't be made, and an
@@ -56,8 +56,7 @@ async function removeNow(lane: Lane, printId: string): Promise<RemovedModel | nu
     for (const abs of filesOf(gone)) removals.push(await removalOf(abs));
     await intend(op, removals);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   await commit(
     op,

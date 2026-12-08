@@ -1861,7 +1861,8 @@ describe("changing what a file is", () => {
       } finally {
         renaming.release();
       }
-      expect((await res).status).toBe(500);
+      // Its undo isn't finished while its row stays, so it answers as one still settling (abandon), not its own error.
+      expect([(await res).status, (await res).body.code]).toEqual([503, "still_settling"]);
     } finally {
       clearing.mockRestore();
     }

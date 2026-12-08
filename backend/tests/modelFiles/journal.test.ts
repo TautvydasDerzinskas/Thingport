@@ -6,10 +6,12 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import {
+  abandon,
   abort,
   beginOp,
   commit,
   mismatchedFiles,
+  OperationUnsettledError,
   place,
   reconcileAtBoot,
   removalOf,
@@ -564,5 +566,59 @@ describe("taking a placement back", () => {
     expect(fs.readFileSync(at, "utf8")).toBe("looks like what was staged");
     expect(mismatchedFiles()).toBe(before + 1);
     fs.rmSync(at);
+  });
+});
+
+describe("an operation abandoned after a failure", () => {
+  /** Places a file for the model in an operation of its own, then abandons it over `failure`, in one turn. */
+  async function abandoned(printId: string, dest: string, failure: Error): Promise<unknown> {
+    return withModel(printId, "test", async (lane) => {
+      const begun = await beginOp(lane, "test", { printId });
+      if ("replay" in begun) throw new Error("unexpected replay");
+      await place(begun.op, await staged(), [dest]);
+      return abandon(begun.op, failure);
+    });
+  }
+
+  it("answers the failure itself once what it placed is taken back", async () => {
+    const { model } = await newModel();
+    const dest = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "taken-back.bin");
+    const failure = new Error("the step after it failed");
+    expect(await abandoned(model.print.id, dest, failure)).toBe(failure);
+    expect(fs.existsSync(dest)).toBe(false);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("answers still settling while what it placed couldn't be taken back, and the next turn takes it", async () => {
+    const { model } = await newModel();
+    const dest = path.join(STORAGE, path.dirname(model.plates[0].storagePath), "left-behind.bin");
+    faults.at("remove:journal.undo", 1, "EIO");
+    const answer = await abandoned(model.print.id, dest, new Error("the step after it failed"));
+    expect(answer).toBeInstanceOf(OperationUnsettledError);
+    expect(answer).toMatchObject({ status: 503, code: "still_settling" });
+    expect(fs.existsSync(dest)).toBe(true);
+    await withModel(model.print.id, "look", async () => undefined);
+    expect(fs.existsSync(dest)).toBe(false);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("is how every operation that stops on a failure ends, so none answers its own error over one left unsettled", () => {
+    // `await abort(op)` then `throw` would answer the failure even when abort couldn't take everything back.
+    const src = path.join(__dirname, "../../src");
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const at = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(at);
+        else if (
+          entry.name.endsWith(".ts") &&
+          /await abort\([^)]*\);\s*\n\s*throw\b/.test(fs.readFileSync(at, "utf8"))
+        ) {
+          offenders.push(path.relative(src, at));
+        }
+      }
+    };
+    walk(src);
+    expect(offenders).toEqual([]);
   });
 });

@@ -602,8 +602,7 @@ export async function removeWithRows(
     for (const file of files) removals.push(await removalOf(file));
     await intend(op, removals);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   await commit(op, write, { reread: async () => undefined });
 }
@@ -665,6 +664,13 @@ export async function abort(op: Op): Promise<Outcome> {
   } finally {
     live.delete(op.id);
   }
+}
+
+/** Ends an operation that won't commit (abort) and answers what to throw for it: `err`, or OperationUnsettledError (503)
+ *  when what it placed or moved couldn't all be taken back, since the rows may not name where its files are until the
+ *  model's next turn settles it (Lane 8). `throw await abandon(op, err)`. */
+export async function abandon(op: Op, err: unknown): Promise<unknown> {
+  return (await abort(op)) === "unknown" ? new OperationUnsettledError() : err;
 }
 
 /** Journal 4: flips a RUNNING operation to ABORTED, waiting up to 5 s for a commit in flight. One row changed: what it

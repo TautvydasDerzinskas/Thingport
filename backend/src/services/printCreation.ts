@@ -9,7 +9,7 @@ import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
 import { assertLane, startDetached, withModel, type Lane } from "../modelFiles/lane";
 import {
-  abort,
+  abandon,
   beginOp,
   commit,
   intend,
@@ -415,8 +415,7 @@ async function createPlateAtPosition(
           candidates.map((candidate) => path.join(STORAGE, candidate)),
         );
       } catch (err) {
-        await abort(op);
-        throw err;
+        throw await abandon(op, err);
       }
       data.storagePath = path.relative(STORAGE, placed);
       // Read through the whole file: on a plate added on its own, after the turn instead (Lane 4).
@@ -817,8 +816,7 @@ async function createModelIn(
     const placed = await placeAll(op, placing);
     for (const [at, { row }] of placing.entries()) row.storagePath = path.relative(STORAGE, placed[at]);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
 
   const made = await commit(
@@ -952,8 +950,7 @@ export async function replacePlatesIn(
       for (const [at, { row }] of planned.placing.entries()) row.storagePath = path.relative(STORAGE, placed[at]);
       rows = planned.rows;
     } catch (err) {
-      await abort(op);
-      throw err;
+      throw await abandon(op, err);
     }
     const plates = await commit(
       op,
@@ -1514,8 +1511,7 @@ export async function plateToFileIn(
     }
     overBeforeMove = !!after && !stillHeld;
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const file = await commit(
     op,
@@ -1596,8 +1592,7 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
     moved = "was" in found ? found : "stayed";
     await landedStill(to, "was" in found ? found.now : found);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const plate = await commit(
     op,

@@ -25,7 +25,6 @@ import { licenseData, licenseOut, licensePending, startLicenseFill } from "../sr
 import { syncLicenseFile } from "../src/services/licenseFile";
 import { reconcileAtBoot } from "../src/modelFiles/journal";
 import { BOOT_ID } from "../src/modelFiles/staging";
-import { disputeTransactions } from "./helpers/transactions";
 import { faults, pauseAt, track } from "./harness";
 import { upsertAuthorFromImport } from "../src/services/authorService";
 import { buildZipEntries } from "../src/services/downloadZip";
@@ -695,12 +694,10 @@ describe("LICENSE.txt", () => {
     await request(app).post(`/api/print/${printId}/meta`).set(auth()).send({ license: "MIT" });
     await prisma.print.update({ where: { id: printId }, data: { license: Prisma.DbNull, licenseAllows: [] } });
     const [row] = await licenseFiles(printId);
-    const remove = disputeTransactions({ caller: "commit", outcome: "fails" });
-    try {
-      await expect(syncLicenseFile(printId)).rejects.toThrow("The database went away");
-    } finally {
-      remove.mockRestore();
-    }
+    // Only this model's commit fails, whatever else commits meanwhile: a failure for the first commit anywhere could go
+    // to another model's background work instead.
+    faults.at("commit:journal", 1, "EIO", { path: printId });
+    await expect(syncLicenseFile(printId)).rejects.toMatchObject({ code: "EIO" });
     expect(await licenseFiles(printId)).toHaveLength(1);
     expect(fs.existsSync(path.join(STORAGE, row.storagePath))).toBe(true);
     await syncLicenseFile(printId);
