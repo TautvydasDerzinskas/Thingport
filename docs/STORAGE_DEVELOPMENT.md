@@ -197,6 +197,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   under a 5 s lock timeout: one row changed, what it placed is taken back and what it moved put back; none, the status
   says what to finish; a timeout is unknown, answered 503. An unknown outcome, or an undo that failed, is settled at the
   start of the model's next turn, before its writer reads a row (Lane 8; a settlement that can't finish answers 503).
+  An operation that stops on a failure before its commit ends with `throw await abandon(op, err)`: its own error once
+  what it placed or moved is taken back, else 503 `still_settling`, never the error over a file still in place.
+  Pinned by "an operation abandoned after a failure" in `tests/modelFiles/journal.test.ts`, which also refuses an
+  `abort` followed by a `throw` anywhere in `src`.
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size, nanosecond mtime and inode; one

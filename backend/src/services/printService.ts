@@ -43,7 +43,7 @@ import {
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { entryState, sameEntry } from "../modelFiles/storageFs";
-import { abort, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
+import { abandon, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
 import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
@@ -476,13 +476,14 @@ class Relocation {
       const same = await entryState(to, "rename.look").then(
         (state) => sameStamp(state, now),
         async (err: unknown) => {
-          await abort(op);
-          throw err;
+          throw await abandon(op, err);
         },
       );
       if (same) continue;
-      await abort(op);
-      throw new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed");
+      throw await abandon(
+        op,
+        new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed"),
+      );
     }
     await commit(
       op,
@@ -493,8 +494,9 @@ class Relocation {
     );
   }
 
-  async abort(): Promise<void> {
-    if (this.op) await abort(this.op);
+  /** Puts the pass back, and answers what to throw for `err` (journal's abandon). */
+  async abandon(err: unknown): Promise<unknown> {
+    return this.op ? abandon(this.op, err) : err;
   }
 }
 
@@ -509,8 +511,7 @@ async function relocating<T>(
   try {
     value = await fn(moves);
   } catch (err) {
-    await moves.abort();
-    throw err;
+    throw await moves.abandon(err);
   }
   await moves.commit();
   return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom, stayed: moves.stayed };

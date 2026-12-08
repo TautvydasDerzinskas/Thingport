@@ -26,7 +26,7 @@ import { plainWriteMode, reuseMarker, shareStoredBytes, type ReuseMarker } from 
 import { findStoredCopies } from "./storedContent";
 import { encodeThumb, ensureAssetHome, plateThumbExists, plateThumbPath, saveThumbFromBytes } from "./printService";
 import { inTurnOf, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, commit, place } from "../modelFiles/journal";
+import { abandon, beginOp, commit, place } from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import { Prisma, type PreviewImage } from "@prisma/client";
 
@@ -310,8 +310,7 @@ async function placeFirstThumb(lane: Lane, printId: string, plateId: string, des
     try {
       await place(op, staged, [dest]);
     } catch (error) {
-      await abort(op);
-      throw error;
+      throw await abandon(op, error);
     }
     await commit(
       op,

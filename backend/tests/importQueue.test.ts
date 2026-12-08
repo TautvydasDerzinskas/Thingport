@@ -30,6 +30,7 @@ vi.mock("../src/services/notificationService", async (importOriginal) => {
 
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { runnerSettled } from "../src/services/importJobRunner";
 import { makerworldCaptchaCooloffActive, resetCaptchaCooloffForTest } from "../src/providers/makerworld/captcha";
 
 const app = createApp();
@@ -707,6 +708,8 @@ describe("the import queue", () => {
       expect((await request(app).delete(`/api/admin/import-queue/jobs/${jobId}`).set(auth(admin))).status).toBe(409);
       release();
       await waitStatus(jobId, "DONE");
+      // A DONE job's runner may still be sending its notification, and a job is deleted only once that's done.
+      await runnerSettled(jobId);
       expect((await request(app).delete(`/api/admin/import-queue/jobs/${jobId}`).set(auth(admin))).status).toBe(200);
       expect(await prisma.importJobItem.count({ where: { jobId } })).toBe(0);
     });
