@@ -161,7 +161,7 @@
       "separateTitle": "分别导入为独立的模型",
       "separateDesc": "每个文件各自成为一个模型。单独的文档或图片不会被添加。",
       "multiplateTitle": "导入为一个包含多个文件的模型",
-      "multiplateDesc": "所有文件放进一个新模型：模型文件按选择顺序作为盘，图片放进它的图库。",
+      "multiplateDesc": "所有文件放进一个新模型，模型文件按选择顺序作为盘。其他文件随模型保存；图库能显示的图片放进它的图库。",
       "importing": "正在导入…",
       "close": "关闭",
       "importError": "导入失败",

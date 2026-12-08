@@ -164,7 +164,7 @@
       "separateTitle": "Import as separate prints",
       "separateDesc": "Each file becomes its own model. A document or picture alone isn't added.",
       "multiplateTitle": "Import as one model with several files",
-      "multiplateDesc": "All files go into one new model: model files as plates in the order selected, pictures in its gallery.",
+      "multiplateDesc": "All files go into one new model, model files as plates in the order selected. Other files are kept with it; pictures the gallery can show go in its gallery.",
       "importing": "Importing…",
       "close": "Close",
       "importError": "Import failed",

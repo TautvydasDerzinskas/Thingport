@@ -167,7 +167,7 @@
       "separateTitle": "Importer comme impressions distinctes",
       "separateDesc": "Chaque fichier devient son propre modèle. Un document ou une image seule n’est pas ajouté.",
       "multiplateTitle": "Importer comme un seul modèle avec plusieurs fichiers",
-      "multiplateDesc": "Tous les fichiers vont dans un nouveau modèle : les fichiers de modèle comme plateaux dans l’ordre choisi, les images dans sa galerie.",
+      "multiplateDesc": "Tous les fichiers vont dans un nouveau modèle, les fichiers de modèle comme plateaux dans l’ordre choisi. Les autres fichiers sont conservés avec lui ; les images que la galerie peut afficher vont dans sa galerie.",
       "importing": "Importation…",
       "close": "Fermer",
       "importError": "Échec de l’importation",

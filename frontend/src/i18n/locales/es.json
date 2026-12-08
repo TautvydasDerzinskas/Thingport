@@ -167,7 +167,7 @@
       "separateTitle": "Importar como impresiones separadas",
       "separateDesc": "Cada archivo se convierte en su propio modelo. Un documento o una imagen sola no se añade.",
       "multiplateTitle": "Importar como un solo modelo con varios archivos",
-      "multiplateDesc": "Todos los archivos van a un modelo nuevo: los archivos de modelo como placas en el orden seleccionado, las imágenes a su galería.",
+      "multiplateDesc": "Todos los archivos van a un modelo nuevo, los archivos de modelo como placas en el orden seleccionado. Los demás archivos se guardan con él; las imágenes que la galería puede mostrar van a su galería.",
       "importing": "Importando…",
       "close": "Cerrar",
       "importError": "Error al importar",

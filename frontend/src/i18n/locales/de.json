@@ -164,7 +164,7 @@
       "separateTitle": "Als einzelne Drucke importieren",
       "separateDesc": "Jede Datei wird ein eigenes Modell. Ein Dokument oder Bild allein wird nicht hinzugefügt.",
       "multiplateTitle": "Als ein Modell mit mehreren Dateien importieren",
-      "multiplateDesc": "Alle Dateien kommen in ein neues Modell: Modelldateien als Platten in der gewählten Reihenfolge, Bilder in seine Galerie.",
+      "multiplateDesc": "Alle Dateien kommen in ein neues Modell, Modelldateien als Platten in der gewählten Reihenfolge. Andere Dateien werden mit ihm aufbewahrt; Bilder, die die Galerie anzeigen kann, kommen in seine Galerie.",
       "importing": "Wird importiert …",
       "close": "Schließen",
       "importError": "Import fehlgeschlagen",

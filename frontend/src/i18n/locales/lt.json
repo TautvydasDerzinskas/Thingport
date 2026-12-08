@@ -168,7 +168,7 @@
       "separateTitle": "Importuoti kaip atskirus modelius",
       "separateDesc": "Kiekvienas failas taps atskiru modeliu. Vienas dokumentas ar paveikslėlis nepridedamas.",
       "multiplateTitle": "Importuoti kaip vieną modelį su keliais failais",
-      "multiplateDesc": "Visi failai pateks į vieną naują modelį: modelio failai kaip plokštės pasirinkta tvarka, paveikslėliai į jo galeriją.",
+      "multiplateDesc": "Visi failai pateks į vieną naują modelį, modelio failai kaip plokštės pasirinkta tvarka. Kiti failai bus laikomi kartu su juo; paveikslėliai, kuriuos galerija gali parodyti, pateks į jo galeriją.",
       "importing": "Importuojama…",
       "close": "Uždaryti",
       "importError": "Importuoti nepavyko",
