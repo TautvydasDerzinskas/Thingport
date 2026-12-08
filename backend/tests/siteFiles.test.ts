@@ -130,6 +130,7 @@ describe("an optional download", () => {
   it("comes to nothing, and changes nothing, when it's refused, challenged, sent to a sign-in page or not in time", async () => {
     stub = installFetch(async ({ url }) => {
       if (url.pathname === "/refused.pdf") return json({ error: "sign in" }, 401);
+      if (url.pathname === "/busy.pdf") return json({ error: "slow down" }, 429);
       if (url.pathname === "/signin.pdf" || url.pathname === "/page.html")
         return new Response("<html>hi</html>", {
           status: 200,
@@ -147,7 +148,9 @@ describe("an optional download", () => {
     const page = await fetchOptional(`${SITE}/page.html`, "page.html", 1000, 2000);
     expect(page).toMatchObject({ bytes: 15 });
     if (page && page !== "limit") fs.rmSync(page.path, { force: true });
-    expect(await fetchOptional(`${SITE}/challenged.pdf`, "challenged.pdf", 1000, 2000)).toBeNull();
+    // Turned away for coming too often, or challenged: the import asks the site for nothing more.
+    expect(await fetchOptional(`${SITE}/challenged.pdf`, "challenged.pdf", 1000, 2000)).toBe("blocked");
+    expect(await fetchOptional(`${SITE}/busy.pdf`, "busy.pdf", 1000, 2000)).toBe("blocked");
     const started = Date.now();
     expect(await fetchOptional(`${SITE}/slow.pdf`, "slow.pdf", 1000, 150)).toBeNull();
     expect(Date.now() - started).toBeLessThan(2000);
@@ -211,6 +214,32 @@ describe("one import's site files", () => {
     }
   });
 
+  it("asks for nothing more once the limit is used up, or once the site turns one away", async () => {
+    stub = installFetch(async ({ url }) => {
+      if (url.pathname === "/a.pdf") return binary(Buffer.alloc(600, 1));
+      if (url.pathname === "/busy.pdf") return json({ error: "slow down" }, 429);
+      return binary(Buffer.from("%PDF-1.4 page"));
+    });
+    const full = new SiteFilesSession(600);
+    full.offer([offer("a.pdf"), offer("b.pdf")]);
+    const kept = await full.collect();
+    const blockedSession = new SiteFilesSession(siteFilesLimitBytes(100));
+    blockedSession.offer([offer("busy.pdf"), offer("after.pdf")]);
+    const blocked = await blockedSession.collect();
+    try {
+      expect(kept.files.map((file) => file.filename)).toEqual(["a.pdf"]);
+      expect(kept.skipped.map((file) => [file.name, file.reason])).toEqual([["b.pdf", "limit"]]);
+      expect(blocked.files).toEqual([]);
+      expect(blocked.skipped.map((file) => [file.name, file.reason])).toEqual([
+        ["busy.pdf", "fetch"],
+        ["after.pdf", "fetch"],
+      ]);
+      expect(stub.calls.map((call) => call.url.pathname)).toEqual(["/a.pdf", "/busy.pdf"]);
+    } finally {
+      await disposeSiteFiles([...kept.files, ...blocked.files]);
+    }
+  });
+
   it("keeps at most 100 files for a model", async () => {
     stub = installFetch(async () => binary(Buffer.from("%PDF-1.4 page")));
     const session = new SiteFilesSession(siteFilesLimitBytes(100));
@@ -226,7 +255,7 @@ describe("one import's site files", () => {
     }
   });
 
-  it("stops asking once it has downloaded 2.5 times the limit, counting what it read and left out", async () => {
+  it("stops asking once it has downloaded 2.5 times the limit, counting what it read and left out and the gallery's photos", async () => {
     const photo = Buffer.concat([ONE_PIXEL_PNG, Buffer.alloc(1000 - ONE_PIXEL_PNG.length)]);
     stub = installFetch(async ({ url }) => {
       if (url.pathname === "/guide.pdf") return binary(Buffer.from("%PDF-1.4 guide"));
@@ -242,7 +271,8 @@ describe("one import's site files", () => {
       expect(files).toEqual([]);
       expect(skipped.map((file) => [file.name, file.reason])).toEqual([
         ["a.png", "gallery"],
-        ["b.png", "gallery"],
+        // 1,000 read for a.png and 1,000 for the gallery's photo leave 500: b.png doesn't fit it.
+        ["b.png", "limit"],
         ["c.png", "limit"],
         ["guide.pdf", "limit"],
       ]);

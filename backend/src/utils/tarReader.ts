@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
-import type { Readable, Writable } from "node:stream";
+import { pipeline, type Readable, type Writable } from "node:stream";
 import { once } from "node:events";
 import { createGunzip } from "node:zlib";
 
@@ -23,14 +23,21 @@ const MAX_HEADER_BODY = 64 * 1024;
 
 export class TarFormatError extends Error {}
 
-/** A stream read in exact amounts. */
+const DAMAGED = "Not a tar archive, or a damaged one";
+
+/** A stream read in exact amounts, refused once more than `maxBytes` has come through it. */
 class ByteReader {
   private chunks: Buffer[] = [];
   private length = 0;
   private ended = false;
+  private pulled = 0;
   private readonly source: AsyncIterator<Buffer>;
 
-  constructor(stream: Readable) {
+  constructor(
+    stream: Readable,
+    private readonly maxBytes: number,
+    private readonly tooLarge: () => Error,
+  ) {
     this.source = stream[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
   }
 
@@ -43,6 +50,9 @@ class ByteReader {
       }
       this.chunks.push(next.value);
       this.length += next.value.length;
+      // What's read through counts, not what headers say: a skipped body unpacks as much as a kept one.
+      this.pulled += next.value.length;
+      if (this.pulled > this.maxBytes) throw this.tooLarge();
     }
     return this.length >= n;
   }
@@ -83,16 +93,21 @@ function text(block: Buffer, start: number, length: number): string {
   return raw.subarray(0, end === -1 ? raw.length : end).toString("utf8");
 }
 
-/** Octal, or base-256 when the first byte's top bit is set (a GNU tar's large file). */
+/** Octal, or base-256 when the first byte's top bit is set (a GNU tar's large file); anything else, a negative size
+ *  among them, is a damaged archive. */
 function sizeOf(block: Buffer): number {
   const raw = block.subarray(124, 136);
+  let value: number;
   if (raw[0] & 0x80) {
-    let value = raw[0] & 0x7f;
+    if (raw[0] === 0xff) throw new TarFormatError(DAMAGED);
+    value = raw[0] & 0x7f;
     for (let i = 1; i < raw.length; i++) value = value * 256 + raw[i];
-    return value;
+  } else {
+    const octal = text(block, 124, 12).trim();
+    value = !octal ? 0 : /^[0-7]+$/.test(octal) ? parseInt(octal, 8) : NaN;
   }
-  const octal = text(block, 124, 12).trim();
-  return octal ? parseInt(octal, 8) : 0;
+  if (!Number.isSafeInteger(value) || value < 0) throw new TarFormatError(DAMAGED);
+  return value;
 }
 
 function checksumHolds(block: Buffer): boolean {
@@ -110,8 +125,11 @@ function paxPath(body: Buffer): string | null {
   while (at < body.length) {
     const space = body.indexOf(0x20, at);
     if (space === -1) break;
-    const length = parseInt(body.subarray(at, space).toString("utf8"), 10);
-    if (!length || at + length > body.length) break;
+    const digits = body.subarray(at, space).toString("utf8");
+    if (!/^\d+$/.test(digits)) break;
+    const length = Number(digits);
+    // A record holds its length, a space and a newline at least, so each one moves on.
+    if (length <= space - at + 1 || at + length > body.length) break;
     const record = body.subarray(space + 1, at + length - 1).toString("utf8");
     const equals = record.indexOf("=");
     if (equals !== -1 && record.slice(0, equals) === "path") found = record.slice(equals + 1);
@@ -131,9 +149,21 @@ async function isGzip(filePath: string): Promise<boolean> {
   }
 }
 
-async function openTar(filePath: string): Promise<Readable> {
+/** The archive's bytes, gunzipped where it's gzipped, and how to let go of every stream under them. */
+async function openTar(filePath: string): Promise<{ stream: Readable; destroy: () => void }> {
+  const gzipped = await isGzip(filePath);
   const file = createReadStream(filePath);
-  return (await isGzip(filePath)) ? file.pipe(createGunzip()) : file;
+  if (!gzipped) return { stream: file, destroy: () => file.destroy() };
+  const gunzip = createGunzip();
+  // pipeline hands a read error on to the gunzip, and closes the file with it.
+  pipeline(file, gunzip, () => undefined);
+  return {
+    stream: gunzip,
+    destroy: () => {
+      gunzip.destroy();
+      file.destroy();
+    },
+  };
 }
 
 async function write(sink: Writable, chunk: Buffer): Promise<void> {
@@ -142,13 +172,19 @@ async function write(sink: Writable, chunk: Buffer): Promise<void> {
 
 /**
  * Reads each entry in order and hands it to `onEntry`, which may copy its body (only while it's called) and returns
- * "stop" to end the walk there. A damaged or truncated archive throws TarFormatError.
+ * "stop" to end the walk there. A damaged or truncated archive throws TarFormatError; one that unpacks to more than
+ * `maxBytes` throws what `tooLarge` gives.
  */
 export async function walkTar(
   filePath: string,
   onEntry: (entry: TarEntry, body: TarBody) => Promise<"stop" | void> | "stop" | void,
+  {
+    maxBytes: unpackLimit = Number.POSITIVE_INFINITY,
+    tooLarge = () => new TarFormatError("The archive unpacks to too much"),
+  }: { maxBytes?: number; tooLarge?: () => Error } = {},
 ): Promise<void> {
-  const reader = new ByteReader(await openTar(filePath));
+  const opened = await openTar(filePath);
+  const reader = new ByteReader(opened.stream, unpackLimit, tooLarge);
   const truncated = () => new TarFormatError("The archive ends partway through a file");
   try {
     let longName: string | null = null;
@@ -157,12 +193,12 @@ export async function walkTar(
       const block = await reader.read(BLOCK);
       // Two zero blocks end it; a stream that stops at a block's edge is read as ended too.
       if (!block || block.every((byte) => byte === 0)) return;
-      if (!checksumHolds(block)) throw new TarFormatError("Not a tar archive, or a damaged one");
+      if (!checksumHolds(block)) throw new TarFormatError(DAMAGED);
       const size = sizeOf(block);
       const padded = Math.ceil(size / BLOCK) * BLOCK;
       const flag = block[156] === 0 ? "0" : String.fromCharCode(block[156]);
       if (flag === "L" || flag === "x") {
-        if (size > MAX_HEADER_BODY) throw new TarFormatError("Not a tar archive, or a damaged one");
+        if (size > MAX_HEADER_BODY) throw new TarFormatError(DAMAGED);
         const data = await reader.read(padded);
         if (!data) throw truncated();
         const body = data.subarray(0, size);
@@ -208,6 +244,7 @@ export async function walkTar(
       if (said === "stop") return;
     }
   } finally {
-    await reader.close();
+    await reader.close().catch(() => undefined);
+    opened.destroy();
   }
 }

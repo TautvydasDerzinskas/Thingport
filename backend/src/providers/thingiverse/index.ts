@@ -12,6 +12,7 @@
 //   its own, run before the page paints.
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
+import fs from "node:fs/promises";
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
 import { isOpenedArchiveName } from "../../utils/archiveReader";
@@ -136,14 +137,23 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
       .filter((result): result is { input: NewPlateInput } => result !== null && "input" in result)
       .map((result) => result.input);
     const opened = new Set<string>();
+    let blocked = results.some((result) => result !== null && "rateLimited" in result);
     for (const archive of wrapping) {
-      // One that can't be read is kept as a file instead, like any other.
-      const inside = await kit
-        .downloadSignedFile(archive, isThingiverseFileHost, THINGIVERSE_BLOCKED)
-        .catch((err: unknown) => {
-          if (err instanceof HttpError) throw err;
-          return null;
-        });
+      let inside: NewPlateInput[] | null = null;
+      try {
+        inside = await kit.downloadSignedFile(archive, isThingiverseFileHost, THINGIVERSE_BLOCKED);
+      } catch (err) {
+        // Turned away for coming too often: like a model file, that fails the import only if nothing came.
+        if (err instanceof HttpError && err.status === 429) blocked = true;
+        // A disk's error, or any other refusal, stops the import, letting go of what came; one that isn't the
+        // archive it's named like is kept as a file instead, like any other.
+        else if (err instanceof HttpError || typeof (err as NodeJS.ErrnoException).code === "string") {
+          await Promise.all(
+            downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)),
+          );
+          throw err;
+        }
+      }
       if (inside?.length) {
         downloaded.push(...inside);
         opened.add(archive.url);
@@ -151,9 +161,7 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
     }
     // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit.
     kit.offerFiles(others.filter((file) => !opened.has(file.url)));
-    if (!downloaded.length && results.some((result) => result !== null && "rateLimited" in result)) {
-      throw new HttpError(429, THINGIVERSE_BLOCKED);
-    }
+    if (!downloaded.length && blocked) throw new HttpError(429, THINGIVERSE_BLOCKED);
     return downloaded;
   },
 };

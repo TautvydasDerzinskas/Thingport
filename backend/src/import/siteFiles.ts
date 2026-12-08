@@ -28,8 +28,8 @@ const log = createLogger("import");
 /** The most site files one model keeps. */
 export const SITE_FILES_MAX_COUNT = 100;
 /** How much one import downloads for a model's site files, as a multiple of the limit: what was read and then left
- *  out (a copy of a gallery photo, a file cut off at the limit) counts, so files that are all left out can't make an
- *  import download without end. */
+ *  out (a copy of a gallery photo, a file cut off at the limit) counts, and so do the gallery photos fetched to compare
+ *  with, so files that are all left out can't make an import download without end. */
 export const SITE_FILES_DOWNLOAD_FACTOR = 2.5;
 
 /** A file a site lists beside a model's own. */
@@ -54,7 +54,7 @@ export type SkipReason =
   | "same-name"
   /** A byte-for-byte copy of one of the model's gallery photos. */
   | "gallery"
-  /** It didn't come: refused, blocked, broken off or not in time. */
+  /** It didn't come: refused, blocked, broken off or not in time, or the site turned an earlier one away. */
   | "fetch";
 
 export type SkippedFile = { name: string; reason: SkipReason; size?: number | null };
@@ -140,16 +140,17 @@ type Fetched = { path: string; bytes: number };
 
 const WEB_PAGE = /^\s*(text\/html|application\/xhtml\+xml)\b/i;
 
-/** One optional download: the file, "limit" when it's bigger than `maxBytes`, or null when it didn't come in time or
- *  at all, or came as a web page when it isn't one. Never throws, and nothing it meets -- a refusal, a block, a sign-in turned down -- changes any state.
- *  `onRead` hears every byte read, kept or not. */
+/** One optional download: the file, "limit" when it's bigger than `maxBytes`, "blocked" when the site rate-limits or
+ *  challenges the request, or null when it didn't come in time or at all, or came as a web page when it isn't one.
+ *  Never throws, and nothing it meets -- a refusal, a block, a sign-in turned down -- changes any state. `onRead`
+ *  hears every byte read, kept or not. */
 export async function fetchOptional(
   url: string,
   filename: string,
   maxBytes: number,
   timeoutMs: number,
   onRead: (bytes: number) => void = () => undefined,
-): Promise<Fetched | "limit" | null> {
+): Promise<Fetched | "limit" | "blocked" | null> {
   assertNoLane("A download");
   const deadline = Date.now() + Math.max(0, timeoutMs);
   let tempPath: string | null = null;
@@ -160,7 +161,16 @@ export async function fetchOptional(
   late.catch(() => undefined);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const res = await Promise.race([rawFetch(url, { "User-Agent": IMPORT_BROWSER_USER_AGENT, Accept: "*/*" }), late]);
+    const request = rawFetch(url, { "User-Agent": IMPORT_BROWSER_USER_AGENT, Accept: "*/*" });
+    const res = await Promise.race([request, late]).catch((err: unknown) => {
+      // Not in time: an answer that comes later is let go of rather than left open.
+      request.then((answer) => answer.body?.cancel().catch(() => undefined)).catch(() => undefined);
+      throw err;
+    });
+    if (res.status === 429 || res.headers.get("cf-mitigated") === "challenge") {
+      await res.body?.cancel().catch(() => undefined);
+      return "blocked";
+    }
     // A web page in place of a file that isn't one is a sign-in or error page the link was sent on to.
     if (
       !res.ok ||
@@ -246,18 +256,21 @@ export class SiteFilesSession {
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
     let galleryHashes: Promise<Set<string>> | null = null;
+    // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.
+    let blocked = false;
     const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
+    const downloads = { left: () => downloadLeft, read: (bytes: number) => (downloadLeft -= bytes) };
     for (const file of fetch) {
       const skip = (reason: SkipReason, size: number | null = file.size ?? null) =>
         skipped.push({ name: file.from, reason, size });
       // The size it was planned at is what's held for it until it comes; then the size it came at is.
       const planned = file.size ?? 0;
       budget.giveBack(planned);
-      if (files.length >= SITE_FILES_MAX_COUNT || downloadLeft <= 0) {
+      if (files.length >= SITE_FILES_MAX_COUNT || downloadLeft <= 0 || budget.left <= 0) {
         skip("limit");
         continue;
       }
-      if (timeLeft() <= 0) {
+      if (blocked || timeLeft() <= 0) {
         skip("fetch");
         continue;
       }
@@ -266,18 +279,19 @@ export class SiteFilesSession {
         file.filename,
         Math.min(budget.left, downloadLeft),
         timeLeft(),
-        (bytes) => (downloadLeft -= bytes),
+        downloads.read,
       );
+      if (got === "blocked") blocked = true;
       if (got === "limit") {
         skip("limit");
         continue;
       }
-      if (!got) {
+      if (!got || got === "blocked") {
         skip("fetch");
         continue;
       }
       if (file.picture) {
-        galleryHashes ??= hashesOf(gallery, timeLeft);
+        galleryHashes ??= hashesOf(gallery, timeLeft, downloads);
         const sha = await sha256OfRegularFile(got.path).catch(() => null);
         if (sha && (await galleryHashes).has(sha)) {
           await fs.rm(got.path, { force: true }).catch(() => undefined);
@@ -302,15 +316,24 @@ export class SiteFilesSession {
   }
 }
 
-/** The gallery photos' hashes, each fetched as an optional download: one that doesn't come is compared with nothing. */
+/** The gallery photos' hashes, each fetched as an optional download counted with the site's files: one that doesn't
+ *  come, or doesn't fit what's left to download, is compared with nothing. */
 async function hashesOf(
   gallery: readonly { url: string; filename: string }[],
   timeLeft: () => number,
+  downloads: { left: () => number; read: (bytes: number) => void },
 ): Promise<Set<string>> {
   const hashes = new Set<string>();
   for (const photo of gallery) {
-    if (timeLeft() <= 0) break;
-    const got = await fetchOptional(photo.url, photo.filename, IMPORT_MAX_BYTES, timeLeft());
+    if (timeLeft() <= 0 || downloads.left() <= 0) break;
+    const got = await fetchOptional(
+      photo.url,
+      photo.filename,
+      Math.min(IMPORT_MAX_BYTES, downloads.left()),
+      timeLeft(),
+      downloads.read,
+    );
+    if (got === "blocked") break;
     if (!got || got === "limit") continue;
     try {
       hashes.add(await sha256OfRegularFile(got.path));

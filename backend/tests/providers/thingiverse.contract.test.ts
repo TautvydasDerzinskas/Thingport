@@ -49,8 +49,9 @@ function handlerFor(scenario: string): FetchHandler {
       if (name === "instructions.pdf" && listed.has(url.href)) {
         return scenario === "pdf-refused" ? json({ error: "Unauthorized" }, 401) : binary(Buffer.from(PDF));
       }
-      if (name === "parts.tgz" && scenario === "archive-only")
+      if (name === "parts.tgz" && (scenario === "archive-only" || scenario === "archive-blocked"))
         return binary(gzipSync(tar([{ name: "parts/arm.stl", body: stl("arm") }])));
+      if (name === "more.tgz" && scenario === "archive-blocked") return json({ error: "slow down" }, 429);
       // Gzipped, but not a tar.
       if (name === "parts.tgz" && scenario === "archive-damaged") return binary(gzipSync(Buffer.alloc(2048, 7)));
       // Pictures fall through to the stub's own PNG.
@@ -66,7 +67,11 @@ function handlerFor(scenario: string): FetchHandler {
         if (nsfw && token === TOKEN) return json(NOT_LOGGED_IN, 403);
         if (scenario === "nsfw-hidden") return json(HIDDEN, 403);
         if (scenario === "missing") return json({ error: "not found" }, 404);
-        return json(scenario.startsWith("archive-") ? archiveOnlyThing() : loadFixture("thingiverse", "thing"));
+        return json(
+          scenario.startsWith("archive-")
+            ? archiveOnlyThing(scenario === "archive-blocked" ? ["parts.tgz", "more.tgz"] : ["parts.tgz"])
+            : loadFixture("thingiverse", "thing"),
+        );
       case `/things/${THING_ID}/categories`:
         return json(loadFixture("thingiverse", "thing-categories"));
       case `/collections/${COLLECTION_ID}`:
@@ -81,10 +86,10 @@ function handlerFor(scenario: string): FetchHandler {
 
 const PDF = "%PDF-1.4 Print both parts.";
 
-/** The Thing with one Thing File: an archive holding its model file. */
-function archiveOnlyThing() {
+/** The Thing with archives for its Thing Files, the first holding its model file. */
+function archiveOnlyThing(names: string[]) {
   const thing = loadFixture("thingiverse", "thing");
-  thing.zip_data.files = [{ name: "parts.tgz", url: "https://cdn.thingiverse.com/assets/test/parts.tgz" }];
+  thing.zip_data.files = names.map((name) => ({ name, url: `https://cdn.thingiverse.com/assets/test/${name}` }));
   return thing;
 }
 
@@ -333,6 +338,15 @@ describe("an NSFW Thing (#470)", () => {
       // Nothing holds the design, so the import says so, as for any thing without model files: not a zip error.
       expect(res.status).not.toBe(200);
       expect(JSON.stringify(res.body)).not.toMatch(/tar archive|Not an archive|damaged/i);
+    });
+
+    it("keeps what one archive brought when Thingiverse turns the next one away for coming too often", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("archive-blocked");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["arm.stl"]);
     });
 
     it("opens a .tgz Thing File for its model files when nothing beside it holds the design", async () => {

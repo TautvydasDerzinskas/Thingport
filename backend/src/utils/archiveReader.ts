@@ -27,15 +27,27 @@ export class ArchiveTooLargeError extends Error {
   }
 }
 
-/** Counts a tar's entries and what reading through them unpacks, and refuses it past either cap. */
-function tarCaps(maxUnpacked: number) {
+/** Counts a tar's entries, refusing it past the cap. */
+function entryCap() {
   let seen = 0;
-  let unpacked = 0;
-  return (size: number) => {
+  return () => {
     if (++seen > ARCHIVE_MAX_ENTRIES) throw new ArchiveTooLargeError();
-    unpacked += size;
-    if (unpacked > maxUnpacked) throw new ArchiveTooLargeError("The archive unpacks to more than Thingport reads");
   };
+}
+
+/** What a tar may unpack to as it's read through, every byte counted, headers and skipped bodies too. */
+function unpackCap(maxUnpacked: number) {
+  return {
+    maxBytes: maxUnpacked,
+    tooLarge: () => new ArchiveTooLargeError("The archive unpacks to more than Thingport reads"),
+  };
+}
+
+/** `name` less the archive extension the reader opens it by ("Base/32mm.tar.gz" gives "Base/32mm"). */
+export function withoutArchiveExtension(name: string): string {
+  const lower = name.toLowerCase();
+  const ext = OPENED_ARCHIVE_EXTENSIONS.find((one) => lower.endsWith(one));
+  return ext ? name.slice(0, -ext.length) : name;
 }
 
 /** Whether `name` is an archive the reader opens. */
@@ -62,7 +74,8 @@ export async function archiveKind(filePath: string): Promise<"zip" | "tar" | nul
 /** A path that stays in the archive's folder: no "..", and not absolute. */
 function staysInside(name: string): boolean {
   const parts = name.replace(/\\/g, "/").split("/");
-  return name.length <= ARCHIVE_MAX_PATH && !/^([a-z]:)?\//i.test(name.replace(/\\/g, "/")) && !parts.includes("..");
+  // Absolute, or on a drive ("C:foo" too), leaves it.
+  return name.length <= ARCHIVE_MAX_PATH && !/^([a-z]:|\/)/i.test(name.replace(/\\/g, "/")) && !parts.includes("..");
 }
 
 /** The archive's plain files and folders, in order. Throws for a file that isn't a zip or a tar, or one past the caps. */
@@ -78,13 +91,17 @@ export async function listArchiveEntries(
   }
   if (kind !== "tar") throw new Error("Not an archive Thingport opens");
   const entries: ArchiveEntryInfo[] = [];
-  const count = tarCaps(maxUnpacked);
-  await walkTar(filePath, (entry) => {
-    count(entry.size);
-    if (entry.type === "other" || !staysInside(entry.name)) return;
-    const isDirectory = entry.type === "directory" || entry.name.endsWith("/");
-    entries.push({ name: entry.name, size: isDirectory ? 0 : entry.size, isDirectory });
-  });
+  const count = entryCap();
+  await walkTar(
+    filePath,
+    (entry) => {
+      count();
+      if (entry.type === "other" || !staysInside(entry.name)) return;
+      const isDirectory = entry.type === "directory" || entry.name.endsWith("/");
+      entries.push({ name: entry.name, size: isDirectory ? 0 : entry.size, isDirectory });
+    },
+    unpackCap(maxUnpacked),
+  );
   return entries;
 }
 
@@ -120,14 +137,18 @@ export async function extractArchiveEntriesToFiles(
   const left = new Map<string, number>();
   for (const [at, one] of wanted.entries()) if (staysInside(one.name) && !left.has(one.name)) left.set(one.name, at);
   if (!left.size) return written;
-  const count = tarCaps(maxUnpacked);
-  await walkTar(filePath, async (entry, body) => {
-    count(entry.size);
-    const at = entry.type === "file" ? left.get(entry.name) : undefined;
-    if (at === undefined) return;
-    left.delete(entry.name);
-    written[at] = await body.copyTo(wanted[at].destPath, wanted[at].maxBytes);
-    return left.size ? undefined : "stop";
-  });
+  const count = entryCap();
+  await walkTar(
+    filePath,
+    async (entry, body) => {
+      count();
+      const at = entry.type === "file" ? left.get(entry.name) : undefined;
+      if (at === undefined) return;
+      left.delete(entry.name);
+      written[at] = await body.copyTo(wanted[at].destPath, wanted[at].maxBytes);
+      return left.size ? undefined : "stop";
+    },
+    unpackCap(maxUnpacked),
+  );
   return written;
 }

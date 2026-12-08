@@ -44,6 +44,7 @@ import {
   extractArchiveEntryToFile,
   isOpenedArchiveName,
   listArchiveEntries,
+  withoutArchiveExtension,
   type ArchiveEntryInfo,
 } from "../utils/archiveReader";
 import { joinFolders, normalizeFolder, sharedTopLevels, withoutSharedTop, withoutTopLevels } from "../utils/fileFolder";
@@ -610,7 +611,7 @@ async function filesFromNestedZips(
         const written = await extractArchiveEntryToFile(zipPath, entry.name, tempZipPath, budget.bytes);
         if (written === null) continue;
         budget.bytes -= written;
-        const folder = normalizeFolder(entry.name.replace(/\.(zip|tar|tar\.gz|tgz)$/i, ""));
+        const folder = normalizeFolder(withoutArchiveExtension(entry.name));
         const found = await filesFromZip(tempZipPath, exts, depth + 1, budget);
         for (const input of found) inputs.push({ ...input, folder: joinFolders(folder, input.folder) });
         // A zip that only wraps yet another has no files of its own to go by: the ones found in it stand in.

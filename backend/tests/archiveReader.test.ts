@@ -103,6 +103,48 @@ describe("a tar", () => {
     await expect(listArchiveEntries(file("long.tar", longName))).rejects.toThrow(/damaged/);
   });
 
+  it("refuses a header whose size is no size, and counts what a skipped header's body unpacks to", async () => {
+    for (const rawSize of ["zzzzzzzzzzz\0", "-1000000000\0"]) {
+      const bad = file("bad-size.tar", tar([{ name: "a.stl", body: "a", rawSize }]));
+      await expect(listArchiveEntries(bad)).rejects.toThrow(/damaged/);
+    }
+    // A global pax header is passed over, not read, but what it unpacks to counts all the same.
+    const global = file(
+      "global.tgz",
+      gzipSync(
+        tar([
+          { name: "g", type: "g", body: "x".repeat(5000) },
+          { name: "a.stl", body: "a" },
+        ]),
+      ),
+    );
+    await expect(listArchiveEntries(global, { maxUnpacked: 2000 })).rejects.toThrow(/unpacks to more/);
+    expect((await listArchiveEntries(global)).map((entry) => entry.name)).toEqual(["a.stl"]);
+  });
+
+  it("reads past a pax record whose length runs backwards, rather than circling in it", async () => {
+    const pax = file(
+      "pax.tar",
+      tar([
+        { name: "PaxHeader", type: "x", body: "-1000 path=x\n" },
+        { name: "a.stl", body: "a" },
+      ]),
+    );
+    expect((await listArchiveEntries(pax)).map((entry) => entry.name)).toEqual(["a.stl"]);
+  });
+
+  it("lets go of the archive's file when a walk stops early or fails", async () => {
+    const open = () => fs.readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length;
+    const archive = file("fds.tgz", gzipSync(tar(items)));
+    const before = open();
+    for (let round = 0; round < 5; round++) {
+      await extractArchiveEntryToFile(archive, "model.stl", path.join(dir, `fd-${round}.stl`), 1000);
+      await expect(listArchiveEntries(archive, { maxUnpacked: 600 })).rejects.toThrow(/unpacks to more/);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(open()).toBeLessThanOrEqual(before);
+  });
+
   it("writes several entries in one pass, each to the cap, in the order asked", async () => {
     const archive = file("several.tgz", gzipSync(tar(items)));
     const at = (name: string) => path.join(dir, `several-${name.replace(/\W/g, "_")}`);
