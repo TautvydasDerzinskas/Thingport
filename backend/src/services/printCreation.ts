@@ -88,6 +88,7 @@ import {
   assertPreparedStillThere,
   makePreparedPrint,
   managedPrintFilePath,
+  refillFileRowIn,
   saveFileFromTempIn,
   stageSupportingFile,
   type StagedFile,
@@ -476,12 +477,14 @@ export async function keepGeneratorScripts(userId: string, printId: string, inpu
   await withModel(printId, "keep-scripts", (lane) => keepGeneratorScriptsIn(lane, userId, printId, inputs));
 }
 
-/** keepGeneratorScripts, in a turn of the model's lane. */
+/** keepGeneratorScripts, in a turn of the model's lane. A script named as one of `into`, rows whose files are gone, is
+ *  stored into that row rather than skipped for the name it holds. */
 export async function keepGeneratorScriptsIn(
   lane: Lane,
   userId: string,
   printId: string,
   inputs: NewPlateInput[],
+  { into = [] }: { into?: readonly PrintFile[] } = {},
 ): Promise<void> {
   assertLane(lane, printId);
   if (!inputs.length) return;
@@ -494,6 +497,7 @@ export async function keepGeneratorScriptsIn(
     select: { filename: true, folder: true, storagePath: true },
   });
   const stored = new Set(files.map((file) => keyOf(file.filename, file.folder)));
+  const refill = new Map(into.map((row) => [keyOf(row.filename, row.folder), row]));
   // A plate only reserves its name: a model from before names were read as stored can hold one named as a script,
   // which is then kept numbered beside it, and a later copy is known by its bytes among the copies of it kept.
   const plateNamed = new Set(
@@ -550,6 +554,16 @@ export async function keepGeneratorScriptsIn(
     }
     // Compared as it will be stored, since that is the name a second copy would collide with.
     const key = keyOf(input.filename, input.folder);
+    const row = refill.get(key);
+    if (row) {
+      refill.delete(key);
+      try {
+        await refillFileRowIn(lane, userId, printId, row, input.tempFilePath, "text/plain");
+      } catch (err) {
+        console.warn(`Couldn't keep the generator script ${input.filename}:`, err);
+      }
+      continue;
+    }
     if (stored.has(key)) continue;
     try {
       if (plateNamed.has(key) && (await keptAlready(input.tempFilePath, input.filename, input.folder))) continue;

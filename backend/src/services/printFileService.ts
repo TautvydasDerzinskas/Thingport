@@ -589,8 +589,13 @@ export async function removeMissingPrintFiles(printId: string): Promise<void> {
   await withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
 }
 
-/** removeMissingPrintFiles, in a turn of the model's lane; answers the rows it dropped. */
-export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<PrintFile[]> {
+/** removeMissingPrintFiles, in a turn of the model's lane. A row in `spare` stays even when its file is gone, and those
+ *  are answered: what a model with no plates stands on, which a repair stores into rather than drops (P0 3). */
+export async function removeMissingPrintFilesIn(
+  lane: Lane,
+  printId: string,
+  spare: ReadonlySet<string> = new Set(),
+): Promise<PrintFile[]> {
   assertLane(lane, printId);
   // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
   // file has just left.
@@ -604,35 +609,82 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
       log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
     }
   }
-  if (!gone.length) return [];
-  // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
-  await prisma.$transaction(async (tx) => {
-    await tx.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
-    await raiseRevision(tx, [printId]);
-  });
-  for (const row of gone) {
-    const where = printFilePathOrNull(row);
-    if (where) await pruneEmptyStorageDirs(path.dirname(where));
+  const dropped = gone.filter((row) => !spare.has(row.id));
+  if (dropped.length) {
+    // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
+    await prisma.$transaction(async (tx) => {
+      await tx.printFile.deleteMany({ where: { id: { in: dropped.map((row) => row.id) } } });
+      await raiseRevision(tx, [printId]);
+    });
+    for (const row of dropped) {
+      const where = printFilePathOrNull(row);
+      if (where) await pruneEmptyStorageDirs(path.dirname(where));
+    }
   }
-  return gone;
+  return gone.filter((row) => spare.has(row.id));
 }
 
-/** Puts back rows removeMissingPrintFilesIn took, in the model's turn, their files still missing: a repair that couldn't
- *  store what a model with no plates stands on leaves it as broken as it found it, so the scan offers it again. A path
- *  taken since keeps the row that took it. */
-export async function putSweptRowsBackIn(lane: Lane, printId: string, rows: PrintFile[]): Promise<void> {
+/** Stores a file into the row of one whose file is gone, in the model's turn: placed where the row's name puts it now and
+ *  the row pointed at it in the operation's commit, so the row never leaves. That is how a repair gives a model with no
+ *  plates back what it stands on: no failure, the database's included, leaves it standing on nothing, which the scan
+ *  would pass over (P0 3). The row keeps its id, name, folder and role. */
+export async function refillFileRowIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  row: PrintFile,
+  tempPath: string,
+  contentType: string | null | undefined,
+): Promise<PrintFile> {
   assertLane(lane, printId);
-  if (!rows.length) return;
-  await prisma.$transaction(async (tx) => {
-    await tx.printFile.createMany({
-      data: rows.map((row) => ({
-        ...row,
-        metadata: row.metadata === null ? Prisma.DbNull : (row.metadata as Prisma.InputJsonValue),
-      })),
-      skipDuplicates: true,
-    });
-    await raiseRevision(tx, [printId]);
-  });
+  const print = await ownPrint(userId, printId);
+  const staged = await stageSupportingFile(tempPath, row.filename, { folder: row.folder });
+  try {
+    const begun = await beginOp(lane, "repair", { printId, userId });
+    if ("replay" in begun) throw new Error("An unkeyed operation answered as a replay");
+    const { op } = begun;
+    let placed: string;
+    try {
+      const storagePath = await printFileStoragePathFor(print, { ...row, printFileId: row.id }, row.filename);
+      placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
+    } catch (err) {
+      await abort(op);
+      throw err;
+    }
+    const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
+    const placedPath = path.relative(STORAGE, placed);
+    return await commit(
+      op,
+      async (tx) => {
+        const { count } = await tx.printFile.updateMany({
+          where: { id: row.id, printId, storagePath: row.storagePath },
+          data: {
+            storagePath: placedPath,
+            size: staged.size,
+            mime: mimeFromContentType(contentType, row.filename),
+            contentSha256: staged.contentSha256,
+            // The old file's sharing marker described a file that's gone.
+            reuseIno: null,
+            reuseCtimeNs: null,
+            ...marker,
+            metadata: staged.metadata ? (staged.metadata as Prisma.InputJsonValue) : Prisma.DbNull,
+          },
+        });
+        // Only the row as it was read: one changed since is another row's business, and the placement is taken back.
+        if (count !== 1) throw new Error("The row to store into changed");
+        return tx.printFile.findUniqueOrThrow({ where: { id: row.id } });
+      },
+      {
+        reread: async () => {
+          const refilled = await prisma.printFile.findFirst({ where: { id: row.id, storagePath: placedPath } });
+          if (!refilled) throw new Error("The refilled file's row is gone");
+          return refilled;
+        },
+      },
+    );
+  } finally {
+    await staged.dispose();
+  }
 }
 
 export async function deletePreparedFile(userId: string, printId: string, fileId?: string): Promise<Print> {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
@@ -12,7 +12,7 @@ import { scanMissingFiles } from "../src/services/missingFilesService";
 import { createPrint } from "../src/services/printCreation";
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
 import { withModel } from "../src/modelFiles/lane";
-import { faults, useStorageKit, type KitUser } from "./harness";
+import { faults, pauseAt, useStorageKit, type KitUser } from "./harness";
 
 // Models with no model files (D4-A, P0 1 to 4): a model stands on its plates, or with none on a script or CAD file kept
 // beside them (modelFiles/standAlone.ts).
@@ -189,7 +189,54 @@ describe("a model with no plates", () => {
     }
   });
 
-  it("stays offered a repair when the database fails after the sweep took the script's row", async () => {
+  it("is repaired into its script's own row, and only then lets go of the rest it stood on", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "lid.scad"]);
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    const box = rows.find((row) => row.filename === "box.scad")!;
+    for (const row of rows) fs.rmSync(path.join(STORAGE, row.storagePath));
+    const temp = path.join(kit.tempStorage(), "box.scad");
+    fs.writeFileSync(temp, "size = 12;\n");
+
+    // The source gives back only box.scad: it goes into box.scad's row, and lid.scad, still gone, goes after.
+    await withModel(print.id, "repair", (lane) =>
+      replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
+    );
+    const after = await prisma.printFile.findMany({ where: { printId: print.id } });
+    expect(after.map((row) => [row.id, row.filename])).toEqual([[box.id, "box.scad"]]);
+    expect(fs.readFileSync(path.join(STORAGE, after[0].storagePath), "utf8")).toBe("size = 12;\n");
+    expect(after[0].size).toBe(11);
+    expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).not.toContain(print.id);
+  });
+
+  it("keeps the row it stands on while the script is stored, so a failure at any point leaves it something to repair", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "notes.txt"]);
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    const script = rows.find((row) => row.filename === "box.scad")!;
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    for (const row of rows) fs.rmSync(path.join(STORAGE, row.storagePath));
+    const temp = path.join(kit.tempStorage(), "box.scad");
+    fs.writeFileSync(temp, kept);
+    // The sweep has dropped notes.txt; storing the script is about to commit. A database lost here, or a crash, leaves
+    // the rows as they are now, and the journal takes the placed file back.
+    const committing = pauseAt("commit:journal", 1, { path: print.id });
+    const repair = withModel(print.id, "repair", (lane) =>
+      replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
+    );
+    await committing.reachedBy(repair);
+    try {
+      const now = await prisma.printFile.findMany({ where: { printId: print.id } });
+      expect(now.map((row) => [row.id, row.storagePath])).toEqual([[script.id, script.storagePath]]);
+    } finally {
+      committing.release();
+    }
+    await repair;
+    expect(fs.readFileSync(at)).toEqual(kept);
+  });
+
+  it("stays offered a repair when storing into its script's row fails, the placed file taken back", async () => {
     const owner = await kit.user();
     const print = await plateless(owner, ["box.scad"]);
     const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
@@ -198,25 +245,20 @@ describe("a model with no plates", () => {
     fs.rmSync(at);
     const temp = path.join(kit.tempStorage(), "box.scad");
     fs.writeFileSync(temp, kept);
-    // The sweep's read is the first; keeping the source's script reads the rows again, and that read fails.
-    const read = prisma.printFile.findMany.bind(prisma.printFile);
-    let reads = 0;
-    const spy = vi.spyOn(prisma.printFile, "findMany").mockImplementation(((args: never) => {
-      reads += 1;
-      return reads === 2 ? Promise.reject(new Error("the database went away")) : read(args);
-    }) as never);
+    faults.at("commit:journal", 1, "EIO", { path: print.id });
     try {
       await expect(
         withModel(print.id, "repair", (lane) =>
           replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
         ),
-      ).rejects.toThrow(/database went away/);
-      expect(reads).toBeGreaterThanOrEqual(2);
-      spy.mockRestore();
-      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).not.toBeNull();
+      ).rejects.toMatchObject({ status: 500, code: "script_not_kept" });
+      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).toMatchObject({
+        storagePath: script.storagePath,
+        size: script.size,
+      });
+      expect(fs.existsSync(at)).toBe(false);
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
-      spy.mockRestore();
       fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }
@@ -243,7 +285,6 @@ describe("a model with no plates", () => {
       });
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
-      // The sweep took the folder it left empty.
       fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }
