@@ -104,8 +104,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   against a removal or a rename that makes it something else. The missing-files scan, Repair and an import's check of
   what's gone count only what it stands on, and a repair of a model with no plates fails, its rows put back, unless a
   file it stands on is there afterwards. The limit: a database that fails after the sweep and also refuses the put-back
-  (logged) leaves the model no row to stand on, and the scan passes over it, until a repair stores into the old row in
-  the same commit. A library copy and a partner's copy carry it, its files listed with what it stands on first. Pinned
+  (logged) leaves the model no row to stand on, so the scan passes over it and Repair can't pick it again. Nothing
+  recovers that today; storing the source's script into the old row in the same commit, which would, isn't built. A
+  library copy and a partner's copy carry it, its files listed with what it stands on first. Pinned
   by `tests/standAlone.test.ts` and the intake cells for shape 6.
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
