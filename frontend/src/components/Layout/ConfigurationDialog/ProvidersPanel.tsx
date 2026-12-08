@@ -44,7 +44,7 @@ const PROVIDERS: { id: ProviderId; name: string }[] = [
 ];
 const isComingSoon = (id: ProviderId) => COMING_SOON_PROVIDERS.some((provider) => provider.id === id);
 const authOf = (id: ProviderId) => MANIFESTS[id].auth as readonly AuthSlot[];
-/** The credential its tile connects; none for a provider that needs none (Printables). */
+/** The credential its tile connects; none for Printables, whose sign-in its menu pastes. */
 const defaultAuth = (id: ProviderId) => authOf(id).find((auth) => auth.slot === "default");
 /** One credential for the whole instance, which only an admin sets. */
 const isShared = (id: ProviderId) => defaultAuth(id)?.scope === "instance";
