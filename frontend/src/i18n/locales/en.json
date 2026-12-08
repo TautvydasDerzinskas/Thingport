@@ -6277,7 +6277,9 @@
       "addedToFavorites": "Added \"{{name}}\" to Favourites",
       "removedFromFavorites": "Removed \"{{name}}\" from Favourites",
       "importedFrom": "Imported from {{provider}}",
-      "uploadedDirectly": "Uploaded directly to Thingport"
+      "uploadedDirectly": "Uploaded directly to Thingport",
+      "kindScript": "Script",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Link to a provider",
@@ -6889,7 +6891,8 @@
         "remember": "Remember for {{slicer}}",
         "changeLater": "change it in Configuration",
         "open": "Open"
-      }
+      },
+      "addPictures": "Add pictures"
     },
     "supporting": {
       "title": "Supporting files",

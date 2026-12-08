@@ -31,9 +31,22 @@ export type KindRow = {
   extensions?: readonly string[];
   /** Whole names, for a kind told by its name rather than its extension. */
   names?: readonly string[];
+  /** What one makes on its own (D4-A): a model whose plate it is, or a model with no plates. Absent: nothing. */
+  standAlone?: StandAlone;
 };
 
+/** What a file makes sent or imported on its own: a plate (a model, laser or sliced file), a model with no plates (a
+ *  script or a CAD source), or nothing (false). */
+export type StandAlone = "plate" | "p0" | false;
+
 export const KINDS: readonly KindRow[] = table as KindRow[];
+
+const STAND_ALONE = new Map(KINDS.map((row) => [row.kind, row.standAlone ?? false] as const));
+
+/** What a kind makes on its own. */
+export function standAloneOf(kind: Kind): StandAlone {
+  return STAND_ALONE.get(kind) ?? false;
+}
 
 const BY_EXTENSION = new Map(KINDS.flatMap((row) => (row.extensions ?? []).map((ext) => [ext, row.kind] as const)));
 const BY_NAME = new Map(

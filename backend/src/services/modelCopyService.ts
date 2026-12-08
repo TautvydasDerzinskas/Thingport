@@ -6,6 +6,7 @@ import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { fileState } from "../modelFiles/storageFs";
 import { withModel } from "../modelFiles/lane";
+import { primaryFile } from "../modelFiles/standAlone";
 import { createKeyedLock } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { createLog } from "./auditLog";
@@ -70,8 +71,9 @@ async function copyNow(userId: string, printId: string): Promise<{ print: Print;
   const existing = await libraryCopyOf(userId, source);
   if (existing) return { print: existing, copied: false };
 
-  // A model left without a file to its name (a replacement of its files that failed halfway) has nothing to copy.
-  if (!source.plates.length) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
+  // A model left without a file to its name (a replacement of its files that failed halfway) has nothing to copy; one
+  // with no plates stands on a script or CAD source (D4-A).
+  if (!primaryFile(source)) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
   // Read in the source's turn: its files are set aside, linked where the disk allows, before its owner can move or
   // remove them, and the copy is made from those outside that turn.
   const staged = await withModel(source.id, "copy-source", () => stageSource(source.id));
@@ -101,7 +103,7 @@ async function stageSource(sourceId: string): Promise<Staged> {
     include: { plates: { orderBy: { position: "asc" } }, files: true },
   });
   if (!now) throw new HttpError(404, "Print not found");
-  if (!now.plates.length) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
+  if (!primaryFile(now)) throw new HttpError(409, "This model can't be copied: it has no files", "copy_no_plates");
   const plates = now.plates.map((plate) => ({ plate, from: resolvePlateFilePath(plate) }));
   const missing = plates.flatMap(({ plate, from }) => (from ? [] : [plate.filename]));
   // Not its LICENSE.txt, which the copy writes for itself.

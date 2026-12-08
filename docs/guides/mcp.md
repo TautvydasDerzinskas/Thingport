@@ -159,7 +159,8 @@ to 512 px, so it can look at them, e.g. to pick a cover.
 Every file these tools list has `content_kind`, what the file is: `mesh`, `laser`, `sliced`, `cad`, `script`,
 `picture`, `document`, `archive` and so on, as [file kinds](../features/file-kinds.md) names them. `kind` is apart
 from it: what the file is to its model (`plate`, `supporting` or `prepared`). A model's `file_count` counts its plates,
-and `supporting_file_count` the files kept beside them, which `get_model` lists as `supporting_files`.
+and `supporting_file_count` the files kept beside them, which `get_model` lists as `supporting_files`. Its `primary_file` is
+its first plate, or, for a model with no plates, the script or CAD file it stands on.
 
 `save_tool` needs tools turned on for you, with **Users' own tools** switched on, under **Administration → Tools**;
 `list_tools` says so when they aren't, so the assistant can tell you what to ask an admin for. A tool it saves is yours

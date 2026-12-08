@@ -300,7 +300,7 @@ async function makeCopy(
         categorySource: categoryId ? "RULE" : null,
         remoteSource: source as unknown as Prisma.InputJsonValue,
       },
-      path.parse(plateInputs[0].filename).name,
+      path.parse(plateInputs[0]?.filename ?? normalizeFileName(supporting[0]?.file.name ?? model.title)).name,
       plateInputs,
       // Its description is rewritten once its images are here, which a check started now would miss.
       { describe: false, files },
@@ -325,13 +325,16 @@ async function makeCopy(
   return { id: printId, copied: true };
 }
 
-/** Which files are the copy's plates and which are kept beside them: as the partner says, or for one too old to say,
- *  the 3D files plates and a sliced print beside them its prepared print, as files added to a model are
- *  (addUploadedFiles); every file a plate when none is a 3D file. */
-function splitFiles(fetched: Fetched[]): { plates: Fetched[]; supporting: Fetched[] } {
-  const said = fetched.filter(({ file }) => file.kind !== "file");
-  if (fetched.some(({ file }) => file.kind) && said.length) {
-    return { plates: said, supporting: fetched.filter(({ file }) => file.kind === "file") };
+/** Which files are the copy's plates and which are kept beside them: as the partner says, none a plate for a model
+ *  that stands on its scripts or CAD files (D4-P), or for one too old to say, the 3D files plates and a sliced print
+ *  beside them its prepared print, as files added to a model are (addUploadedFiles); every file a plate when none is a
+ *  3D file. */
+export function splitFiles(fetched: Fetched[]): { plates: Fetched[]; supporting: Fetched[] } {
+  if (fetched.some(({ file }) => file.kind)) {
+    return {
+      plates: fetched.filter(({ file }) => file.kind !== "file"),
+      supporting: fetched.filter(({ file }) => file.kind === "file"),
+    };
   }
   const renderable = fetched.filter(({ file }) => RENDERABLE_MODEL_EXTS.has(path.extname(file.name).toLowerCase()));
   const geometry = renderable.filter(({ file }) => !isPreparedPrintFilename(file.name));

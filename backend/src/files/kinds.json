@@ -1,24 +1,28 @@
 [
   {
     "kind": "mesh",
+    "standAlone": "plate",
     "label": "Model files",
     "about": "3D models Thingport shows and slicers open. A .gltf is packed into a .glb with the files it names.",
     "extensions": [".stl", ".3mf", ".step", ".stp", ".obj", ".glb", ".gltf"]
   },
   {
     "kind": "laser",
+    "standAlone": "plate",
     "label": "Laser files",
     "about": "LightBurn projects.",
     "extensions": [".lbrn", ".lbrn2"]
   },
   {
     "kind": "sliced",
+    "standAlone": "plate",
     "label": "Sliced files",
     "about": "Prints a slicer has prepared. A sliced 3MF is told apart from a model's 3MF by its name.",
     "extensions": [".gcode.3mf", ".gcode", ".gco", ".bgcode"]
   },
   {
     "kind": "cad",
+    "standAlone": "p0",
     "label": "CAD sources",
     "about": "The design files a CAD program edits. STEP is read as a model file, since it shows.",
     "extensions": [
@@ -39,6 +43,7 @@
   },
   {
     "kind": "script",
+    "standAlone": "p0",
     "label": "Scripts",
     "about": "OpenSCAD scripts a model is generated from.",
     "extensions": [".scad"]

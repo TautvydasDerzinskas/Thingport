@@ -9,6 +9,7 @@ import { LIGHTBURN_EXTS } from "../../constants/fileTypes";
 import { extOf } from "../../utils/fileExtensions";
 import ModelViewer from "./ModelViewer";
 import { ModelSnapshot } from "./ModelViewer/ModelSnapshot";
+import KindTile from "./KindTile";
 import LightBurnPreview from "./LightBurnPreview";
 import ModelRender from "./ModelRender";
 import { ownPictureUrl } from "./modelPicture";
@@ -86,6 +87,22 @@ export function renderPreviewContent(
       : { width: "100%", height: "100%", objectFit: "contain" as const, bgcolor: "action.hover" };
 
   if (!plate) {
+    // A model that stands on a script or CAD file: its own picture, else its file's kind (1A).
+    const picture = variant === "card" ? (ownPictureUrl(print) ?? print.thumb_url) : null;
+    if (picture) {
+      return <Box component="img" src={printsApi.fileUrl(picture)} alt={print.title || print.name} sx={imgSx} />;
+    }
+    const primary = print.primary_file;
+    if (primary) {
+      return (
+        <KindTile
+          kind={primary.content_kind}
+          view={primary.caps.view}
+          filename={primary.filename}
+          large={variant === "modal"}
+        />
+      );
+    }
     return <PreviewPlaceholder text={t("library:modelViewer.noPreview")} />;
   }
 

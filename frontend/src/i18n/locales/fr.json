@@ -6522,7 +6522,9 @@
       "addedToFavorites": "« {{name}} » ajouté aux favoris",
       "removedFromFavorites": "« {{name}} » retiré des favoris",
       "importedFrom": "Importé depuis {{provider}}",
-      "uploadedDirectly": "Téléversé directement sur Thingport"
+      "uploadedDirectly": "Téléversé directement sur Thingport",
+      "kindScript": "Script",
+      "kindCad": "CAO"
     },
     "linkSource": {
       "action": "Lier à un fournisseur",
@@ -7153,7 +7155,8 @@
         "remember": "Retenir pour {{slicer}}",
         "changeLater": "modifiable dans Configuration",
         "open": "Ouvrir"
-      }
+      },
+      "addPictures": "Ajouter des images"
     },
     "supporting": {
       "title": "Fichiers annexes",

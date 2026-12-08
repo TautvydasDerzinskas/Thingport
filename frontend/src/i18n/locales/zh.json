@@ -6049,7 +6049,9 @@
       "addedToFavorites": "已将“{{name}}”加入收藏",
       "removedFromFavorites": "已将“{{name}}”移出收藏",
       "importedFrom": "导入自 {{provider}}",
-      "uploadedDirectly": "直接上传到 Thingport"
+      "uploadedDirectly": "直接上传到 Thingport",
+      "kindScript": "脚本",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "关联到模型网站",
@@ -6642,7 +6644,8 @@
         "remember": "为 {{slicer}} 记住此选择",
         "changeLater": "可在“配置”中更改",
         "open": "打开"
-      }
+      },
+      "addPictures": "添加图片"
     },
     "supporting": {
       "title": "附加文件",

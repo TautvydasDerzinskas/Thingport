@@ -6548,7 +6548,8 @@
         "remember": "Запомнить для {{slicer}}",
         "changeLater": "изменить можно в настройках",
         "open": "Открыть"
-      }
+      },
+      "addPictures": "Добавить изображения"
     },
     "supporting": {
       "title": "Вспомогательные файлы",
@@ -8527,7 +8528,9 @@
       "addedToFavorites": "Добавлен \"{{name}}\" в избранное.",
       "removedFromFavorites": "Удален объект \"{{name}}\" из избранного.",
       "importedFrom": "Импортировано из {{provider}}.",
-      "uploadedDirectly": "Загружено непосредственно в Thingport."
+      "uploadedDirectly": "Загружено непосредственно в Thingport.",
+      "kindScript": "Скрипт",
+      "kindCad": "САПР"
     },
     "sort": {
       "newest": "Новые",

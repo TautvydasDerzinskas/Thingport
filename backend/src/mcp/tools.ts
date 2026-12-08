@@ -113,6 +113,15 @@ function modelSummary(ctx: McpToolContext, print: PrintOut) {
     source: print.source_provider ? { provider: print.source_provider, url: print.source_url } : null,
     file_count: print.plates.length,
     supporting_file_count: print.supporting_file_count,
+    // What it stands on: a model with no plates is its scripts' or CAD files' (file_count 0).
+    primary_file: print.primary_file
+      ? {
+          id: print.primary_file.id,
+          name: print.primary_file.filename,
+          kind: print.primary_file.role,
+          content_kind: print.primary_file.content_kind,
+        }
+      : null,
     view_count: print.view_count,
     print_count: print.print_count,
     favorite: print.is_favorite,
@@ -135,7 +144,8 @@ const searchModels: McpToolDefinition = {
   description:
     "Search the library by words in a model's title, tags, creator or description. Also returns matching " +
     "collections and tags. Start here to find a model by what it is. " +
-    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; " +
+    "primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
   readOnly: true,
   inputSchema: {
     query: z.string().min(1).describe("Words to look for, e.g. 'benchy' or 'cable clip'."),
@@ -159,7 +169,8 @@ const listModels: McpToolDefinition = {
   description:
     "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether " +
     "they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. " +
-    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; " +
+    "primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
   readOnly: true,
   inputSchema: {
     query: z.string().optional().describe("Only models matching these words, as in search_models."),
@@ -1119,7 +1130,8 @@ const removeModelFile: McpToolDefinition = {
   title: "Remove a model file",
   description:
     "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from " +
-    "list_model_files. A model's only plate can't be removed. Only remove what the user asked to.",
+    "list_model_files. A model's only plate can't be removed, nor the last script or CAD file of a model with no " +
+    "plates. Only remove what the user asked to.",
   readOnly: false,
   destructive: true,
   inputSchema: {

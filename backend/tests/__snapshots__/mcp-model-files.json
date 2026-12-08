@@ -2,7 +2,7 @@
   {
     "name": "search_models",
     "title": "Search models",
-    "description": "Search the library by words in a model's title, tags, creator or description. Also returns matching collections and tags. Start here to find a model by what it is. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "description": "Search the library by words in a model's title, tags, creator or description. Also returns matching collections and tags. Start here to find a model by what it is. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
     "inputs": {
       "query": "Words to look for, e.g. 'benchy' or 'cable clip'.",
       "limit": "How many models to return, up to 25."
@@ -11,7 +11,7 @@
   {
     "name": "list_models",
     "title": "List models",
-    "description": "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "description": "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
     "inputs": {
       "query": "Only models matching these words, as in search_models.",
       "tags": "Only models that have every one of these tags.",
@@ -64,7 +64,7 @@
   {
     "name": "remove_model_file",
     "title": "Remove a model file",
-    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed. Only remove what the user asked to.",
+    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed, nor the last script or CAD file of a model with no plates. Only remove what the user asked to.",
     "inputs": {
       "model_id": "The model's id.",
       "file_id": "The file's id, from list_model_files."

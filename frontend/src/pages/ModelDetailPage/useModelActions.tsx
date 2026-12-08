@@ -48,7 +48,7 @@ import { folderLabel, shortNames } from "../../utils/fileFolders";
 import { adaptedInfo } from "./AdaptedInfoIcon";
 import AddToCollectionModal from "./AddToCollectionModal";
 import DownloadPickerDialog from "./DownloadPickerDialog";
-import EditModelModal from "./EditModelModal";
+import EditModelModal, { type EditSection } from "./EditModelModal";
 import FillGapsDialog from "./FillGapsDialog";
 import { fileRowText } from "./fileRowText";
 import type { ModelAction } from "./modelMenuLayout";
@@ -192,6 +192,8 @@ export function useModelActions({
   const sourceGaps = print.source_gaps ?? [];
   // Driven by ?edit=<id> so links and the back button open/close it.
   const editOpen = searchParams.get("edit") === print.id;
+  // ?section= opens it at one of its sections, as "Add pictures" does.
+  const editSection = (["files", "pictures"] as const).find((name) => name === searchParams.get("section"));
 
   useEffect(() => {
     let active = true;
@@ -237,6 +239,7 @@ export function useModelActions({
   const closeEdit = () => {
     const next = new URLSearchParams(searchParams);
     next.delete("edit");
+    next.delete("section");
     setSearchParams(next, { replace: true });
   };
 
@@ -710,6 +713,7 @@ export function useModelActions({
           onUnauthorized={onUnauthorized}
           onUpdated={(updated) => onUpdated?.(updated)}
           viewer={viewer}
+          initialSection={editSection satisfies EditSection | undefined}
         />
       )}
 

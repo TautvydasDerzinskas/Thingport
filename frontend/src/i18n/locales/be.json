@@ -6554,7 +6554,8 @@
         "remember": "Запомніць для {{slicer}}",
         "changeLater": "змяніць можна ў наладах",
         "open": "Адкрыць"
-      }
+      },
+      "addPictures": "Дадаць выявы"
     },
     "supporting": {
       "title": "Дапаможныя файлы",
@@ -8533,7 +8534,9 @@
       "addedToFavorites": "Дададзены \"{{name}}\" у абранае",
       "removedFromFavorites": "Выдалены \"{{name}}\" з абранага",
       "importedFrom": "Імпартавана з {{provider}}",
-      "uploadedDirectly": "Загружана непасрэдна ў Thingport"
+      "uploadedDirectly": "Загружана непасрэдна ў Thingport",
+      "kindScript": "Скрыпт",
+      "kindCad": "САПР"
     },
     "sort": {
       "newest": "Самы новы",

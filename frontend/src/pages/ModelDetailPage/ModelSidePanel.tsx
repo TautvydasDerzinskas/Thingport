@@ -35,7 +35,8 @@ import { onTopBarHeight, readTopBarHeight } from "../../utils/topBarHeight";
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import { importProviderInfo } from "../../constants/importProviders";
 import { useDownloadPrint } from "./useDownloadPrint";
-import { useOpenInSlicer } from "./useOpenInSlicer";
+import { useOpenInSlicer, type ModelFile } from "./useOpenInSlicer";
+import type { SlicerOption } from "../../constants/settingsOptions";
 import { useOpenInStudio } from "./useOpenInStudio";
 import { hasGeneratorScript, useCustomize } from "./useCustomize";
 import AdaptedOpenButton from "./AdaptedOpenButton";
@@ -138,6 +139,8 @@ type Props = {
 };
 
 /** The detail page's summary card, sticky while it fits in the window. */
+const NO_SLICERS: SlicerOption[] = [];
+
 export default function ModelSidePanel({
   print,
   collectionCount,
@@ -230,6 +233,20 @@ export default function ModelSidePanel({
   const adapted = useAdaptedOpen(print.id, slicerOption?.id ?? null, recordUse, onUnauthorized, recordDownload);
   // Opened from the button below rather than a menu, so there is no menu to close.
   const customize = useCustomize(print, onUnauthorized);
+  // A model that stands on a script or CAD file: its main button is about that file (3A), with no slicer or Send to.
+  const primary = print.primary_file;
+  const standAloneFile: ModelFile | null =
+    !selectedFile && primary && primary.role === "supporting"
+      ? {
+          key: `file:${primary.id}`,
+          url: primary.url,
+          filename: primary.filename,
+          launchFilename: primary.filename,
+          index: 0,
+          plate: null,
+          caps: primary.caps,
+        }
+      : null;
   // Another user's model, from one of their public collections.
   const owner = print.owner ?? null;
   const library = useCopyToLibrary(print, onUnauthorized, onUpdated);
@@ -636,13 +653,29 @@ export default function ModelSidePanel({
               sending={sendTo.sending}
             />
           )}
+          {standAloneFile && (
+            <OpenInSlicerButton
+              file={standAloneFile}
+              canOpen={false}
+              slicerOption={null}
+              slicerOptions={NO_SLICERS}
+              onOpened={() => undefined}
+              downloading={downloading}
+              onDownload={() => void downloadFile(standAloneFile)}
+              zipCount={zipFileCount}
+              onDownloadZip={() => void downloadAllZip()}
+              onCustomize={customize.available && standAloneFile.caps.customize ? customize.start : undefined}
+              toolCommands={toolCommands.commands}
+              onToolCommand={toolCommands.run}
+            />
+          )}
           <SendToButtons
             targets={sendTo.buttons}
             sending={sendTo.sending}
             onSend={(target) => void sendTo.send(target)}
           />
           {/* With no file there's no main button, so the commands on the whole model get one of their own. */}
-          {!selectedFile && toolCommands.commands.length > 0 && (
+          {!selectedFile && !standAloneFile && toolCommands.commands.length > 0 && (
             <ToolCommandsButton commands={toolCommands.commands} onRun={toolCommands.run} />
           )}
           {toolCommands.element}
