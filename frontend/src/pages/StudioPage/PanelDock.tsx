@@ -399,11 +399,14 @@ function PanelSplit({
 
 /** A panel opened over the view from its rail: it slides in at the view's edge and goes when a click lands elsewhere. */
 export function PeekFlyout({
+  id,
   side,
   size,
   onAway,
   children,
 }: {
+  /** The panel it shows, whose rail icon takes the focus back when Escape closes it. */
+  id: StudioPanelId;
   side: RailSide;
   size: number;
   onAway: () => void;
@@ -429,6 +432,8 @@ export function PeekFlyout({
           if (event.key !== "Escape") return;
           event.stopPropagation();
           onAway();
+          // The focused control goes with it: the icon that opened it has the focus back, so the keyboard isn't lost.
+          document.querySelector<HTMLElement>(`[data-dock-icon="${id}"]`)?.focus();
         }}
         sx={{
           position: "absolute",

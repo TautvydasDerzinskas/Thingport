@@ -1630,6 +1630,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
         return (
           <PeekFlyout
             key={id}
+            id={id}
             side={side}
             // Over the view, it shares the row with nothing: only the window limits it.
             size={Math.min(
