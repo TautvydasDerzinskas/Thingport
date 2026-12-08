@@ -3833,7 +3833,6 @@
       "subtitle": "Les sites depuis lesquels vous importez des modèles. Faites un clic droit sur l’un d’eux pour le connecter ou le déconnecter.",
       "connected": "Connecté",
       "publishOn": "La publication fonctionne",
-      "publishGrab": "Publication : ouvrez {{site}} connecté avec Thingport Grab, ou ajoutez la connexion depuis ce menu",
       "publishConnect": "Publication : connectez votre compte {{site}}",
       "connectedSites": "Connecté · {{sites}}",
       "notConnected": "Non connecté",
@@ -8404,7 +8403,6 @@
       "connect": {
         "publish": {
           "title": "Collez la connexion Printables",
-          "paste": "Coller la connexion",
           "save": "Enregistrer",
           "placeholder": "L'en-tête Cookie d'une requête printables.com connectée",
           "steps": [
@@ -8415,7 +8413,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables ne nécessite pas de clé, mais ses fichiers nécessitent votre connexion, que Thingport Grab envoie. Faites un clic droit pour la coller."
+        "notConnected": "Ses fichiers nécessitent votre connexion : ouvrez printables.com en étant connecté avec Thingport Grab, ou double-cliquez sur la vignette pour la coller.",
+        "expired": "Votre connexion a expiré : ouvrez printables.com en étant connecté avec Thingport Grab, ou double-cliquez sur la vignette pour en coller une nouvelle.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "Printables : ouvrez printables.com en étant connecté avec Thingport Grab, ou collez votre connexion dans Configuration → Fournisseurs"
       },
       "about": {
         "summary": "Le dépôt de modèles gratuit de Prusa Research, anciennement PrusaPrinters, avec des concours et des récompenses Prusameters. Ses fichiers fonctionnent sur toutes les imprimantes.",

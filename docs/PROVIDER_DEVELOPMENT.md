@@ -459,8 +459,8 @@ about AI (`aiGenerated`), and how it may go (`visibilities`: a `draft` left on t
 wizard checks a form against these before anything is sent, and the publish route again.
 
 Publishing uses the sign-in imports do. Where it came before imports needed one (Printables), it's a sign-in slot of
-its own, `publish`, which Thingport Grab sends like any other and imports read too: the site's tile stays connected
-without it, and its corner badge in Configuration → Providers says whether the sign-in works.
+its own, `publish`, which Thingport Grab sends like any other and imports read too. Its tile connects that one
+(`tileSlot` in `frontend/src/providers/overrides.ts`), so it reads as not connected without it.
 
 Its backend entry then has `publish` (`ProviderPublisher`, `services/publish/types.ts`): `options` (its categories and
 the Thingport licence ids it offers), `signedIn`, and `publish`, which sends one run. `services/publish/` does the rest:

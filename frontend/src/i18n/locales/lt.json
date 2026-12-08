@@ -3931,7 +3931,6 @@
       "subtitle": "Svetainės, iš kurių importuojate modelius. Spustelėkite dešiniuoju pelės mygtuku, kad prijungtumėte, atjungtumėte ar sužinotumėte daugiau.",
       "connected": "Prijungta",
       "publishOn": "Skelbti galima",
-      "publishGrab": "Skelbimas: atidarykite {{site}} prisijungę su Thingport Grab arba pridėkite prisijungimą per šį meniu",
       "publishConnect": "Skelbimas: prijunkite savo {{site}} paskyrą",
       "connectedSites": "Prijungta · {{sites}}",
       "notConnected": "Neprijungta",
@@ -8581,7 +8580,6 @@
       "connect": {
         "publish": {
           "title": "Įklijuokite Printables prisijungimą",
-          "paste": "Įklijuoti prisijungimą",
           "save": "Išsaugoti",
           "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
           "steps": [
@@ -8592,7 +8590,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables rakto nereikia, bet jos failams reikia jūsų prisijungimo, kurį nusiunčia Thingport Grab. Spustelėkite dešiniuoju mygtuku, kad jį įklijuotumėte."
+        "notConnected": "Jos failams reikia jūsų prisijungimo: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir jį įklijuokite.",
+        "expired": "Jūsų prisijungimas nebegalioja: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir įklijuokite naują.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Printables: atverkite printables.com prisijungę su Thingport Grab arba įklijuokite prisijungimą skiltyje Konfigūracija → Šaltiniai"
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",

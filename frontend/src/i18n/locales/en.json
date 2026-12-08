@@ -3650,7 +3650,6 @@
       "subtitle": "The sites you import models from. Right-click one to connect it, disconnect it or read about it.",
       "connected": "Connected",
       "publishOn": "Publishing works",
-      "publishGrab": "Publishing: open {{site}} signed in with Thingport Grab, or add the sign-in from this menu",
       "publishConnect": "Publishing: connect your {{site}} account",
       "connectedSites": "Connected · {{sites}}",
       "notConnected": "Not connected",
@@ -8050,7 +8049,6 @@
       "connect": {
         "publish": {
           "title": "Paste the Printables sign-in",
-          "paste": "Paste sign-in",
           "save": "Save",
           "placeholder": "The Cookie header of a signed-in printables.com request",
           "steps": [
@@ -8061,7 +8059,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables needs no key, but its files need your sign-in, which Thingport Grab sends. Right-click it to paste one."
+        "notConnected": "Its files need your sign-in: open printables.com signed in with Thingport Grab, or double-click the tile to paste one.",
+        "expired": "Your sign-in ran out: open printables.com signed in with Thingport Grab, or double-click the tile to paste a new one.",
+        "expiredStatus": "Sign-in ran out",
+        "disabledReason": "Printables: open printables.com signed in with Thingport Grab, or paste your sign-in in Configuration → Providers"
       },
       "about": {
         "summary": "Prusa Research's free model repository, formerly PrusaPrinters, with contests and Prusameters rewards. Its files work on any printer.",

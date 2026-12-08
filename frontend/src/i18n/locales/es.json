@@ -3820,7 +3820,6 @@
       "subtitle": "Los sitios desde los que importas modelos. Haz clic derecho en uno para conectarlo o desconectarlo.",
       "connected": "Conectado",
       "publishOn": "Publicar funciona",
-      "publishGrab": "Publicar: abre {{site}} con la sesión iniciada y Thingport Grab, o añade el inicio de sesión desde este menú",
       "publishConnect": "Publicar: conecta tu cuenta de {{site}}",
       "connectedSites": "Conectado · {{sites}}",
       "notConnected": "No conectado",
@@ -8391,7 +8390,6 @@
       "connect": {
         "publish": {
           "title": "Pega el inicio de sesión de Printables",
-          "paste": "Pegar inicio de sesión",
           "save": "Guardar",
           "placeholder": "La cabecera Cookie de una petición a printables.com con la sesión iniciada",
           "steps": [
@@ -8402,7 +8400,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables no necesita clave, pero sus archivos necesitan tu inicio de sesión, que envía Thingport Grab. Haz clic derecho para pegarlo."
+        "notConnected": "Sus archivos necesitan tu inicio de sesión: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegarlo.",
+        "expired": "Tu inicio de sesión ha caducado: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegar uno nuevo.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "Printables: abre printables.com con la sesión iniciada y Thingport Grab, o pega tu inicio de sesión en Configuración → Proveedores"
       },
       "about": {
         "summary": "El repositorio gratuito de modelos de Prusa Research, antes PrusaPrinters, con concursos y recompensas Prusameters. Sus archivos funcionan en cualquier impresora.",

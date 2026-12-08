@@ -27,9 +27,10 @@ sends.
 Printables hands a model's files only to signed-in users, or to its own pages after a Cloudflare Turnstile check that
 only a browser can pass. So to import, and to [publish your models](../features/publishing.md), Thingport needs your
 Printables sign-in: its `auth.access_token` cookie. Open printables.com signed in, with Thingport Grab, and Grab sends
-it. Or right-click Printables in **Configuration → Providers** and paste it there: the dialog's steps show where to
+it. Or double-click Printables in **Configuration → Providers** and paste it there: the form's steps show where to
 copy it from, the Cookie request header of any printables.com request in your browser's developer tools, which holds
-it. Its tile's corner badge turns from grey to coloured once the sign-in works.
+it. Its tile is grey until Thingport has a sign-in, coloured with a tick while it works, and shows a cross once it runs
+out.
 
 The sign-in lasts about two hours and only your browser can renew it. Grab sends it when you open Printables, and
 each new one the site renews while it's open, so an import started from a Printables page has a fresh one. An import

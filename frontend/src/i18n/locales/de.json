@@ -3650,7 +3650,6 @@
       "subtitle": "Die Plattformen, von denen du Modelle importierst. Klicke mit der rechten Maustaste auf eine, um sie zu verbinden, zu trennen oder mehr darüber zu lesen.",
       "connected": "Verbunden",
       "publishOn": "Veröffentlichen funktioniert",
-      "publishGrab": "Veröffentlichen: Öffne {{site}} angemeldet mit Thingport Grab, oder füge die Anmeldung über dieses Menü hinzu",
       "publishConnect": "Veröffentlichen: Verbinde dein {{site}}-Konto",
       "connectedSites": "Verbunden · {{sites}}",
       "notConnected": "Nicht verbunden",
@@ -8056,7 +8055,6 @@
       "connect": {
         "publish": {
           "title": "Printables-Anmeldung einfügen",
-          "paste": "Anmeldung einfügen",
           "save": "Speichern",
           "placeholder": "Der Cookie-Header einer angemeldeten printables.com-Anfrage",
           "steps": [
@@ -8067,7 +8065,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables braucht keinen Schlüssel, aber seine Dateien brauchen deine Anmeldung, die Thingport Grab sendet. Klicke mit der rechten Maustaste darauf, um sie einzufügen."
+        "notConnected": "Seine Dateien brauchen deine Anmeldung: Öffne printables.com angemeldet mit Thingport Grab oder doppelklicke auf die Kachel, um sie einzufügen.",
+        "expired": "Deine Anmeldung ist abgelaufen: Öffne printables.com angemeldet mit Thingport Grab oder doppelklicke auf die Kachel, um eine neue einzufügen.",
+        "expiredStatus": "Anmeldung abgelaufen",
+        "disabledReason": "Printables: Öffne printables.com angemeldet mit Thingport Grab oder füge deine Anmeldung unter Konfiguration → Plattformen ein"
       },
       "about": {
         "summary": "Das kostenlose Modellarchiv von Prusa Research, früher PrusaPrinters, mit Wettbewerben und Prusameter-Belohnungen. Die Dateien funktionieren auf jedem Drucker.",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderState } from "../api/providers";
-import { sitesOnInstance } from "./overrides";
+import { expiredSite, providerReady, signInStatus, sitesOnInstance, tileSlot } from "./overrides";
 
 // Which of a provider's sites the panel offers, connects and forgets: those the instance keeps a sign-in for.
 const SITES = [{ slot: "default" }, { slot: "cn" }];
@@ -21,5 +21,27 @@ describe("a provider's sites on the instance", () => {
 
   it("keeps the main site while the instance hasn't said", () => {
     expect(sitesOnInstance(SITES, undefined)).toEqual([{ slot: "default" }]);
+  });
+});
+
+describe("Printables' tile", () => {
+  const printables = (status: "connected" | "expired" | "disconnected"): ProviderState => ({
+    id: "printables",
+    enabled: true,
+    slots: { publish: { status, account: null } },
+  });
+
+  it("connects the sign-in its files need, stored as publish from when only publishing did", () => {
+    expect(tileSlot("printables")).toBe("publish");
+    expect(signInStatus(printables("disconnected"))).toBe("disconnected");
+    expect(providerReady(printables("disconnected"))).toBe(false);
+    expect(providerReady(printables("connected"))).toBe(true);
+    // Its words for running out are its main site's.
+    expect(expiredSite(printables("expired"))).toBe("default");
+  });
+
+  it("leaves a provider with no sign-in at all ready", () => {
+    expect(tileSlot("owlcad")).toBe("default");
+    expect(providerReady({ id: "owlcad", enabled: true, slots: {} })).toBe(true);
   });
 });

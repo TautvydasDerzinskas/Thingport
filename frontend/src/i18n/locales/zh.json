@@ -3482,7 +3482,6 @@
       "subtitle": "你导入模型的来源网站。右键单击某个网站可连接、断开连接或查看介绍。",
       "connected": "已连接",
       "publishOn": "可以发布",
-      "publishGrab": "发布：使用 Thingport Grab 在登录状态下打开 {{site}}，或通过此菜单添加登录信息",
       "publishConnect": "发布：连接你的 {{site}} 账号",
       "connectedSites": "已连接 · {{sites}}",
       "notConnected": "未连接",
@@ -7715,7 +7714,6 @@
       "connect": {
         "publish": {
           "title": "粘贴 Printables 登录信息",
-          "paste": "粘贴登录信息",
           "save": "保存",
           "placeholder": "已登录的 printables.com 请求的 Cookie 头",
           "steps": [
@@ -7726,7 +7724,10 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables 无需密钥，但其文件需要你的登录信息，由 Thingport Grab 发送。右键点击即可粘贴。"
+        "notConnected": "其文件需要你的登录信息：请在装有 Thingport Grab 的浏览器中以登录状态打开 printables.com，或双击卡片粘贴登录信息。",
+        "expired": "你的登录信息已过期：请在装有 Thingport Grab 的浏览器中以登录状态打开 printables.com，或双击卡片粘贴新的登录信息。",
+        "expiredStatus": "登录信息已过期",
+        "disabledReason": "Printables：请在装有 Thingport Grab 的浏览器中以登录状态打开 printables.com，或在“配置 → 模型网站”中粘贴登录信息"
       },
       "about": {
         "summary": "Prusa Research 的免费模型库，前身为 PrusaPrinters，设有比赛和 Prusameters 奖励。其文件适用于任何打印机。",
