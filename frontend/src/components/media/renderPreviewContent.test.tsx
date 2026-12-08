@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@mui/material/styles";
 import { describe, expect, it, vi } from "vitest";
-import type { Print } from "../../api/prints";
+import type { ContentKind, Print } from "../../api/prints";
 import { buildTheme } from "../../theme";
 import { renderPreviewContent } from "./renderPreviewContent";
 
@@ -14,15 +14,35 @@ vi.mock("./ModelViewer/ModelSnapshot", () => ({ ModelSnapshot: () => null }));
 const t = ((key: string) => key) as unknown as TFunction;
 
 /** A model whose one plate is `filename`, with the thumbnail its file gave it. */
-const model = (filename: string, contentKind: string, gallery: number) =>
-  ({
-    id: "m1",
-    name: "Model",
-    title: "Model",
-    thumb_url: "thumbs/plate.png",
-    preview_images: Array.from({ length: gallery }, (_, at) => ({ url: `pictures/${at}.png` })),
-    plates: [{ id: "p1", filename, url: `files/${filename}`, content_kind: contentKind }],
-  }) as unknown as Print;
+const model = (filename: string, contentKind: ContentKind, gallery: number): Print => ({
+  id: "m1",
+  name: "Model",
+  title: "Model",
+  tags: [],
+  created_at: "2026-12-01T00:00:00.000Z",
+  thumb_url: "thumbs/plate.png",
+  preview_images: Array.from({ length: gallery }, (_, at) => ({
+    id: `i${at}`,
+    position: at,
+    url: `pictures/${at}.png`,
+  })),
+  plates: [
+    {
+      id: "p1",
+      print_id: "m1",
+      position: 0,
+      filename,
+      mime: "application/octet-stream",
+      size: 1,
+      url: `files/${filename}`,
+      content_kind: contentKind,
+    },
+  ],
+  supporting_file_count: 0,
+  view_count: 0,
+  print_count: 0,
+  is_favorite: false,
+});
 
 const card = (print: Print) =>
   renderToStaticMarkup(
