@@ -196,7 +196,12 @@ function addFilesTo(
   print: Print,
   files: (UploadedFile & { kind?: FileKind })[],
 ): Promise<{ plates: number; files: number }> {
-  return withModel(print.id, "add-files", (lane) => addFilesIn(lane, userId, print, files));
+  return withModel(print.id, "add-files", async (lane) => {
+    // Read again in the turn: a rename that moved the model's files meanwhile names the plates' folder now.
+    const now = await prisma.print.findUnique({ where: { id: print.id } });
+    if (!now) throw new HttpError(404, "Print not found");
+    return addFilesIn(lane, userId, now, files);
+  });
 }
 
 async function addFilesIn(

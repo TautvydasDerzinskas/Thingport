@@ -78,6 +78,7 @@ import {
 import { generateModelPreviewGlb, canRenderModelImage } from "./modelPreviewCache";
 import { generateCardRender } from "./previewImageService";
 import { deleteAdapted3mfs } from "./adapted3mfCache";
+import { printAssetHome } from "./modelAssets";
 import { storePlateFormat } from "./threeMfFormat";
 import { getPreviewMode } from "./settingsService";
 import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
@@ -94,6 +95,7 @@ import {
   refillFileRowIn,
   saveFileFromTempIn,
   stageSupportingFile,
+  markSharedFileRow,
   type StagedFile,
 } from "./printFileService";
 import { importingQuietly } from "../utils/quietImport";
@@ -583,6 +585,8 @@ export async function keepGeneratorScriptsIn(
       });
       stored.add(key);
     } catch (err) {
+      // As for a refill: a save whose outcome is still unread is the caller's to answer, not a script left out.
+      if (err instanceof OperationUnsettledError) throw err;
       console.warn(`Couldn't keep the generator script ${input.filename}:`, err);
     }
   }
@@ -1155,18 +1159,7 @@ async function markSharedPlate(plate: Plate, staged: StagedPlate | undefined): P
 
 /** The same for a supporting file saved in a new model's create. */
 async function markSharedFile({ staged, rowId }: KeptFile): Promise<void> {
-  if (!rowId || !staged.shared || !staged.contentSha256) return;
-  try {
-    const now = await prisma.printFile.findUnique({ where: { id: rowId } });
-    if (!now) return;
-    const marker = await reuseMarker(managedPrintFilePath(now), true, staged.contentSha256);
-    if (!Object.keys(marker).length) return;
-    await withModel(now.printId, "reuse-marker", (lane) =>
-      lane.tx((tx) => tx.printFile.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
-    );
-  } catch (error) {
-    log.warn("couldn't record that a supporting file shares a stored copy", { file: rowId, error });
-  }
+  if (rowId) await markSharedFileRow(rowId, staged);
 }
 
 /** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. A writer adding plates
@@ -1407,20 +1400,19 @@ async function createPlateIdempotently(
 
 /** Removes one of the model's plates and its file. The only plate goes only while a script or CAD file stays (Q1):
  *  otherwise the model is deleted instead. */
-export async function removePlate(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
+export async function removePlate(print: Pick<Print, "id">, plateId: string): Promise<void> {
   // A rename moves its files after its names commit, in its turn: so the file this row names is the one removed.
   await withModel(print.id, "remove-plate", (lane) => removePlateIn(lane, print, plateId));
 }
 
 /** removePlate, in a turn of the model's lane. */
-export async function removePlateIn(
-  lane: Lane,
-  print: Pick<Print, "id" | "assetsPath">,
-  plateId: string,
-): Promise<void> {
+export async function removePlateIn(lane: Lane, print: Pick<Print, "id">, plateId: string): Promise<void> {
   assertLane(lane, print.id);
   const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
   if (!row) throw new HttpError(404, "Plate not found");
+  // Its pictures' folder, read in the turn, where no rename moves it, and before the rows commit, so nothing read after
+  // them can fail a removal that went through. The caller's copy may be from before a rename moved it.
+  const home = await printAssetHome(print.id);
   // Its file goes once the rows commit (Journal 5): a failure leaves the plates as they were. A tool's plate reads the
   // tool's file, which stays.
   await removeWithRows(lane, print.id, "remove-plate", row.sourcePath ? [] : [managedPlatePath(row)], async (tx) => {
@@ -1448,7 +1440,7 @@ export async function removePlateIn(
   await deleteAdapted3mfs(row.id).catch((error: unknown) =>
     log.warn("couldn't remove a removed plate's adapted copies", { plate: row.id, error }),
   );
-  await removePlatePictures(row.id, print.assetsPath);
+  await removePlatePictures(row.id, home);
   if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
 }
 

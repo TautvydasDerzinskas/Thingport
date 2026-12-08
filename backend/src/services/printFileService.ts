@@ -94,9 +94,11 @@ export async function saveFileFromTemp(
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
     // Answered with the row its commit wrote: nothing read after it can make a save that went through look failed.
-    return await withModel(printId, "save-file", (lane) =>
+    const saved = await withModel(printId, "save-file", (lane) =>
       saveStagedFileIn(lane, userId, printId, staged, contentType, options),
     );
+    await markSharedFileRow(saved.id, staged);
+    return saved;
   } finally {
     await staged.dispose();
   }
@@ -115,9 +117,11 @@ export async function saveFile(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    return await withModel(printId, "save-file", (lane) =>
+    const saved = await withModel(printId, "save-file", (lane) =>
       saveStagedFileIn(lane, userId, printId, staged, contentType, options),
     );
+    await markSharedFileRow(saved.id, staged);
+    return saved;
   } finally {
     await staged.dispose();
   }
@@ -140,6 +144,27 @@ export type SaveFileOptions = {
   plateKey?: string;
 };
 
+/** A shared supporting file is checked against its hash after its turn, as the check reads the whole file (Lane 4), and
+ *  the check recorded in a short turn of its own while the row still names that file. Best-effort: the marker only
+ *  spares a later check. */
+export async function markSharedFileRow(
+  rowId: string,
+  { shared, contentSha256 }: Pick<StagedFile, "shared" | "contentSha256">,
+): Promise<void> {
+  if (!shared || !contentSha256) return;
+  try {
+    const now = await prisma.printFile.findUnique({ where: { id: rowId } });
+    if (!now) return;
+    const marker = await reuseMarker(managedPrintFilePath(now), true, contentSha256);
+    if (!Object.keys(marker).length) return;
+    await withModel(now.printId, "reuse-marker", (lane) =>
+      lane.tx((tx) => tx.printFile.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
+    );
+  } catch (error) {
+    log.warn("couldn't record that a supporting file shares a stored copy", { file: rowId, error });
+  }
+}
+
 async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
   if (!print) throw new HttpError(404, "Print not found");
@@ -160,7 +185,10 @@ export async function saveFileFromTempIn(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    return await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+    const saved = await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+    const { shared, contentSha256 } = staged;
+    lane.afterCommit("reuse marker", () => markSharedFileRow(saved.id, { shared, contentSha256 }));
+    return saved;
   } finally {
     await staged.dispose();
   }
@@ -295,7 +323,6 @@ async function saveStagedFileIn(
     // or lost.
     throw await abandon(op, err);
   }
-  const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
   const placedPath = path.relative(STORAGE, placed);
   const saved = await commit(
     op,
@@ -310,7 +337,6 @@ async function saveStagedFileIn(
           storagePath: placedPath,
           size: staged.size,
           contentSha256: staged.contentSha256,
-          ...marker,
           metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
         },
       });

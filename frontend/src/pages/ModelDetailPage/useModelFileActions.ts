@@ -5,6 +5,7 @@ import {
   FilesRefusedError,
   outcomeUnknown,
   PlateSetChangedError,
+  PrintApiError,
   printsApi,
   type AddedFileResult,
   type ContentKind,
@@ -21,6 +22,7 @@ type Target = { id: string; name: string };
 export function addedToastText(
   results: AddedFileResult[],
   t: (key: string, options?: Record<string, unknown>) => string,
+  platesAfter: number,
 ): { message: string; severity: "success" | "warning" | "error"; undoPlate: Target | null } {
   const added = results.filter((result) => result.ok);
   const failed = results.filter((result) => !result.ok);
@@ -48,8 +50,8 @@ export function addedToastText(
   return {
     message: parts.join(". "),
     severity: failed.length === 0 ? "success" : added.length ? "warning" : "error",
-    // Undo only where it can't be mistaken for one of several.
-    undoPlate: results.length === 1 ? undoPlate : null,
+    // Undo only where it can't be mistaken for one of several, and not for the model's only plate, which stays one.
+    undoPlate: results.length === 1 && platesAfter > 1 ? undoPlate : null,
   };
 }
 
@@ -92,12 +94,19 @@ export async function sendPlateOrder(
   }
 }
 
+/** A refused change that may be saved all the same: its names are, though a file didn't move (`rename_unfinished`), or
+ *  its outcome is still being settled (`still_settling`). */
+export function maybeSaved(error: unknown): boolean {
+  return error instanceof PrintApiError && (error.code === "rename_unfinished" || error.code === "still_settling");
+}
+
 const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 
 /** Whether a supporting file can move to the model files, as the server takes one: a mesh, laser or sliced file, or
- *  an F3D, the one CAD file that can be a plate, and never junk ("._part.f3d"). */
+ *  an F3D, the one CAD file that can be a plate, and never junk ("._part.f3d") or a .gltf, which needs the files it
+ *  names and is packed into a GLB only as it arrives. */
 export function canBePlate(file: { kind?: ContentKind | null; name: string }): boolean {
-  if (file.kind === "junk") return false;
+  if (file.kind === "junk" || file.name.toLowerCase().endsWith(".gltf")) return false;
   return (!!file.kind && PLATE_KINDS.has(file.kind)) || file.name.toLowerCase().endsWith(".f3d");
 }
 
@@ -292,16 +301,26 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     [onUnauthorized, showToast, t],
   );
 
+  /** After a refusal that may have saved all the same, the model as the server has it now. */
+  const rereadIfSaved = useCallback(
+    async (error: unknown) => {
+      // A read that fails leaves the page as it was, and the refusal is shown either way.
+      if (maybeSaved(error)) await printsApi.get(print.id).then(onUpdated, () => undefined);
+    },
+    [print.id, onUpdated],
+  );
+
   const change = useCallback(
     async (file: Target, role: ModelFileRole, done: string) => {
       try {
         onUpdated(await modelAfter(print.id, await printsApi.changeFile(print.id, file.id, { role })));
         showToast({ message: done });
       } catch (error) {
+        await rereadIfSaved(error);
         failed(error);
       }
     },
-    [print.id, onUpdated, showToast, failed],
+    [print.id, onUpdated, showToast, failed, rereadIfSaved],
   );
 
   const add = useCallback(
@@ -317,9 +336,10 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
           { view: view.current },
         );
         const { results } = answer;
-        onUpdated(await modelAfter(print.id, answer));
+        const after = await modelAfter(print.id, answer);
+        onUpdated(after);
         if (eachOutcomeKnown(results)) settle();
-        const toast = addedToastText(results, t);
+        const toast = addedToastText(results, t, after.plates.length);
         const undo = toast.undoPlate;
         showToast({
           message: toast.message,
@@ -351,10 +371,11 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
         onUpdated(await modelAfter(print.id, await printsApi.changeFile(print.id, file.id, { name })));
       } catch (error) {
         if (error instanceof UnauthorizedError) onUnauthorized?.();
+        await rereadIfSaved(error);
         throw error;
       }
     },
-    [print.id, onUpdated, onUnauthorized],
+    [print.id, onUpdated, onUnauthorized, rereadIfSaved],
   );
 
   const remove = useCallback(
