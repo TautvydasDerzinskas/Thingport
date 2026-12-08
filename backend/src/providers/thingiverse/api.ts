@@ -256,7 +256,10 @@ export async function resolveThingiverseThingFromPage(
   accessToken: string,
 ): Promise<ThingiverseThingResolution | null> {
   if (!isRecord(detail) || String(detail.id) !== thingId) return null;
-  return thingiverseThingFrom(thingId, detail, accessToken, assetUrls(true));
+  const resolved = await thingiverseThingFrom(thingId, detail, accessToken, assetUrls(true));
+  // Client-supplied, so its author may create their record but never rewrites one, as MakerWorld's from Grab.
+  if (resolved.meta.author) resolved.meta.author = { ...resolved.meta.author, unverified: true };
+  return resolved;
 }
 
 async function thingiverseThingFrom(

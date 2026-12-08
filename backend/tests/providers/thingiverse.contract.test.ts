@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { prisma } from "../../src/db";
 import { readConnection, writeConnection } from "../../src/providers/connections";
+import { buildAuthorId } from "../../src/services/authorService";
+import { createNotification } from "../../src/services/notificationService";
 import { thingiverseAccountConnection } from "../../src/providers/thingiverse/account";
 import { thingiverseConnection } from "../../src/providers/thingiverse/connection";
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
@@ -201,6 +204,51 @@ describe("an NSFW Thing (#470)", () => {
     expect(stub.callsTo("cdn.thingiverse.com").map((c) => c.url.pathname.split("/").pop())).toEqual(
       expect.arrayContaining(["body.stl", "wheels.stl"]),
     );
+  });
+
+  it("never lets the Thing Grab sent rewrite its author's record", async () => {
+    await spec.connect(ctx.userId);
+    const id = buildAuthorId("thingiverse", "424242");
+    const kept = { name: "TestCreator", sourceName: "TestCreator", links: ["https://www.thingiverse.com/TestCreator"] };
+    await prisma.author.upsert({
+      where: { id },
+      create: { id, provider: "thingiverse", externalId: "424242", ...kept },
+      update: kept,
+    });
+    try {
+      const thing = loadFixture("thingiverse", "thing");
+      thing.creator = { ...thing.creator, name: "Someone Else", public_url: "https://evil.example/me" };
+      ctx.stub("nsfw");
+      expectStatus(await ctx.importUrl(undefined, { thingiverse_thing: thing }), 200);
+      const [print] = await ctx.prints();
+      expect(print.authorId).toBe(id);
+      expect(
+        await prisma.author.findUnique({ where: { id }, select: { name: true, sourceName: true, links: true } }),
+      ).toEqual(kept);
+    } finally {
+      await prisma.author.deleteMany({ where: { id } });
+    }
+  });
+
+  it("takes back the first try's failure once Grab's second try imports it", async () => {
+    await spec.connect(ctx.userId);
+    await prisma.notification.deleteMany({ where: { userId: ctx.userId } });
+    const otherLink = "https://www.thingiverse.com/thing:1";
+    await createNotification(ctx.userId, {
+      type: "import",
+      title: "Couldn't import a model",
+      message: { key: "importFailed" },
+      externalUrl: otherLink,
+    });
+    ctx.stub("nsfw");
+    expectStatus(await ctx.importUrl(), 403);
+    expectStatus(await ctx.importUrl(undefined, { thingiverse_thing: loadFixture("thingiverse", "thing") }), 200);
+    const [print] = await ctx.prints();
+    const notes = await prisma.notification.findMany({ where: { userId: ctx.userId } });
+    expect(notes.filter((note) => note.title === "Couldn't import a model").map((note) => note.externalUrl)).toEqual([
+      otherLink,
+    ]);
+    expect(notes.filter((note) => note.internalPath === `/models/${print.id}`)).toHaveLength(1);
   });
 
   it("doesn't take a Thing from Grab that isn't the one linked", async () => {

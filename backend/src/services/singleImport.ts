@@ -51,11 +51,13 @@ export async function importAndDescribe(
   const importOutcome = result.alreadyImported ? "already_imported" : result.profileAdded ? "profile_added" : "created";
   void createLog({ userId, action: "model_imported", targetId: print.id, details: { name: print.name, url } });
   if (body.notify !== false) {
-    await notifySingleImport(userId, url, {
-      printId: print.id,
-      name: print.title || print.name,
-      outcome: importOutcome,
-    }).catch((e) => console.error("Import notification failed:", e));
+    await notifySingleImport(
+      userId,
+      url,
+      { printId: print.id, name: print.title || print.name, outcome: importOutcome },
+      // Grab's second try of a Thing the first couldn't read (#470): the first's failure isn't how it ended.
+      { replacesFailure: Boolean(body.thingiverse_thing) },
+    ).catch((e) => console.error("Import notification failed:", e));
   }
   // Its files too, so a model that stands on a script or CAD file answers with it as its primary file.
   const files = await prisma.printFile.findMany({ where: { printId: print.id } });
