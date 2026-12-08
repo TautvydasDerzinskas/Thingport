@@ -1,4 +1,6 @@
 import { useCallback, useState } from "react";
+import { useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { DEFAULT_LAYOUT, layoutFromEarlier, parseLayout, type PanelLayout } from "./panelLayout";
 
 // Studio's panel layout as this browser keeps it.
@@ -11,7 +13,7 @@ const EARLIER_KEYS = {
   parametersPinned: "thingport_studio_parameters_pinned",
 };
 
-function storedLayout(): PanelLayout {
+function storedLayout(phone: boolean): PanelLayout {
   try {
     const kept = parseLayout(JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "null"));
     if (kept) return kept;
@@ -25,7 +27,7 @@ function storedLayout(): PanelLayout {
     } catch {
       // Unreadable: those panels show, as they did.
     }
-    const layout = layoutFromEarlier({ panels: earlier, rightTab, parametersPinned });
+    const layout = layoutFromEarlier({ panels: earlier, rightTab, parametersPinned, phone });
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
     for (const key of Object.values(EARLIER_KEYS)) window.localStorage.removeItem(key);
     return layout;
@@ -36,7 +38,9 @@ function storedLayout(): PanelLayout {
 
 /** The layout, and a change to it that this browser keeps; a change is a function of the layout as it is then. */
 export function useStudioPanels() {
-  const [layout, setLayout] = useState(storedLayout);
+  // Read once, for what was kept from before panels moved: Parameters was a tab unpinned on a phone.
+  const phone = !useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
+  const [layout, setLayout] = useState(() => storedLayout(phone));
   const change = useCallback((next: (layout: PanelLayout) => PanelLayout) => {
     setLayout((prev) => {
       const changed = next(prev);

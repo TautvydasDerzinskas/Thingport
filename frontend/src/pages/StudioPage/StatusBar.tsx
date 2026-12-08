@@ -155,7 +155,16 @@ export default function StatusBar({
         {panels.map(({ id, label, open }) => {
           const Icon = PANEL_ICONS[id];
           return (
-            <MenuItem key={id} role="menuitemcheckbox" aria-checked={open} onClick={() => onTogglePanel(id)}>
+            <MenuItem
+              key={id}
+              role="menuitemcheckbox"
+              aria-checked={open}
+              // Closed first: a panel opening over the view would take a click on it for one away, through the menu.
+              onClick={() => {
+                setPanelMenu(null);
+                onTogglePanel(id);
+              }}
+            >
               <ListItemIcon>
                 <Icon fontSize="small" sx={(theme) => ({ color: panelColor(theme, id) })} />
               </ListItemIcon>

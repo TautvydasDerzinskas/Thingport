@@ -16,21 +16,22 @@ Its **Recent** list jumps to the three designs you edited last.
 The toolbar's **Save** menu is available in both modes. The **Edit** button (the pencil) shows the editing tools,
 the side panels and the status bar. You can turn the view and use the undo and redo shortcuts in either mode.
 
-Each side panel (**Profiles**, **Properties**, **Print** and **Parameters**) has a coloured icon on a rail at the edge
-of the view: click it to open or fold the panel, or use the panels button at the right of the status bar. In Edit mode
-you can arrange them:
+In Edit mode on a wide screen, each side panel (**Profiles**, **Properties**, **Print** and **Parameters**) has a
+coloured icon on a rail at the edge of the view: click it to open or fold the panel, or use the panels button at the
+right of the status bar. On a phone the panels stack under the view, each folding to a row you tap to open it, and the
+status bar's panels button works there too. On a wide screen you can arrange them:
 
 - Drag an icon, or the grip in a panel's header, to the left, right or bottom rail, or onto the view to float the panel
   as a window. Drag a window's header back onto a rail to dock it. Panels on the left or right stack; drag the line
   between two to share the height. On the bottom rail they sit side by side, and the line shares the width.
 - The pin in a panel's header keeps it beside its rail. Unpinned, it opens over the view and closes on a click
   elsewhere or <kbd>Esc</kbd>.
-- The **⋮** menu in a panel's header does all of this from the keyboard, and **Reset layout** there, or in the status
-  bar's panels menu, puts every panel back.
+- The **⋮** menu in a panel's header pins, unpins, floats or moves it to another rail, from the keyboard too, and
+  **Reset layout** there, or in the status bar's panels menu, puts every panel back.
 - Drag the pill on a side's edge to resize it, or focus it and use the arrow keys; double-click it for the default size.
+  The line between two panels takes the arrow keys the same way.
 
-Studio keeps the layout, sizes included, in this browser. Out of Edit mode only **Profiles** shows, and on a phone the
-panels stack under the view.
+Studio keeps the layout, sizes and window places included, in this browser. Out of Edit mode only **Profiles** shows.
 
 ### Plates, colors, and export
 
@@ -41,7 +42,8 @@ panels stack under the view.
 
 The **Profiles** panel lists each plate with its objects nested underneath, under the print profile it belongs to.
 Each print profile is a box holding its plates; its header shows the preset, the material and the filament colours,
-and the box holding the plate in view is edged in orange. Click a plate name to show it in the viewport. In Edit mode,
+and the box of the profile **Print** shows is edged in orange: the one holding the plate in view, or a profile with no
+plates that you clicked. Click a plate name to show it in the viewport. In Edit mode,
 double-click a profile or a plate (or press <kbd>Enter</kbd> on it) to open its **Print** settings, and double-click an
 object to open it in **Properties**; an open panel follows a single click. In Edit mode, use **Add plate** in the panel header or the actions menu on a plate to rename it or
 delete it with everything on it, after a confirmation (undo brings it back). Expand an object to see the features it was built from. For multi-plate designs, the panel

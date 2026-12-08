@@ -479,8 +479,8 @@ function BranchItem({
                 borderRadius: 2,
                 fontWeight: 600,
                 color: panelTextColor(theme, "print"),
+                // Not dimmed with a hidden profile's name: the eye says it's hidden, and the tag stays readable.
                 bgcolor: alpha(theme.thingport.studioPanels.print, 0.12),
-                opacity: hidden ? 0.5 : 1,
               })}
             >
               {tag}

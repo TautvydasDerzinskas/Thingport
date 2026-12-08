@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { alpha, keyframes } from "@mui/material/styles";
@@ -11,7 +11,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ResizeHandle from "../../components/ResizeHandle";
 import { PANEL_ICONS, panelColor } from "./panelIcons";
-import { STUDIO_PANELS, type RailSide, type StudioPanelId } from "./panelLayout";
+import { shares, STUDIO_PANELS, type RailSide, type StudioPanelId } from "./panelLayout";
 import type { PanelDrag } from "./usePanelDrag";
 
 // The pieces Studio's panels are placed with in edit mode: the rails their icons sit on, the docked sides beside the
@@ -242,6 +242,7 @@ export function DockColumn({ side, size, min, max, defaultSize, onSize, panels, 
   const { t } = useTranslation("app");
   const across = side === "bottom";
   const label = panels.map((panel) => panel.label).join(", ");
+  const parts = shares(panels.map((panel) => panel.weight));
   return (
     <Box
       data-dock-column={side}
@@ -287,7 +288,7 @@ export function DockColumn({ side, size, min, max, defaultSize, onSize, panels, 
           <Box
             data-dock-panel={panel.id}
             sx={{
-              flex: `${panel.weight} 1 0`,
+              flex: `${parts[index]} 1 0`,
               minWidth: 0,
               minHeight: 0,
               display: "flex",
@@ -342,6 +343,10 @@ function PanelSplit({
       role="separator"
       aria-orientation={across ? "vertical" : "horizontal"}
       aria-label={label}
+      // Where it stands: the first panel's part of the room the two share, in percent.
+      aria-valuenow={Math.round(shares(weights)[0] * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
       tabIndex={0}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -405,10 +410,20 @@ export function PeekFlyout({
   children: React.ReactNode;
 }) {
   const across = side === "bottom";
+  // A press that starts in it isn't a click elsewhere, wherever it's let go: a select in it opens its list under the
+  // pointer, so the click lands outside, on the list's backdrop. Each press starts outside until it reaches it.
+  const pressedIn = useRef(false);
+  useEffect(() => {
+    const reset = () => (pressedIn.current = false);
+    document.addEventListener("pointerdown", reset, true);
+    return () => document.removeEventListener("pointerdown", reset, true);
+  }, []);
   return (
-    <ClickAwayListener onClickAway={onAway}>
+    <ClickAwayListener onClickAway={() => !pressedIn.current && onAway()}>
       <Paper
         elevation={8}
+        // Through portals too, so a press in its select's list counts as in it.
+        onPointerDownCapture={() => (pressedIn.current = true)}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();

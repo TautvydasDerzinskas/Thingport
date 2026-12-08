@@ -14,6 +14,7 @@ import {
   dockWidths,
   setRailSize,
   setWeights,
+  shares,
   STUDIO_PANELS,
 } from "./panelLayout";
 
@@ -145,6 +146,10 @@ describe("panel layout", () => {
     const floating = layoutFromEarlier({ rightTab: "parameters", parametersPinned: "false" });
     expect(floating.panels.parameters).toMatchObject({ mode: "floating", open: false });
     expect(floating.panels.properties.open).toBe(true);
+    // On a phone it was a tab unpinned too, so it stays the one open there; it floats on a wider screen, as it did.
+    const phone = layoutFromEarlier({ rightTab: "parameters", parametersPinned: null, phone: true });
+    expect(phone.panels.parameters).toMatchObject({ mode: "floating", open: true });
+    expect(phone.panels.properties.open).toBe(false);
   });
 });
 
@@ -199,5 +204,14 @@ describe("resizeSide", () => {
   it("leaves the other side alone when it shows its whole width, and the bottom side alone always", () => {
     expect(resizeSide(squeezed, "right", 300, 480).sizes).toMatchObject({ left: 480, right: 300 });
     expect(resizeSide(squeezed, "bottom", 300).sizes).toMatchObject({ left: 480, right: 480, bottom: 300 });
+  });
+});
+
+describe("shares", () => {
+  it("gives the panels open on a rail its whole room between them, in the parts their weights say", () => {
+    expect(shares([0.4, 1.6])).toEqual([0.2, 0.8]);
+    // Print closed: Properties, kept at 0.4, fills the room alone.
+    expect(shares([0.4])).toEqual([1]);
+    expect(shares([1, 1, 2])).toEqual([0.25, 0.25, 0.5]);
   });
 });

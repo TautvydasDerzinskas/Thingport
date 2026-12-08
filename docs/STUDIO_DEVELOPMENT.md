@@ -138,8 +138,9 @@ same header docked, as a flyout or as a `FloatingPanel` (each keeps its window's
 in `index.tsx`). The sides beside the view share its row (`dockWidths`): the view keeps `VIEW_LEAST` as long as each
 side can keep its least, and dragging one side never moves the other (`resizeSide`). The view sits in the same tree at
 every width, so crossing md doesn't remount it. Out of edit mode and on a phone the panels are fixed where they are, as
-before. To add a panel, add its id to `STUDIO_PANELS` and `DEFAULT_LAYOUT`, an icon and colour in `panelIcons.tsx`
-(`theme.thingport.studioPanels`) and its content in the page's `panelContent`.
+before. To add a panel, add its id to `STUDIO_PANELS` and `DEFAULT_LAYOUT`, its window's storage key and first place to
+`FLOATING` in `index.tsx`, an icon and colour in `panelIcons.tsx` (`theme.thingport.studioPanels`) and its content in
+the page's `panelContent`.
 
 ## Studio's own assistant
 

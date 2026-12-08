@@ -1025,7 +1025,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       if (operation) return setOperation(null);
       if (measureTool) return setMeasureTool(null);
       if (viewport.current?.cancelDrawing()) return;
-      if (STUDIO_PANELS.some((id) => layout.panels[id].mode === "peek" && layout.panels[id].open))
+      // Only a flyout that shows: out of edit mode, or on a phone, one left open isn't drawn, and Escape lets go.
+      if (canArrange && STUDIO_PANELS.some((id) => layout.panels[id].mode === "peek" && layout.panels[id].open))
         return changeLayout(closePeeks);
       if (sketch) setSketch(null);
       else setSelected([]);

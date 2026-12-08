@@ -159,6 +159,15 @@ export function resizeSide(layout: PanelLayout, side: RailSide, size: number, ot
   return otherShown < layout.sizes[other] ? setRailSize(sized, other, otherShown) : sized;
 }
 
+/**
+ * The parts of a rail's room the panels open on it take, from their weights: each weight over all of theirs, so they
+ * fill it together whatever is closed. The weights stay as kept, and a panel opening again gets its part back.
+ */
+export function shares(weights: readonly number[]): number[] {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => (total > 0 ? weight / total : 1 / weights.length));
+}
+
 /** Two docked panels side by side on a rail given new shares of the room they split. */
 export function setWeights(
   layout: PanelLayout,
@@ -217,21 +226,22 @@ export function parseLayout(value: unknown): PanelLayout | null {
 }
 
 /** What this browser kept from before panels moved: which of the two side panels showed, the right one's tab, and
- *  whether Parameters was pinned there as a tab. */
+ *  whether Parameters was pinned there as a tab; and whether the page is as narrow as a phone's now. */
 export type EarlierPanels = {
   panels?: unknown;
   rightTab?: string | null;
   parametersPinned?: string | null;
+  phone?: boolean;
 };
 
 /** The layout those earlier choices make: the same panels showing, and Parameters where it was pinned or floating. */
-export function layoutFromEarlier({ panels, rightTab, parametersPinned }: EarlierPanels): PanelLayout {
+export function layoutFromEarlier({ panels, rightTab, parametersPinned, phone = false }: EarlierPanels): PanelLayout {
   const shown = panels && typeof panels === "object" ? (panels as Record<string, unknown>) : {};
   const treeShown = shown.features !== false;
   const rightShown = shown.properties !== false;
   const pinned = parametersPinned === "true";
-  // The right panel showed one tab at a time; Parameters was one only while pinned.
-  const tab = rightTab === "print" || (rightTab === "parameters" && pinned) ? rightTab : "properties";
+  // The right panel showed one tab at a time; Parameters was one while pinned, or on a phone, where nothing floated.
+  const tab = rightTab === "print" || (rightTab === "parameters" && (pinned || phone)) ? rightTab : "properties";
   return {
     ...DEFAULT_LAYOUT,
     panels: {
