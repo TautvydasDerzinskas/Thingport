@@ -8,9 +8,10 @@ import {
   PANEL_SIZES,
   parseLayout,
   railOf,
+  resizeSide,
   setPanelMode,
   setPanelOpen,
-  sideWidthLimit,
+  dockWidths,
   setRailSize,
   setWeights,
   STUDIO_PANELS,
@@ -147,15 +148,56 @@ describe("panel layout", () => {
   });
 });
 
-describe("sideWidthLimit", () => {
-  it("leaves the view its least when both sides are wide in a narrow row", () => {
-    // 728 px of row, two 36 px rails, the right side at 350: the left gets what's left above the view's 320, or its 180.
-    expect(sideWidthLimit({ row: 728, reserved: 72, other: 350, min: 180, cap: 350 })).toBe(180);
-    expect(sideWidthLimit({ row: 1000, reserved: 72, other: 280, min: 180, cap: 350 })).toBe(328);
+describe("dockWidths", () => {
+  const left = { want: 480, min: 180, cap: 480 };
+  const right = { want: 480, min: 220, cap: 480 };
+
+  it("fits both sides into a narrow row, the left one first, and keeps the view its least", () => {
+    // 1000 px of row, two 36 px rails: 608 px for the sides beside the view's 320.
+    const widths = dockWidths({ row: 1000, reserved: 72, left, right });
+    expect(widths).toEqual({ left: { shown: 388, limit: 388 }, right: { shown: 220, limit: 220 } });
   });
 
-  it("keeps to its own limit in a wide row, and to it alone before the row is measured", () => {
-    expect(sideWidthLimit({ row: 1800, reserved: 72, other: 350, min: 180, cap: 480 })).toBe(480);
-    expect(sideWidthLimit({ row: 0, reserved: 72, other: 350, min: 180, cap: 350 })).toBe(350);
+  it("stops each handle where the other side as shown begins, so moving one doesn't move the other", () => {
+    // The left one dragged to 300: the right one takes the room left, and the left one can't grow back into it.
+    const widths = dockWidths({ row: 1000, reserved: 72, left: { ...left, want: 300 }, right });
+    expect(widths).toEqual({ left: { shown: 300, limit: 300 }, right: { shown: 308, limit: 308 } });
+    // The right one dragged narrower shows as dragged, the left one as it was, and the left one may now grow.
+    const after = dockWidths({ row: 1000, reserved: 72, left: { ...left, want: 300 }, right: { ...right, want: 260 } });
+    expect(after).toEqual({ left: { shown: 300, limit: 348 }, right: { shown: 260, limit: 308 } });
+  });
+
+  it("keeps each side to its own limits in a wide row, or before the row is measured", () => {
+    expect(dockWidths({ row: 1800, reserved: 72, left, right })).toEqual({
+      left: { shown: 480, limit: 480 },
+      right: { shown: 480, limit: 480 },
+    });
+    expect(dockWidths({ row: 0, reserved: 72, left: { ...left, cap: 350 } }).left).toEqual({ shown: 350, limit: 350 });
+  });
+
+  it("lets one side alone take the room", () => {
+    expect(dockWidths({ row: 1000, reserved: 36, right }).right).toEqual({ shown: 480, limit: 480 });
+  });
+});
+
+describe("resizeSide", () => {
+  const squeezed = { ...DEFAULT_LAYOUT, sizes: { ...DEFAULT_LAYOUT.sizes, left: 480, right: 480 } };
+
+  it("keeps the side across the view at the width it shows, so it doesn't grow into what this one gives up", () => {
+    // Both sides asked 480 in a 1000 px row: the right one shows 220. The left one dragged to 300 leaves it there.
+    const after = resizeSide(squeezed, "left", 300, 220);
+    expect(after.sizes).toMatchObject({ left: 300, right: 220 });
+    const widths = dockWidths({
+      row: 1000,
+      reserved: 72,
+      left: { want: after.sizes.left, min: 180, cap: 480 },
+      right: { want: after.sizes.right, min: 220, cap: 480 },
+    });
+    expect(widths.right?.shown).toBe(220);
+  });
+
+  it("leaves the other side alone when it shows its whole width, and the bottom side alone always", () => {
+    expect(resizeSide(squeezed, "right", 300, 480).sizes).toMatchObject({ left: 480, right: 300 });
+    expect(resizeSide(squeezed, "bottom", 300).sizes).toMatchObject({ left: 480, right: 480, bottom: 300 });
   });
 });

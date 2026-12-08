@@ -76,14 +76,14 @@ import {
   closePeeks,
   DEFAULT_LAYOUT,
   dockedOpen,
+  dockWidths,
   movePanel,
   PANEL_SIZES,
   railOf,
   setPanelMode,
   setPanelOpen,
-  setRailSize,
+  resizeSide,
   setWeights,
-  sideWidthLimit,
   STUDIO_PANELS,
   type PanelMode,
   type RailSide,
@@ -269,7 +269,11 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [layout, changeLayout] = useStudioPanels();
   const wide = useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
   const canArrange = editing && wide;
-  const openPanel = (id: StudioPanelId, open?: boolean) => changeLayout((prev) => setPanelOpen(prev, id, open));
+  const openPanel = (id: StudioPanelId, open?: boolean) => {
+    // One opening comes above the panels floating already, as one pressed does.
+    if (open ?? !layout.panels[id].open) raisePanel(id);
+    changeLayout((prev) => setPanelOpen(prev, id, open));
+  };
   // The floating panels, the one pressed last on top.
   const [floatOrder, setFloatOrder] = useState<StudioPanelId[]>([]);
   const raisePanel = (id: StudioPanelId) =>
@@ -1461,34 +1465,57 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       {panelContent(id)}
     </DockFrameContext.Provider>
   );
-  const sideLimit = (side: RailSide) => {
+  // How wide each docked side shows and how far its handle goes: the bottom one by the window's height, the two beside
+  // the view worked out together from the row they share with it, once the rails and the assistant are kept.
+  const bottomLimit = Math.max(
+    PANEL_SIZES.bottom.min,
+    Math.min(PANEL_SIZES.bottom.max, Math.floor(windowSize.height * 0.45)),
+  );
+  const sideAsk = (side: "left" | "right") => {
+    const docked = canArrange
+      ? dockedOpen(layout, side).length > 0
+      : !editing &&
+        showObjectsPanel &&
+        layout.panels.profiles.open &&
+        (railOf(layout, "profiles") === "right" ? "right" : "left") === side;
     const { min, max } = PANEL_SIZES[side];
-    if (side === "bottom") return Math.max(min, Math.min(max, Math.floor(windowSize.height * 0.45)));
-    // The two sides share what the row has once the rails, the assistant and the least of the view are kept.
-    const other = side === "left" ? "right" : "left";
-    const rails = canArrange
-      ? (["left", "right"] as const).filter((each) => layout.rails[each].length > 0 || panelDrag.drag).length
-      : 0;
-    return sideWidthLimit({
-      row: rowWidth,
-      reserved: rails * RAIL_WIDTH + (assistantPanel ? ASSISTANT_WIDTH : 0),
-      other: canArrange && dockedOpen(layout, other).length ? Math.min(layout.sizes[other], PANEL_SIZES[other].max) : 0,
-      min,
-      cap: widthLimit(windowSize.width, { min, max, share: 0.35 }),
-    });
+    return docked
+      ? { want: layout.sizes[side], min, cap: widthLimit(windowSize.width, { min, max, share: 0.35 }) }
+      : undefined;
   };
+  const railsBeside = canArrange
+    ? (["left", "right"] as const).filter((each) => layout.rails[each].length > 0 || panelDrag.drag).length
+    : 0;
+  const sideWidths = dockWidths({
+    row: rowWidth,
+    reserved: railsBeside * RAIL_WIDTH + (assistantPanel ? ASSISTANT_WIDTH : 0),
+    left: sideAsk("left"),
+    right: sideAsk("right"),
+  });
   /** These panels docked beside a rail, one after another. */
   const dockColumn = (side: RailSide, ids: StudioPanelId[], placement: DockFrame["mode"]) => {
     if (!ids.length) return null;
-    const max = sideLimit(side);
+    const width =
+      side === "bottom"
+        ? { shown: Math.min(layout.sizes.bottom, bottomLimit), limit: bottomLimit }
+        : (sideWidths[side] ?? { shown: layout.sizes[side], limit: PANEL_SIZES[side].max });
     return (
       <DockColumn
         side={side}
-        size={Math.min(layout.sizes[side], max)}
+        size={width.shown}
         min={PANEL_SIZES[side].min}
-        max={max}
+        max={width.limit}
         defaultSize={PANEL_SIZES[side].default}
-        onSize={(size) => changeLayout((prev) => setRailSize(prev, side, size))}
+        onSize={(size) =>
+          changeLayout((prev) =>
+            resizeSide(
+              prev,
+              side,
+              size,
+              side === "bottom" ? undefined : sideWidths[side === "left" ? "right" : "left"]?.shown,
+            ),
+          )
+        }
         onWeights={(pair, weights) => changeLayout((prev) => setWeights(prev, pair, weights))}
         panels={ids.map((id) => ({
           id,
@@ -1590,7 +1617,13 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           <PeekFlyout
             key={id}
             side={side}
-            size={Math.min(layout.sizes[side], sideLimit(side))}
+            // Over the view, it shares the row with nothing: only the window limits it.
+            size={Math.min(
+              layout.sizes[side],
+              side === "bottom"
+                ? bottomLimit
+                : widthLimit(windowSize.width, { min: PANEL_SIZES[side].min, max: PANEL_SIZES[side].max, share: 0.35 }),
+            )}
             onAway={() =>
               changeLayout((prev) => (prev.panels[id].mode === "peek" ? setPanelOpen(prev, id, false) : prev))
             }

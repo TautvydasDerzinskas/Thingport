@@ -36,26 +36,38 @@ export const PANEL_SIZES: Record<RailSide, { default: number; min: number; max: 
 /** The least of the view the docked sides leave beside it, in px. */
 export const VIEW_LEAST = 320;
 
+/** A left or right side with panels docked on it: the width it was left at, and the least and most it may be. */
+export type DockWidthAsk = { want: number; min: number; cap: number };
+/** How wide a docked side shows, and the most its handle can take it to. */
+export type DockWidth = { shown: number; limit: number };
+
+const clampTo = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+
 /**
- * The most a left or right docked side may be: what `cap` (its own limits in this window) allows, but no more than the
- * row leaves once `reserved` (the rails and anything else beside the view), the `other` side and the least of the view
- * are kept, and never less than `min`. A row not measured yet (0) leaves `cap`.
+ * How wide the docked left and right sides show, worked out together from the row they share with the view: what
+ * `reserved` (the rails and anything else beside the view) and the view's least leave. When both don't fit, the left
+ * one keeps its width as long as the right one keeps its least, and the right one shows what's left. Each side's handle
+ * goes only as far as the other side as shown leaves room, so moving one never moves the other. A row not measured yet
+ * (0) leaves each side to its own limits.
  */
-export function sideWidthLimit({
+export function dockWidths({
   row,
   reserved,
-  other,
-  min,
-  cap,
+  left,
+  right,
 }: {
   row: number;
   reserved: number;
-  other: number;
-  min: number;
-  cap: number;
-}): number {
-  if (row <= 0) return cap;
-  return Math.max(min, Math.min(cap, row - reserved - other - VIEW_LEAST));
+  left?: DockWidthAsk;
+  right?: DockWidthAsk;
+}): { left?: DockWidth; right?: DockWidth } {
+  const room = row > 0 ? row - reserved - VIEW_LEAST : Infinity;
+  const leftShown = left ? clampTo(left.want, left.min, Math.min(left.cap, room - (right?.min ?? 0))) : 0;
+  const rightShown = right ? clampTo(right.want, right.min, Math.min(right.cap, room - leftShown)) : 0;
+  return {
+    left: left && { shown: leftShown, limit: clampTo(room - rightShown, left.min, left.cap) },
+    right: right && { shown: rightShown, limit: clampTo(room - leftShown, right.min, right.cap) },
+  };
 }
 
 /** As Studio was before panels moved: the tree on the left, Properties open on the right with Print beside it, and
@@ -134,6 +146,17 @@ export function movePanel(
 export function setRailSize(layout: PanelLayout, side: RailSide, size: number): PanelLayout {
   const { min, max } = PANEL_SIZES[side];
   return { ...layout, sizes: { ...layout.sizes, [side]: Math.round(Math.min(max, Math.max(min, size))) } };
+}
+
+/**
+ * A side beside the view dragged to `size`. The side across the view keeps the width it shows (`otherShown`), so one
+ * squeezed by the row doesn't grow into the room this one gives up.
+ */
+export function resizeSide(layout: PanelLayout, side: RailSide, size: number, otherShown?: number): PanelLayout {
+  const sized = setRailSize(layout, side, size);
+  if (side === "bottom" || otherShown === undefined) return sized;
+  const other = side === "left" ? "right" : "left";
+  return otherShown < layout.sizes[other] ? setRailSize(sized, other, otherShown) : sized;
 }
 
 /** Two docked panels side by side on a rail given new shares of the room they split. */

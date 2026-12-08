@@ -261,6 +261,10 @@ export default function FloatingPanel({
       if (event.type === "pointerup") taken = dropTarget.drop(event.clientX, event.clientY);
       else dropTarget.cancel();
     }
+    // A field still being typed in goes with it, and the drag kept the focus there: Firefox sends no blur for a field
+    // taken away, so it's left now, while it's still here, which keeps what was typed.
+    const focused = document.activeElement;
+    if (taken && focused instanceof HTMLElement && self.current?.contains(focused)) focused.blur();
     if (taken) setAsked(from.asked);
     else if (dragged.current) keep(dragged.current);
     dragged.current = null;
@@ -309,6 +313,8 @@ export default function FloatingPanel({
         alignItems="center"
         spacing={0.25}
         onPointerDown={(event) => {
+          // A menu opened from the header is elsewhere in the page, though its events come through here.
+          if (!event.currentTarget.contains(event.target as Node)) return;
           // What takes a click or the focus in the header keeps it; the grip, there for the keyboard, drags too.
           if ((event.target as HTMLElement).closest(":is(button, a, input, [tabindex]):not([data-grip])")) return;
           start("move", event);

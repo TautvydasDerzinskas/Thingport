@@ -58,6 +58,8 @@ export function PanelRail({ side, items, drag, onToggle, onPress }: RailProps) {
       aria-label={t(`studio.panels.rails.${side}`)}
       aria-orientation={across ? "horizontal" : "vertical"}
       onKeyDown={(event) => {
+        // Enter presses an icon, and isn't also the view's, which finishes a shape being sketched.
+        if (event.key === "Enter") return event.stopPropagation();
         const back = across ? "ArrowLeft" : "ArrowUp";
         const forth = across ? "ArrowRight" : "ArrowDown";
         if (event.key === back) move(current - 1);

@@ -149,6 +149,9 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
     <Box
       component="section"
       aria-label={title}
+      // Enter in it is its own, as in a floating one: on a row or a button it presses that, and isn't also the view's,
+      // which finishes a shape being sketched.
+      onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => event.key === "Enter" && event.stopPropagation()}
       sx={{
         display: "flex",
         flexDirection: "column",
@@ -162,8 +165,6 @@ export default function SidePanel({ title, titleExtra, actions, children }: Prop
         direction="row"
         alignItems="center"
         spacing={0.5}
-        // Enter on a button here presses it, and isn't also the view's, which finishes a shape being sketched.
-        onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
         sx={{ position: "relative", pl: arrange ? 0.25 : 1, pr: 0.75, minHeight: 36, flexShrink: 0 }}
       >
         {Boolean(frame.flash) && (
