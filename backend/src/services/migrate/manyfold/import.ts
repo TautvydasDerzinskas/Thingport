@@ -5,7 +5,7 @@ import { prisma } from "../../../db";
 import { createLogger } from "../../../logger";
 import { parseModelUrl } from "../../../providers/index.generated";
 import { mimeFromContentType } from "../../../utils/fileUtils";
-import { LEGACY } from "../../../files/kinds";
+import { LEGACY, kindOfStored, standAloneOf } from "../../../files/kinds";
 import { normalizeFileName } from "../../../files/names";
 import { normalizeTags } from "../../../utils/tagNormalization";
 import { addPrintsToCollection, normalizeCollectionName } from "../../collectionService";
@@ -34,7 +34,6 @@ import {
 
 const log = createLogger("migrate");
 
-const PLATE_EXTS = LEGACY.libraryPlate;
 const IMAGE_EXTS = LEGACY.libraryImage;
 const MAX_FAILURES = 50;
 const STOPS = new Set(["manyfold_lost", "manyfold_unreachable", "manyfold_key", "manyfold_slow_down"]);
@@ -241,11 +240,21 @@ export class ManyfoldImport {
         this.report.files.copied += 1;
         const ext = path.extname(name).toLowerCase();
         const mime = mimeFromContentType(file.encodingFormat, name);
-        if (PLATE_EXTS.has(ext)) plates.push({ filename: name, mime, tempFilePath: local, folder });
-        else if (IMAGE_EXTS.has(ext)) images.push({ file: local, preview: idOf(part) === idOf(model.preview_file) });
+        if (LEGACY.renderable.has(ext) || kindOfStored(name) === "laser") {
+          plates.push({ filename: name, mime, tempFilePath: local, folder });
+        } else if (IMAGE_EXTS.has(ext)) images.push({ file: local, preview: idOf(part) === idOf(model.preview_file) });
         else others.push({ file: local, name, mime, folder });
       }
+      // With no model or laser file, its sliced files are its plates; with none of those either, it stands on a script
+      // or CAD file kept beside them (Q15). One of only documents and pictures has nothing to stand on.
       if (!plates.length) {
+        const sliced = others.filter((other) => kindOfStored(other.name) === "sliced");
+        for (const other of sliced) {
+          plates.push({ filename: other.name, mime: other.mime, tempFilePath: other.file, folder: other.folder });
+        }
+        others.splice(0, others.length, ...others.filter((other) => !sliced.includes(other)));
+      }
+      if (!plates.length && !others.some((other) => standAloneOf(kindOfStored(other.name)) === "p0")) {
         this.report.models.noFiles += 1;
         return;
       }

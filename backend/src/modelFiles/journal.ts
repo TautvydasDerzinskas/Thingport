@@ -652,13 +652,16 @@ export async function commit<T>(
 }
 
 /** Ends an operation that won't commit: what it placed is taken back. Never throws; an outcome it can't read is left
- *  for the model's next turn (Lane 8). */
-export async function abort(op: Op): Promise<void> {
+ *  for the model's next turn (Lane 8), and answered as "unknown", so a caller that would read what it placed can tell. */
+export async function abort(op: Op): Promise<Outcome> {
   try {
-    if ((await settle(op.id)) === "unknown") rememberUnknown(op);
+    const outcome = await settle(op.id);
+    if (outcome === "unknown") rememberUnknown(op);
+    return outcome;
   } catch (err) {
     rememberUnknown(op);
     log.warn("couldn't abort an operation", { op: op.id, err });
+    return "unknown";
   } finally {
     live.delete(op.id);
   }

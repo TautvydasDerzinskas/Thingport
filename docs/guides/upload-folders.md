@@ -21,8 +21,9 @@ Hidden files and system clutter (anything starting with a dot, `.DS_Store`, `Thu
 
 ## Each model file is a separate model
 
-Every model file becomes its own model, named after the file, and every directory becomes a folder. Images become
-models of their own too. Text files, PDFs and other files that can't be a model on their own are skipped.
+Every model file becomes its own model, named after the file, and every directory becomes a folder. An image can't
+be a model on its own and is refused, named. Text files, PDFs and other files that can't be a model on their own are
+skipped.
 
 ```text
 Miniatures/                         Folders: Miniatures › Dragons, Miniatures › Knights

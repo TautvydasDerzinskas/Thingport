@@ -5,6 +5,7 @@ left where they are.
 
 **Supported files:** STL, 3MF, STEP/STP, OBJ, glTF (`.glb`, or `.gltf` with its files), F3D and LightBurn (`.lbrn`,
 `.lbrn2`) models, images (PNG, JPG, WebP, BMP, GIF, SVG), and ZIP archives. Each file can be up to 512 MB by default.
+An image goes with a model: on its own it's refused, named.
 
 ![What Add opens, with Import, Upload files, Upload folder and the import queue](images/add-menu.png)
 
@@ -29,10 +30,11 @@ To put new models straight into an existing folder, open that folder on the **Mo
 
 Select several files in the picker. Thingport asks how to import them:
 
-- **Import as separate prints** makes each file its own model, named after the file.
+- **Import as separate prints** makes each file its own model, named after the file. An image can't make a model on
+  its own: it's refused, named, and the others still upload. A PDF or other document is skipped.
 - **Import as one model with several files** puts them all in a single new model, for when the files belong together,
-  like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, and
-  anything else, such as a photo or a PDF, is attached to the model. The first G-code is the
+  like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, a photo goes
+  in its gallery, and anything else, such as a PDF, is attached to the model. The first G-code is the
   model's prepared print and any others are kept beside it as files (a sliced 3MF is a plate, like any 3MF).
 
 A model is saved whole or not at all: if the upload fails or the server stops before the model is saved, nothing of it
@@ -75,8 +77,8 @@ Untick what you don't want, or use **Clear** and tick just the files you need, t
 
 When you unzip:
 
-- Each model file becomes its own model, and each image its own model too. Untick images if you don't want them as
-  models.
+- Each model file becomes its own model. An image can't be a model on its own and is refused, named, so untick
+  images.
 - Folders inside the ZIP become folders in Thingport, however deeply nested. `Desk Organizer/Drawers/drawer.stl`
   becomes a "drawer" model in a **Drawers** folder inside a **Desk Organizer** folder.
 - Files Thingport can't use on their own, like text files and PDFs, are skipped.

@@ -7,6 +7,7 @@ import { prisma } from "../db";
 import { requireAuth } from "../auth";
 import { attachmentDisposition, HttpError } from "../utils/fileUtils";
 import { isJunk, normalizeFileName } from "../files/names";
+import { nothingStandsAlone } from "../modelFiles/standAlone";
 import { normalizeFolder } from "../utils/fileFolder";
 import { normalizeTags } from "../utils/tagNormalization";
 import { parseSortDirection } from "../utils/sortDirection";
@@ -138,20 +139,34 @@ router.post(
       };
 
       const printsOut = [];
+      // Files that make no model on their own, each named with why (D4-B), when others in the request do.
+      const skipped: { name: string; reason: string }[] = [];
       // One model per file, or one holding them all.
       const groups = files.length === 1 || mode === "separate" ? files.map((f) => [f]) : [files];
       for (const group of groups) {
-        const print = await createUploadedModel(req.userId!, meta, group);
+        let print;
+        try {
+          print = await createUploadedModel(req.userId!, meta, group);
+        } catch (err) {
+          // One model per file: a file that stands on nothing is skipped while others still make theirs.
+          if (groups.length === 1 || !(err instanceof HttpError) || err.code !== "nothing_stands_alone") throw err;
+          for (const f of group) skipped.push({ name: normalizeFileName(f.originalname), reason: err.message });
+          continue;
+        }
         for (const f of group) pending.delete(f);
         created.push({ id: print.id, name: print.title || print.name });
         printsOut.push(await printOutById(req.userId!, print.id));
       }
+      if (!printsOut.length) {
+        throw nothingStandsAlone(skipped.map((one) => one.name));
+      }
       if (notify) {
-        await notifyUpload(req.userId!, created, { names: [] }, origin).catch((err) =>
+        const failed = { names: skipped.map((one) => one.name), reason: skipped[0]?.reason };
+        await notifyUpload(req.userId!, created, failed, origin).catch((err) =>
           console.error("Upload notification failed:", err),
         );
       }
-      res.json({ prints: printsOut });
+      res.json({ prints: printsOut, skipped });
     } catch (err) {
       if (notify && files.length) {
         const names = [...pending].map((f) => normalizeFileName(f.originalname));

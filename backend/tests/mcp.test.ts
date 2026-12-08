@@ -751,6 +751,29 @@ describe("the tools that write", () => {
     expect(await prisma.print.count({ where: { userId: writer.userId } })).toBe(before);
   });
 
+  it("upload_model makes a script a model with no plates, and refuses files none of which stands on its own", async () => {
+    const enc = (text: string) => Buffer.from(text).toString("base64");
+    const script = await callTool(writer.token, "upload_model", {
+      files: [
+        { name: "hook.scad", base64: enc("cube(10);") },
+        { name: "notes.txt", base64: enc("print flat") },
+      ],
+    });
+    expect(script.isError).toBe(false);
+    const print = await prisma.print.findUniqueOrThrow({
+      where: { id: script.data.model.id },
+      include: { plates: true, files: true },
+    });
+    expect([print.name, print.plates]).toEqual(["hook", []]);
+    expect(print.files.map((f) => f.filename).toSorted()).toEqual(["hook.scad", "notes.txt"]);
+
+    const before = await prisma.print.count({ where: { userId: writer.userId } });
+    const refused = await callTool(writer.token, "upload_model", { files: [{ name: "notes.txt", base64: enc("x") }] });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/notes\.txt can't make a model on its own/);
+    expect(await prisma.print.count({ where: { userId: writer.userId } })).toBe(before);
+  });
+
   it("upload_model refuses a file that isn't base64", async () => {
     const before = await prisma.print.count({ where: { userId: writer.userId } });
     for (const base64 of ["!!!", `${Buffer.from("solid x\nendsolid x\n").toString("base64")}!!!`]) {

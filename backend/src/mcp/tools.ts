@@ -576,7 +576,9 @@ const importModel: McpToolDefinition = {
   title: "Import a model",
   description:
     `Import a model into the library from its page on a supported site (${providerNames(() => true)}), as + Add > ` +
-    "Import does. A model already in the library isn't imported twice. " +
+    "Import does. A model already in the library isn't imported twice. A link straight to one file works too: a " +
+    "model, laser or sliced file becomes its plate, a script or CAD file a model with no plates kept beside them, " +
+    "and a document or picture on its own is refused. " +
     "Usually finishes in the call; a long import returns a task_id to check with get_import_status.",
   readOnly: false,
   idempotent: true,
@@ -707,9 +709,11 @@ const uploadModel: McpToolDefinition = {
   title: "Upload a model",
   description:
     "Add one model to the library from the user's own files, as + Add > Upload files does: e.g. a test piece or a " +
-    "part a script generated. Its 3D files (STL, 3MF, STEP, OBJ) become its plates, any other file a supporting " +
-    "file, the first G-code its prepared print (a sliced 3MF is a plate); with no 3D file among them, every file " +
-    "is a plate. Saved whole or not at all. " +
+    "part a script generated. Its 3D files (STL, 3MF, STEP, OBJ) become its plates, its photos (PNG, JPEG, WebP) " +
+    "gallery pictures, any other file a supporting file, the first G-code its prepared print (a sliced 3MF is a " +
+    "plate). With no 3D file, its laser and G-code files are its plates; with neither, it has no plates and stands " +
+    "on its OpenSCAD scripts or CAD files (customized or downloaded). Documents or pictures alone make no model: " +
+    "they're refused, named. Saved whole or not at all, its photos added after. " +
     `Files and images go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all. Change it later with edit_model.`,
   readOnly: false,
   inputSchema: {
@@ -1130,8 +1134,8 @@ const removeModelFile: McpToolDefinition = {
   title: "Remove a model file",
   description:
     "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from " +
-    "list_model_files. A model's only plate can't be removed, nor the last script or CAD file of a model with no " +
-    "plates. Only remove what the user asked to.",
+    "list_model_files. A model's only plate can't be removed unless a script or CAD file stays beside it, nor the " +
+    "last script or CAD file of a model with no plates. Only remove what the user asked to.",
   readOnly: false,
   destructive: true,
   inputSchema: {

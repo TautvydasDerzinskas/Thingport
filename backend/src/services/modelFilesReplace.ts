@@ -13,9 +13,9 @@ import {
   replacePlatesIn,
   type NewPlateInput,
 } from "./printCreation";
-import { lookAtPrintFiles, putSweptRowsBackIn, removeMissingPrintFilesIn } from "./printFileService";
+import { lookAtPrintFiles, removeMissingPrintFilesIn } from "./printFileService";
 import { removePlatePictures } from "./printService";
-import type { Plate, PrintFile } from "@prisma/client";
+import type { Plate } from "@prisma/client";
 import { standAloneFiles } from "../modelFiles/standAlone";
 
 const log = createLogger("model-files");
@@ -82,23 +82,24 @@ export async function replaceModelPlates(
   // stays -- the owner's own among them, which no source can give back -- and a new plate whose name one of them holds
   // landed beside it rather than over it (printService's freePlatePath reads them too). Best-effort: the plates are in,
   // so the scan won't offer this model again, and the steps after it must still run.
-  const swept = await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) => {
+  //
+  // A model with no plates stands on its scripts or CAD files (P0 3), and their rows stay until one it stands on is there
+  // again: a script the source gives back is stored into its row, and the rest of them go only after. No failure, the
+  // database's included, leaves it standing on nothing, which the scan would pass over.
+  const standing = scriptsOnly ? await stoodOn(printId) : new Set<string>();
+  const gone = await removeMissingPrintFilesIn(lane, printId, standing).catch((error: unknown) => {
     log.error("couldn't sweep a repaired model's missing files", { print: printId, error });
     return [];
   });
   // After the sweep, so a script whose file went comes back, and one still there isn't stored twice.
-  try {
-    await keepGeneratorScriptsIn(lane, userId, printId, scripts);
-    if (scriptsOnly) await standsAgainOrPutBack(printId);
-  } catch (error) {
-    // A model with no plates stands on its scripts: the rows of what it stood on go back, their files still missing, so
-    // the scan offers it again rather than passing over a model that stands on nothing.
-    if (scriptsOnly) {
-      await putBackStoodOn(lane, printId, swept).catch((putBack: unknown) =>
-        log.error("couldn't put back a failed repair's rows", { print: printId, error: putBack }),
-      );
-    }
-    throw error;
+  await keepGeneratorScriptsIn(lane, userId, printId, scripts, { into: gone });
+  if (scriptsOnly) {
+    await standsAgain(printId);
+    // What else it stood on that's still gone goes now, as the sweep took everything else. A failure leaves those rows,
+    // and a model that stands on a file that's there.
+    await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) =>
+      log.error("couldn't sweep a repaired model's missing files", { print: printId, error }),
+    );
   }
   await refreshAutoPreparedMetadata(printId);
   // LICENSE.txt is written again when it went too.
@@ -111,23 +112,20 @@ export async function replaceModelPlates(
 }
 
 /** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: the repair fails
- *  unless a file it stands on is there now. A row the sweep couldn't look at stays, so its name was skipped: it counts
- *  only once its file is there, and a disk that can't answer counts as nothing stored. */
-async function standsAgainOrPutBack(printId: string): Promise<void> {
+ *  unless a file it stands on is there now, with the rows of what it stood on still in place. A row the sweep couldn't
+ *  look at stays, so its name was skipped: it counts only once its file is there, and a disk that can't answer counts as
+ *  nothing stored. */
+async function standsAgain(printId: string): Promise<void> {
   const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
   const standing = filesStoodOn([], files);
   if (standing.length && !(await modelFilesMissing(standing).catch(() => true))) return;
   throw new HttpError(500, "Couldn't store the script the model stands on", "script_not_kept");
 }
 
-/** Puts back the swept rows a model with no plates stood on (its scripts and CAD files), their files still missing. */
-function putBackStoodOn(lane: Lane, printId: string, swept: PrintFile[]): Promise<void> {
-  const stoodOn = new Set(standAloneFiles({ plates: [], files: swept }).map((file) => file.id));
-  return putSweptRowsBackIn(
-    lane,
-    printId,
-    swept.filter((row) => stoodOn.has(row.id)),
-  );
+/** The rows a model with no plates stands on: its scripts, else its CAD files (standAloneFiles). */
+async function stoodOn(printId: string): Promise<Set<string>> {
+  const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
+  return new Set(standAloneFiles({ plates: [], files }).map((file) => file.id));
 }
 
 /** Whether every picture of the gallery is on disk, in the model's folder or the old shared one. One the disk can't

@@ -73,6 +73,16 @@ export function extensionsOf(kind: Kind): readonly string[] {
 export const PACKED_SCENE_EXTENSION = ".gltf";
 
 const without = (exts: readonly string[], ...left: string[]) => exts.filter((ext) => !left.includes(ext));
+
+/** What a link to one file may download (D4-Q): a file that stands on its own, but a .gltf, which needs the files it
+ *  names beside it, and a zip. */
+export const LINKABLE: ReadonlySet<string> = new Set([
+  ...without(
+    KINDS.filter((row) => row.standAlone).flatMap((row) => row.extensions ?? []),
+    PACKED_SCENE_EXTENSION,
+  ),
+  ".zip",
+]);
 const mesh = without(extensionsOf("mesh"), PACKED_SCENE_EXTENSION);
 const photo = without(extensionsOf("picture"), ".gif", ".svg");
 
@@ -84,21 +94,17 @@ const photo = without(extensionsOf("picture"), ".gif", ".svg");
 export const LEGACY = {
   /** A model file Thingport renders: every mesh but a .gltf, which is packed first. */
   renderable: new Set(mesh),
-  /** What a link import takes: meshes, laser files and a zip. */
-  importAllowed: new Set([...mesh, ...extensionsOf("laser"), ".zip"]),
   /** What a site's import makes plates of: the same, less the zip. */
   multiFilePlate: new Set([...mesh, ...extensionsOf("laser")]),
   /** What a site's zip is opened for: plates and scripts. */
   zipFolder: new Set([...mesh, ...extensionsOf("laser"), ...extensionsOf("script")]),
   /** The script a model is generated from. */
   parametricSource: new Set(extensionsOf("script")),
-  /** What an upload makes a model of on its own: pictures, meshes, laser files, a zip, and of CAD only F3D. */
-  uploadable: new Set([...extensionsOf("picture"), ...extensionsOf("mesh"), ".f3d", ...extensionsOf("laser"), ".zip"]),
   /** A sliced file, a prepared print. */
   prepared: extensionsOf("sliced"),
   /** A picture kept as a photo: a raster one, not a GIF. */
   photo: new Set(photo),
-  /** What the library importer makes plates of: renderable meshes, F3D and laser files. */
+  /** What a file added as a plate may be, beside sliced files (canBePlate): renderable meshes, F3D and laser files. */
   libraryPlate: new Set([...mesh, ".f3d", ...extensionsOf("laser")]),
   /** What the library importer keeps as photos: rasters and GIFs. */
   libraryImage: new Set([...photo, ".gif"]),

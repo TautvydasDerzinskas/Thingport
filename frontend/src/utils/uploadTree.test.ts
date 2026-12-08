@@ -145,10 +145,21 @@ describe("uploading a glTF download", () => {
   it("one model per file: the scene goes up with its files, and its textures don't become models", async () => {
     const result = await uploadEntriesToCategory(laptop(), null);
     expect(result.failed).toEqual([]);
-    // license.txt can't be a model on its own; normal.png, which the scene doesn't use, can.
+    // license.txt isn't sent on its own; normal.png, which the scene doesn't use, is, for the server to judge.
     expect(namesSent()).toEqual([["scene.gltf", "scene.bin", "base.png"], ["normal.png"]]);
     expect(upload.mock.calls[0][1]).toMatchObject({ mode: "multiplate" });
     expect(upload.mock.calls[1][1]).not.toHaveProperty("mode");
+  });
+});
+
+describe("a file the server refuses", () => {
+  it("is listed by its refusal when that names it, else by name with the reason after", async () => {
+    upload.mockImplementation(async (files) => {
+      const [{ name }] = files as File[];
+      throw new Error(name === "a.png" ? "a.png can't make a model on its own" : "Disk full");
+    });
+    const result = await uploadEntriesToCategory([entry("a.png"), entry("b.stl")], null);
+    expect(result.failed).toEqual(["a.png can't make a model on its own", "b.stl (Disk full)"]);
   });
 });
 

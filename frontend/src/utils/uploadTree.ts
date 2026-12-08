@@ -221,7 +221,9 @@ const byName = (a: UploadEntry, b: UploadEntry) =>
 
 function failureLabel(name: string, err: unknown) {
   const message = err instanceof Error ? err.message.trim() : "";
-  return message && message !== "Upload failed" ? `${name} (${message})` : name;
+  if (!message || message === "Upload failed") return name;
+  // A refusal that names its file says it all.
+  return message.startsWith(name) ? message : `${name} (${message})`;
 }
 
 export function uploadEntriesToCategory(

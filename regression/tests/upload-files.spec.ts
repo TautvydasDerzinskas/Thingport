@@ -37,14 +37,15 @@ test("a 3MF uses the thumbnail embedded in it", async ({ page, api }) => {
   expect(print.thumb_url).toBe(print.plates[0].thumb_url);
 });
 
-test("an image uploads as a model of its own", async ({ page, api }) => {
+test("a picture on its own makes no model, and is refused by name", async ({ page, api }) => {
+  const before = await api.summary();
   await page.goto("/models");
   await pickFiles(page, file("Files Poster.png", png(), "image/png"));
-  await page.waitForURL(/\/models\/[^/?]+\?edit=/);
-  const print = await api.print(page.url().match(/\/models\/([^/?]+)/)![1]);
-  expect(print.name).toBe("Files Poster");
-  expect(print.plates.map((p) => p.filename)).toEqual(["Files Poster.png"]);
-  expect(print.plates[0].thumb_url).toBeTruthy();
+  await expect(page.getByText("Files Poster.png can't make a model on its own", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(page.url()).not.toMatch(/\?edit=/);
+  expect((await api.summary()).model_count).toBe(before.model_count);
 });
 
 test("several files can become separate models", async ({ page, api }) => {
@@ -60,18 +61,21 @@ test("several files can become separate models", async ({ page, api }) => {
   const mode = page.getByRole("dialog", { name: /Import 4 files/ });
   await expect(mode).toContainText("Sep Hinge.stl, Sep Clip.3mf, Sep Knob.obj, Sep Photo.png");
   await mode.getByRole("button", { name: /Import as separate prints/ }).click();
-  await expectUploaded(page, 4);
+  // The picture has no model to go with, so it's refused by name while the others make theirs.
+  await expect(page.getByText("Sep Photo.png can't make a model on its own", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(mode).toBeHidden();
 
-  const prints = await api.printsNamed("Sep Hinge", "Sep Clip", "Sep Knob", "Sep Photo");
+  const prints = await api.printsNamed("Sep Hinge", "Sep Clip", "Sep Knob");
   for (const p of prints) {
     expect(p.plates).toHaveLength(1);
     expect(p.category_id).toBeNull();
   }
-  expect((await api.summary()).model_count).toBe(before.model_count + 4);
+  expect((await api.summary()).model_count).toBe(before.model_count + 3);
 
   await page.goto("/models");
-  for (const name of ["Sep Hinge", "Sep Clip", "Sep Knob", "Sep Photo"]) {
+  for (const name of ["Sep Hinge", "Sep Clip", "Sep Knob"]) {
     await expect(page.getByRole("main").getByText(name, { exact: true })).toBeVisible();
   }
 });
@@ -96,8 +100,9 @@ test("several files can become one model, model files as plates in the order pic
   const print = await api.print(id);
   expect(print.name).toBe("Multi Lid");
   expect(print.plates.map((p) => p.filename)).toEqual(["Multi Lid.stl", "Multi Base.3mf"]);
-  // Not a model file, so it rides along as an attachment.
-  expect((await api.files(id)).map((f) => f.filename)).toEqual(["Multi Notes.png"]);
+  // A picture beside model files goes in the model's gallery.
+  expect(await api.files(id)).toEqual([]);
+  expect(print.preview_images).toHaveLength(1);
   expect((await api.summary()).model_count).toBe(before.model_count + 1);
 });
 
