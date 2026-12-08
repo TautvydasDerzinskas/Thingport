@@ -18,8 +18,21 @@ export async function readThingInPage(
     if (location.protocol !== "https:" || location.hostname !== host) return { failed: location.hostname };
     let token = "";
     try {
-      // Kept as the bare token, or JSON-quoted by some of the site's code.
-      token = (localStorage.getItem(tokenKey) ?? "").replace(/^"|"$/g, "").trim();
+      // Kept as the bare token, JSON-quoted, or in a JSON envelope with the token as its `data`.
+      const stored = (localStorage.getItem(tokenKey) ?? "").trim();
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(stored);
+      } catch {
+        parsed = null;
+      }
+      const data =
+        typeof parsed === "string"
+          ? parsed
+          : parsed && typeof parsed === "object"
+            ? (parsed as { data?: unknown }).data
+            : stored;
+      token = typeof data === "string" ? data.trim() : "";
     } catch {
       token = "";
     }

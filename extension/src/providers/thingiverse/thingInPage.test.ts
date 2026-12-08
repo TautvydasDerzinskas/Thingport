@@ -34,11 +34,25 @@ describe("a Thing read from thingiverse.com's own API in its page", () => {
     expect(asks[0].init.headers).toEqual({ Accept: "application/json", Authorization: "Bearer abc123" });
   });
 
-  it("takes a JSON-quoted sign-in as the token it holds", async () => {
-    const asks = tab({ token: '"abc123"' });
+  it.each([
+    ["JSON-quoted", '"abc123"'],
+    ["in the envelope a refreshed sign-in is kept in", '{"data":"abc123","expires":1765190000000,"username":"maker"}'],
+    ["all digits", "123456"],
+  ])("takes a sign-in kept %s as the token it holds", async (_case, kept) => {
+    const asks = tab({ token: kept });
 
     await readThingInPage(API, "9", "tv_access_token", HOST);
-    expect((asks[0].init.headers as Record<string, string>).Authorization).toBe("Bearer abc123");
+    const token = kept === "123456" ? "123456" : "abc123";
+    expect((asks[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${token}`);
+  });
+
+  it("asks as nobody with an envelope that holds no token", async () => {
+    const asks = tab({ token: '{"expires":1765190000000}' });
+
+    expect((await readThingInPage(API, "9", "tv_access_token", HOST)) as { signedIn: boolean }).toMatchObject({
+      signedIn: false,
+    });
+    expect(asks[0].init.headers).toEqual({ Accept: "application/json" });
   });
 
   it("asks as nobody without a sign-in, and passes Thingiverse's refusal on as it came", async () => {
