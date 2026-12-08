@@ -87,7 +87,7 @@ export async function listArchiveEntries(
   if (kind === "zip") {
     const entries = await listZipEntries(filePath);
     if (entries.length > ARCHIVE_MAX_ENTRIES) throw new ArchiveTooLargeError();
-    return entries.filter((entry) => staysInside(entry.name));
+    return entries.filter((entry) => !entry.isLink && staysInside(entry.name));
   }
   if (kind !== "tar") throw new Error("Not an archive Thingport opens");
   const entries: ArchiveEntryInfo[] = [];
@@ -127,7 +127,14 @@ export async function extractArchiveEntriesToFiles(
   const written: (number | null)[] = wanted.map(() => null);
   const kind = await archiveKind(filePath);
   if (kind === "zip") {
+    // Only what the listing offers: a link stored in the zip is never read as a file.
+    const plain = new Set(
+      (await listZipEntries(filePath))
+        .filter((entry) => !entry.isLink && !entry.isDirectory)
+        .map((entry) => entry.name),
+    );
     for (const [at, one] of wanted.entries()) {
+      if (!plain.has(one.name)) continue;
       if (staysInside(one.name))
         written[at] = await extractZipEntryToFile(filePath, one.name, one.destPath, one.maxBytes);
     }

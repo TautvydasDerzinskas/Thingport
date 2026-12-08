@@ -595,7 +595,7 @@ async function filesFromNestedZips(
   budget: NestedZipBudget,
 ): Promise<NewPlateInput[]> {
   const nested = (await listArchiveEntries(zipPath)).filter(
-    (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entry.name),
+    (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entryBaseName(entry.name)),
   );
   const inputs: NewPlateInput[] = [];
   // Every importable file's folder, of both kinds whichever this call takes, so the plates and the scripts of a zip
@@ -611,7 +611,9 @@ async function filesFromNestedZips(
         const written = await extractArchiveEntryToFile(zipPath, entry.name, tempZipPath, budget.bytes);
         if (written === null) continue;
         budget.bytes -= written;
-        const folder = normalizeFolder(withoutArchiveExtension(entry.name));
+        // Named by where it sat, its own name as Thingport reads it less its extension; read by its name as stored.
+        const where = entry.name.replace(/\\/g, "/").split("/").slice(0, -1);
+        const folder = normalizeFolder([...where, withoutArchiveExtension(entryBaseName(entry.name))].join("/"));
         const found = await filesFromZip(tempZipPath, exts, depth + 1, budget);
         for (const input of found) inputs.push({ ...input, folder: joinFolders(folder, input.folder) });
         // A zip that only wraps yet another has no files of its own to go by: the ones found in it stand in.
@@ -694,7 +696,12 @@ async function placedZipEntries(
 
 /** A zip entry's extension by its name as it will be kept, so "part.STL " is an STL. */
 function entryExtension(entryPath: string): string {
-  return path.extname(normalizeFileName(entryPath.replace(/\\/g, "/").split("/").pop())).toLowerCase();
+  return path.extname(entryBaseName(entryPath)).toLowerCase();
+}
+
+/** An entry's own name, as Thingport reads names. */
+function entryBaseName(entryPath: string): string {
+  return normalizeFileName(entryPath.replace(/\\/g, "/").split("/").pop());
 }
 
 /** A zip's plates and scripts, each with the folder it's in, as the zip has it. */

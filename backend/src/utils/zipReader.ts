@@ -4,7 +4,11 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 
-export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean };
+/** `isLink`: a Unix symbolic link stored in the zip, whose "contents" are the path it points at. */
+export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean; isLink?: boolean };
+
+const S_IFMT = 0o170000;
+const S_IFLNK = 0o120000;
 
 function openZip(filePath: string): Promise<yauzl.ZipFile> {
   return new Promise((resolve, reject) => {
@@ -21,7 +25,9 @@ export async function listZipEntries(filePath: string): Promise<ZipEntryInfo[]> 
     const entries: ZipEntryInfo[] = [];
     zipfile.on("entry", (entry) => {
       const isDirectory = entry.fileName.endsWith("/");
-      entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory });
+      // Made on Unix (the high byte of "version made by" is 3), its mode is in the attributes' top half.
+      const isLink = entry.versionMadeBy >> 8 === 3 && ((entry.externalFileAttributes >>> 16) & S_IFMT) === S_IFLNK;
+      entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory, ...(isLink ? { isLink } : {}) });
       zipfile.readEntry();
     });
     zipfile.on("end", () => {

@@ -11,6 +11,7 @@ import { fromSiteOf, kindOfStored } from "../files/kinds";
 import { isJunk, keptFileName, normalizeFileName } from "../files/names";
 import { assertNoLane } from "../modelFiles/lane";
 import { stagingPath } from "../modelFiles/staging";
+import { isCloudflareChallenge, looksLikeCloudflareBlock } from "../services/flaresolverr";
 import { rawFetch } from "../services/guardedFetch";
 import { sha256OfRegularFile } from "../services/fileReuse";
 import type { NewModelFile } from "../services/printCreation";
@@ -167,7 +168,12 @@ export async function fetchOptional(
       request.then((answer) => answer.body?.cancel().catch(() => undefined)).catch(() => undefined);
       throw err;
     });
-    if (res.status === 429 || res.headers.get("cf-mitigated") === "challenge") {
+    // Cloudflare's own 403 is a web page from its edge; the site's 403 for one file is a refusal of that file only.
+    const edgeBlock =
+      res.status === 403 &&
+      WEB_PAGE.test(res.headers.get("content-type") ?? "") &&
+      looksLikeCloudflareBlock(res.headers);
+    if (res.status === 429 || isCloudflareChallenge(res.headers) || edgeBlock) {
       await res.body?.cancel().catch(() => undefined);
       return "blocked";
     }
@@ -255,7 +261,7 @@ export class SiteFilesSession {
     const { fetch, skipped } = planSiteFiles(this.offered, budget, { ...this.options, taken: takenNames });
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
-    let galleryHashes: Promise<Set<string>> | null = null;
+    let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
     // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.
     let blocked = false;
     const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
@@ -293,7 +299,10 @@ export class SiteFilesSession {
       if (file.picture) {
         galleryHashes ??= hashesOf(gallery, timeLeft, downloads);
         const sha = await sha256OfRegularFile(got.path).catch(() => null);
-        if (sha && (await galleryHashes).has(sha)) {
+        const gallerySeen = await galleryHashes;
+        // Turned away while fetching the gallery: this file is in hand, the ones after it aren't asked for.
+        if (gallerySeen.blocked) blocked = true;
+        if (sha && gallerySeen.hashes.has(sha)) {
           await fs.rm(got.path, { force: true }).catch(() => undefined);
           skip("gallery", got.bytes);
           continue;
@@ -322,7 +331,7 @@ async function hashesOf(
   gallery: readonly { url: string; filename: string }[],
   timeLeft: () => number,
   downloads: { left: () => number; read: (bytes: number) => void },
-): Promise<Set<string>> {
+): Promise<{ hashes: Set<string>; blocked: boolean }> {
   const hashes = new Set<string>();
   for (const photo of gallery) {
     if (timeLeft() <= 0 || downloads.left() <= 0) break;
@@ -333,7 +342,7 @@ async function hashesOf(
       timeLeft(),
       downloads.read,
     );
-    if (got === "blocked") break;
+    if (got === "blocked") return { hashes, blocked: true };
     if (!got || got === "limit") continue;
     try {
       hashes.add(await sha256OfRegularFile(got.path));
@@ -343,7 +352,7 @@ async function hashesOf(
       await fs.rm(got.path, { force: true }).catch(() => undefined);
     }
   }
-  return hashes;
+  return { hashes, blocked: false };
 }
 
 /** Removes kept files' temp copies that weren't saved. */

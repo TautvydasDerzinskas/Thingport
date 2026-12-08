@@ -49,7 +49,7 @@ function handlerFor(scenario: string): FetchHandler {
       if (name === "instructions.pdf" && listed.has(url.href)) {
         return scenario === "pdf-refused" ? json({ error: "Unauthorized" }, 401) : binary(Buffer.from(PDF));
       }
-      if (name === "parts.tgz" && (scenario === "archive-only" || scenario === "archive-blocked"))
+      if (name === "parts.tgz" && ["archive-only", "archive-blocked", "archive-spaced"].includes(scenario))
         return binary(gzipSync(tar([{ name: "parts/arm.stl", body: stl("arm") }])));
       if (name === "more.tgz" && scenario === "archive-blocked") return json({ error: "slow down" }, 429);
       // Gzipped, but not a tar.
@@ -69,7 +69,13 @@ function handlerFor(scenario: string): FetchHandler {
         if (scenario === "missing") return json({ error: "not found" }, 404);
         return json(
           scenario.startsWith("archive-")
-            ? archiveOnlyThing(scenario === "archive-blocked" ? ["parts.tgz", "more.tgz"] : ["parts.tgz"])
+            ? archiveOnlyThing(
+                scenario === "archive-blocked"
+                  ? ["parts.tgz", "more.tgz"]
+                  : scenario === "archive-spaced"
+                    ? ["parts.tgz "]
+                    : ["parts.tgz"],
+              )
             : loadFixture("thingiverse", "thing"),
         );
       case `/things/${THING_ID}/categories`:
@@ -89,7 +95,7 @@ const PDF = "%PDF-1.4 Print both parts.";
 /** The Thing with archives for its Thing Files, the first holding its model file. */
 function archiveOnlyThing(names: string[]) {
   const thing = loadFixture("thingiverse", "thing");
-  thing.zip_data.files = names.map((name) => ({ name, url: `https://cdn.thingiverse.com/assets/test/${name}` }));
+  thing.zip_data.files = names.map((name) => ({ name, url: `https://cdn.thingiverse.com/assets/test/${name.trim()}` }));
   return thing;
 }
 
@@ -342,7 +348,20 @@ describe("an NSFW Thing (#470)", () => {
 
     it("keeps what one archive brought when Thingiverse turns the next one away for coming too often", async () => {
       await spec.connect(ctx.userId);
-      ctx.stub("archive-blocked");
+      const stub = ctx.stub("archive-blocked");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["arm.stl"]);
+      // Asked twice by the download's own retry, then not again as one of the Thing's other files.
+      expect(
+        stub.callsTo("cdn.thingiverse.com").filter((call) => call.url.pathname.endsWith("/more.tgz")),
+      ).toHaveLength(2);
+    });
+
+    it("reads an archive Thing File's name as Thingport reads names, a trailing space and all", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("archive-spaced");
       expectStatus(await ctx.importUrl(), 200);
       const [print] = await ctx.prints();
       const plates = await prisma.plate.findMany({ where: { printId: print.id } });

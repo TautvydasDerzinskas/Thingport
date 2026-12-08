@@ -16,6 +16,7 @@ import fs from "node:fs/promises";
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
 import { isOpenedArchiveName } from "../../utils/archiveReader";
+import { normalizeFileName } from "../../files/names";
 import type { NewPlateInput } from "../../services/printCreation";
 import type { ImportRequestBody } from "../../services/importService";
 import type {
@@ -129,7 +130,9 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
     const modelFiles = thing.plateFiles.filter((file) => kit.isImportableFile(file.name));
     const others = thing.plateFiles.filter((file) => !kit.isImportableFile(file.name));
     // An archive holds the design when no file beside it does (D4-H): opened for its model files, not kept whole.
-    const wrapping = modelFiles.length ? [] : others.filter((file) => isOpenedArchiveName(file.name));
+    const wrapping = modelFiles.length
+      ? []
+      : others.filter((file) => isOpenedArchiveName(normalizeFileName(file.name)));
     const results = await mapWithConcurrency(modelFiles, DOWNLOAD_CONCURRENCY, (file) =>
       kit.downloadFile(file.url, file.name),
     );
@@ -139,6 +142,7 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
     const opened = new Set<string>();
     let blocked = results.some((result) => result !== null && "rateLimited" in result);
     for (const archive of wrapping) {
+      if (blocked) break;
       let inside: NewPlateInput[] | null = null;
       try {
         inside = await kit.downloadSignedFile(archive, isThingiverseFileHost, THINGIVERSE_BLOCKED);
@@ -159,8 +163,9 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
         opened.add(archive.url);
       }
     }
-    // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit.
-    kit.offerFiles(others.filter((file) => !opened.has(file.url)));
+    // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit,
+    // unless Thingiverse has just turned a request away for coming too often.
+    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url)));
     if (!downloaded.length && blocked) throw new HttpError(429, THINGIVERSE_BLOCKED);
     return downloaded;
   },

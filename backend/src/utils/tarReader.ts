@@ -43,7 +43,15 @@ class ByteReader {
 
   private async fill(n: number): Promise<boolean> {
     while (this.length < n && !this.ended) {
-      const next = await this.source.next();
+      const next = await this.source.next().catch((err: unknown) => {
+        // A gzip that's corrupt or cut short is a damaged archive, not the disk failing.
+        if (
+          typeof (err as NodeJS.ErrnoException).code === "string" &&
+          (err as NodeJS.ErrnoException).code!.startsWith("Z_")
+        )
+          throw new TarFormatError(DAMAGED);
+        throw err;
+      });
       if (next.done) {
         this.ended = true;
         break;
@@ -166,8 +174,10 @@ async function openTar(filePath: string): Promise<{ stream: Readable; destroy: (
   };
 }
 
-async function write(sink: Writable, chunk: Buffer): Promise<void> {
-  if (!sink.write(chunk)) await once(sink, "drain");
+/** Writes a chunk, waiting for the sink to drain when it asks; `finished` rejects once the sink has failed. */
+async function write(sink: Writable, chunk: Buffer, finished: Promise<void>): Promise<void> {
+  if (sink.errored) throw sink.errored;
+  if (!sink.write(chunk)) await Promise.race([once(sink, "drain"), finished]);
 }
 
 /**
@@ -226,10 +236,16 @@ export async function walkTar(
             return null;
           }
           const sink = createWriteStream(destPath);
+          // Listened for from the start: a write that fails between chunks rejects here rather than going unheard.
+          const finished = new Promise<void>((resolve, reject) => {
+            sink.once("error", reject);
+            sink.once("close", resolve);
+          });
+          finished.catch(() => undefined);
           try {
-            if (!(await reader.take(size, (chunk) => write(sink, chunk)))) throw truncated();
+            if (!(await reader.take(size, (chunk) => write(sink, chunk, finished)))) throw truncated();
             sink.end();
-            await once(sink, "close");
+            await finished;
           } catch (err) {
             sink.destroy();
             await fs.rm(destPath, { force: true }).catch(() => undefined);

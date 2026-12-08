@@ -122,6 +122,27 @@ describe("a tar", () => {
     expect((await listArchiveEntries(global)).map((entry) => entry.name)).toEqual(["a.stl"]);
   });
 
+  it("calls a corrupt or cut-short gzip a damaged archive, not a disk's failure", async () => {
+    const whole = gzipSync(tar(items));
+    const corrupt = Buffer.from(whole);
+    corrupt.fill(0x55, 20, 60);
+    for (const [name, bytes] of [
+      ["corrupt.tgz", corrupt],
+      ["cut.tgz", whole.subarray(0, Math.floor(whole.length / 2))],
+    ] as const) {
+      const failed = await listArchiveEntries(file(name, bytes)).catch((err: unknown) => err);
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as NodeJS.ErrnoException).code).toBeUndefined();
+    }
+  });
+
+  it("answers a write that fails partway with its error, rather than letting it go unheard", async () => {
+    const archive = file("sink.tgz", gzipSync(tar([{ name: "big.stl", body: "x".repeat(200_000) }])));
+    await expect(
+      extractArchiveEntryToFile(archive, "big.stl", path.join(dir, "no-such-folder", "big.stl"), 1_000_000),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("reads past a pax record whose length runs backwards, rather than circling in it", async () => {
     const pax = file(
       "pax.tar",
@@ -133,8 +154,9 @@ describe("a tar", () => {
     expect((await listArchiveEntries(pax)).map((entry) => entry.name)).toEqual(["a.stl"]);
   });
 
-  it("lets go of the archive's file when a walk stops early or fails", async () => {
-    const open = () => fs.readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length;
+  const FDS = process.platform === "linux" ? "/proc/self/fd" : "/dev/fd";
+  it.skipIf(!fs.existsSync(FDS))("lets go of the archive's file when a walk stops early or fails", async () => {
+    const open = () => fs.readdirSync(FDS).length;
     const archive = file("fds.tgz", gzipSync(tar(items)));
     const before = open();
     for (let round = 0; round < 5; round++) {
@@ -174,6 +196,17 @@ describe("a zip and a 7z", () => {
     zip.file("../evil.stl", "solid evil endsolid");
     const evil = file("evil.zip", await zip.generateAsync({ type: "nodebuffer" }));
     await expect(listArchiveEntries(evil)).rejects.toThrow(/invalid relative path/);
+  });
+
+  it("leaves out a link stored in a zip, and never reads one as a file", async () => {
+    const zip = new JSZip();
+    zip.file("model.stl", "solid model endsolid");
+    // A Unix symbolic link: its mode in the attributes' top half, its "contents" the path it points at.
+    zip.file("part.stl", "/etc/passwd", { unixPermissions: 0o120777 });
+    const linked = file("linked.zip", await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" }));
+    expect((await listArchiveEntries(linked)).map((entry) => entry.name)).toEqual(["model.stl"]);
+    expect(await extractArchiveEntryToFile(linked, "part.stl", path.join(dir, "link.stl"), 1000)).toBeNull();
+    expect(fs.existsSync(path.join(dir, "link.stl"))).toBe(false);
   });
 
   it("doesn't open a 7z: it's kept as a file", async () => {

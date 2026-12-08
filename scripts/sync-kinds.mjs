@@ -52,7 +52,7 @@ Thingport tells what a file is by its name: its extension, or for a few kinds th
 a name is read as Thingport keeps it, so \`part.STL \` with a space at the end is an STL.
 
 A site's files beside a model's (instructions, pictures that aren't in its gallery, archives) are kept up to the limit
-an admin sets in Administration > Storage; see [Importing](../guides/importing.md). A catalogue site keeps only
+an admin sets in Administration > Storage; see [Importing](importing.md). A catalogue site keeps only
 documents and drawings.
 
 | Kind | Files | What they are | On its own | From a site |

@@ -131,6 +131,13 @@ describe("an optional download", () => {
     stub = installFetch(async ({ url }) => {
       if (url.pathname === "/refused.pdf") return json({ error: "sign in" }, 401);
       if (url.pathname === "/busy.pdf") return json({ error: "slow down" }, 429);
+      if (url.pathname === "/edge.pdf")
+        return new Response("<html>Sorry, you have been blocked</html>", {
+          status: 403,
+          headers: { "content-type": "text/html", server: "cloudflare" },
+        });
+      if (url.pathname === "/forbidden.pdf")
+        return new Response("no", { status: 403, headers: { "content-type": "text/plain", server: "cloudflare" } });
       if (url.pathname === "/signin.pdf" || url.pathname === "/page.html")
         return new Response("<html>hi</html>", {
           status: 200,
@@ -151,6 +158,9 @@ describe("an optional download", () => {
     // Turned away for coming too often, or challenged: the import asks the site for nothing more.
     expect(await fetchOptional(`${SITE}/challenged.pdf`, "challenged.pdf", 1000, 2000)).toBe("blocked");
     expect(await fetchOptional(`${SITE}/busy.pdf`, "busy.pdf", 1000, 2000)).toBe("blocked");
+    expect(await fetchOptional(`${SITE}/edge.pdf`, "edge.pdf", 1000, 2000)).toBe("blocked");
+    // The site's own 403 for one file refuses that file only.
+    expect(await fetchOptional(`${SITE}/forbidden.pdf`, "forbidden.pdf", 1000, 2000)).toBeNull();
     const started = Date.now();
     expect(await fetchOptional(`${SITE}/slow.pdf`, "slow.pdf", 1000, 150)).toBeNull();
     expect(Date.now() - started).toBeLessThan(2000);
@@ -237,6 +247,27 @@ describe("one import's site files", () => {
       expect(stub.calls.map((call) => call.url.pathname)).toEqual(["/a.pdf", "/busy.pdf"]);
     } finally {
       await disposeSiteFiles([...kept.files, ...blocked.files]);
+    }
+  });
+
+  it("asks for nothing more once fetching the gallery to compare with is turned away", async () => {
+    stub = installFetch(async ({ url }) => {
+      if (url.pathname === "/gallery.png") return json({ error: "slow down" }, 429);
+      if (url.pathname === "/photo.png") return binary(Buffer.concat([ONE_PIXEL_PNG, Buffer.from("x")]), "image/png");
+      return binary(Buffer.from("%PDF-1.4 page"));
+    });
+    const session = new SiteFilesSession(siteFilesLimitBytes(100));
+    session.offer([offer("photo.png"), offer("after.pdf")]);
+    const { files, skipped } = await session.collect({
+      gallery: [{ url: `${SITE}/gallery.png`, filename: "gallery.png" }],
+    });
+    try {
+      // The picture in hand is kept; the PDF after it isn't asked for.
+      expect(files.map((file) => file.filename)).toEqual(["photo.png"]);
+      expect(skipped.map((file) => [file.name, file.reason])).toEqual([["after.pdf", "fetch"]]);
+      expect(stub.calls.some((call) => call.url.pathname === "/after.pdf")).toBe(false);
+    } finally {
+      await disposeSiteFiles(files);
     }
   });
 
