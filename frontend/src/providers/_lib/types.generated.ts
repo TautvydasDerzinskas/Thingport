@@ -92,6 +92,8 @@ export type ProviderManifest = {
   /** Exact HTTPS origins where Cloudflare rejects Node's TLS handshake. Requests to these origins use impit;
    *  keep the list here so each provider owns its transport exceptions. */
   browserFetchOrigins?: readonly `https://${string}`[];
+  /** Those of browserFetchOrigins that turn Chrome's handshake away but take Firefox's: impit sends Firefox's there. */
+  browserFetchFirefoxOrigins?: readonly `https://${string}`[];
   capabilities: {
     collections: boolean;
     likes: boolean;
@@ -125,7 +127,7 @@ export type ProviderManifest = {
   slicers?: readonly string[];
   /** The codes of the errors the API answers with, which clients act on: never change them. `session` when the
    *  sign-in is missing or turned down, `downloadLimit` when the account's daily downloads are used up, `needsGrab`
-   *  when only Grab can fetch the files. */
+   *  when only Grab can fetch the files, or read the model, on the site's own page. */
   errorCodes: { session?: string; downloadLimit?: string; needsGrab?: string };
   /** The endpoints it had before the generic /import/<id>/list and /profiles ones, kept as aliases of them for
    *  clients that still call them: never change them. Providers added since have none. */

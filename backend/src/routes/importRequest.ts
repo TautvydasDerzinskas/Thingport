@@ -23,6 +23,8 @@ export const importRequestSchema = z.object({
     .nullable()
     .optional(),
   makerworld_design: z.record(z.unknown()).nullable().optional(),
+  // A Thingiverse Thing Thingport Grab read in the user's tab, where the API won't show it to the instance (NSFW).
+  thingiverse_thing: z.record(z.unknown()).nullable().optional(),
   // False for each model of a run the client drives itself; the run sends one summary at the end.
   notify: z.boolean().optional(),
 });
@@ -50,7 +52,7 @@ export function mustRunNow(
   return (
     Boolean(body.makerworld_cookie?.trim()) ||
     Boolean(body.resolved_download_url || body.resolved_instance_id || body.resolved_files?.length) ||
-    Boolean(body.makerworld_design) ||
+    Boolean(body.makerworld_design || body.thingiverse_thing) ||
     body.notify === false ||
     [body.url ?? "", ...(body.urls ?? [])].some(isSignedLink)
   );

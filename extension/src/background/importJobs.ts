@@ -1,6 +1,6 @@
 import type { ImportJob, Print, QueueImportResult } from "../shared/api";
 import { IMPORT_PAUSED, type ImportSinglePayload, type QueueImportPayload } from "../shared/messages";
-import { apiCall } from "./api";
+import { ApiError, apiCall } from "./api";
 import { recordRecentImport } from "./recentImports";
 import { backgroundText } from "./localize";
 
@@ -15,14 +15,16 @@ export async function pollJobToCompletion(jobId: string): Promise<ImportJob> {
 }
 
 type ImportTaskState =
-  { status: "running" } | { status: "done"; result: Print } | { status: "error"; detail: string; http_status: number };
+  | { status: "running" }
+  | { status: "done"; result: Print }
+  | { status: "error"; detail: string; http_status: number; code?: string };
 
 /** Each poll is an extension API call (chrome.storage in apiCall), which keeps the worker alive. */
 async function pollImportTask(taskId: string): Promise<Print> {
   for (;;) {
     const task = await apiCall<ImportTaskState>("GET", `/import/tasks/${taskId}`);
     if (task.status === "done") return task.result;
-    if (task.status === "error") throw new Error(task.detail);
+    if (task.status === "error") throw new ApiError(task.detail, task.http_status, task.code);
     await new Promise((resolve) => setTimeout(resolve, JOB_POLL_INTERVAL_MS));
   }
 }
@@ -31,7 +33,7 @@ async function pollImportTask(taskId: string): Promise<Print> {
  *  away: the background outlives the content script. */
 /** `notify: false` for each model of a run that sends its own summary at the end. */
 export async function importSingle(
-  { url, entries, collectionId, resolved, files, title }: ImportSinglePayload,
+  { url, entries, collectionId, resolved, files, thing, title }: ImportSinglePayload,
   { notify = true }: { notify?: boolean } = {},
 ): Promise<Print | null> {
   // A page-resolved download lets the backend skip the resolution calls that trip MakerWorld's
@@ -44,7 +46,9 @@ export async function importSingle(
       }
     : files?.length
       ? { resolved_files: files }
-      : null;
+      : thing
+        ? { thingiverse_thing: thing }
+        : null;
 
   let print: Print | null;
   if (entries) {

@@ -9,7 +9,7 @@ import { HttpError } from "../utils/fileUtils";
 export type ImportTaskState =
   | { status: "running" }
   | { status: "done"; result: unknown }
-  | { status: "error"; detail: string; http_status: number };
+  | { status: "error"; detail: string; http_status: number; code?: string };
 
 type ImportTask = { userId: string; state: ImportTaskState; finishedAt: number | null };
 
@@ -39,7 +39,7 @@ export function startImportTask(userId: string, run: () => Promise<unknown>): st
       if (!(err instanceof HttpError)) console.error(`Import task ${id} failed:`, err);
       task.state =
         err instanceof HttpError
-          ? { status: "error", detail: err.message, http_status: err.status }
+          ? { status: "error", detail: err.message, http_status: err.status, ...(err.code ? { code: err.code } : {}) }
           : { status: "error", detail: "Internal server error", http_status: 500 };
       task.finishedAt = Date.now();
     },

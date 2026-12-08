@@ -43,6 +43,29 @@ export class ThingiverseAuthError extends Error {
   }
 }
 
+/** Thingiverse shows a Thing marked NSFW only to a signed-in account with NSFW content turned on. `signedOut`: it was
+ *  read as nobody, as the App Token is; `hidden`: the account it was read as has NSFW content turned off. Neither says
+ *  anything of whether the token is good. */
+export class ThingiverseNsfwError extends Error {
+  constructor(readonly reason: "signedOut" | "hidden") {
+    super(
+      reason === "hidden"
+        ? "This Thing is marked NSFW on Thingiverse, and your Thingiverse account has NSFW content turned off. Turn " +
+            "it on in your account's settings on thingiverse.com, then import it again."
+        : "This Thing is marked NSFW on Thingiverse, which shows it only to a signed-in account with NSFW content " +
+            "turned on. Open it on thingiverse.com while signed in, and import it there with Thingport Grab.",
+    );
+    this.name = "ThingiverseNsfwError";
+  }
+}
+
+/** The refusal of an NSFW Thing, which Thingiverse answers with 403 and an `error` (or a solver hands back with 200). */
+function nsfwRefusal(data: unknown): ThingiverseNsfwError | null {
+  const error = isRecord(data) && typeof data.error === "string" ? data.error : "";
+  if (!/marked as NSFW/i.test(error)) return null;
+  return new ThingiverseNsfwError(/not logged in/i.test(error) ? "signedOut" : "hidden");
+}
+
 /** Cloudflare's challenge is distinct from a rejected token; retry after waiting. */
 export class ThingiverseRateLimitError extends Error {
   constructor() {
@@ -94,6 +117,8 @@ async function fetchThingiverseApi(
     const solved = await fetchViaFlaresolverr(url);
     if (!solved || solved.status === 429) throw new ThingiverseRateLimitError();
     data = extractJsonFromBrowserBody(solved.body);
+    const nsfw = nsfwRefusal(data);
+    if (nsfw) throw nsfw;
     if (solved.status === 401 || (solved.status === 403 && data !== null)) throw new ThingiverseAuthError();
     // Missing resources and upstream outages can be HTML too; only an otherwise
     // successful solve or another 403 without API JSON still looks like a challenge.
@@ -102,6 +127,8 @@ async function fetchThingiverseApi(
     }
     return { ok: solved.status >= 200 && solved.status < 300, status: solved.status, data };
   }
+  const nsfw = nsfwRefusal(data);
+  if (nsfw) throw nsfw;
   // An HTML denial says nothing about whether the App Token is valid.
   if (res.status === 403 && data === null) throw new ThingiverseRateLimitError();
   if (res.status === 401 || (res.status === 403 && data !== null)) throw new ThingiverseAuthError();
@@ -163,7 +190,23 @@ export type ThingiverseThingResolution = {
   galleryImages: ThingiverseGalleryImage[];
 };
 
-function extractCreatorAuthor(creator: Record<string, unknown>): {
+/** A picture or file's link as it's kept: any for the API's own answer, only Thingiverse's CDN for a Thing a client
+ *  hands over (`cdnOnly`), so nothing it says sends the server anywhere else. */
+type AssetUrl = (value: unknown) => string | null;
+
+const CDN_PREFIX = `${manifest.endpoints.files}/`;
+
+function assetUrls(cdnOnly: boolean): AssetUrl {
+  return (value) => {
+    const url = typeof value === "string" ? value.trim() : "";
+    return url && (!cdnOnly || url.startsWith(CDN_PREFIX)) ? url : null;
+  };
+}
+
+function extractCreatorAuthor(
+  creator: Record<string, unknown>,
+  asset: AssetUrl,
+): {
   creator: string | null;
   author: ImportedAuthorInfo | null;
 } {
@@ -180,8 +223,8 @@ function extractCreatorAuthor(creator: Record<string, unknown>): {
     bio: null,
     bioTranslated: null,
     links: publicUrl ? [publicUrl] : [],
-    avatarUrl: typeof creator.thumbnail === "string" && creator.thumbnail.trim() ? creator.thumbnail.trim() : null,
-    backgroundUrl: typeof creator.cover === "string" && creator.cover.trim() ? creator.cover.trim() : null,
+    avatarUrl: asset(creator.thumbnail),
+    backgroundUrl: asset(creator.cover),
   };
   return { creator: name, author };
 }
@@ -194,15 +237,34 @@ function thingiverseDescription(detail: Record<string, unknown>): string | null 
   return [description, `## Instructions\n\n${instructions}`].filter(Boolean).join("\n\n");
 }
 
-/** Null for a Thing that doesn't exist or isn't accessible; throws ThingiverseAuthError for a
- * rejected token. */
+/** Null for a Thing that doesn't exist or isn't accessible; throws ThingiverseAuthError for a rejected token and
+ *  ThingiverseNsfwError for an NSFW Thing the token's account doesn't see. */
 export async function resolveThingiverseThing(
   thingId: string,
   accessToken: string,
 ): Promise<ThingiverseThingResolution | null> {
   const detail = await fetchThingiverseApiJson(`/things/${thingId}`, accessToken);
-  if (!isRecord(detail)) return null;
+  return isRecord(detail) ? thingiverseThingFrom(thingId, detail, accessToken, assetUrls(false)) : null;
+}
 
+/** The Thing as Thingport Grab read it from thingiverse.com's own API in the user's tab, for one the official API
+ *  won't show (an NSFW one): the same answer as the official API's. Null for one that isn't the Thing `thingId` names.
+ *  Its categories are still asked of the official API, which gives them for any Thing. */
+export async function resolveThingiverseThingFromPage(
+  thingId: string,
+  detail: unknown,
+  accessToken: string,
+): Promise<ThingiverseThingResolution | null> {
+  if (!isRecord(detail) || String(detail.id) !== thingId) return null;
+  return thingiverseThingFrom(thingId, detail, accessToken, assetUrls(true));
+}
+
+async function thingiverseThingFrom(
+  thingId: string,
+  detail: Record<string, unknown>,
+  accessToken: string,
+  asset: AssetUrl,
+): Promise<ThingiverseThingResolution> {
   const meta: Partial<ImportedPageMetadata> = {};
   if (typeof detail.name === "string" && detail.name.trim()) meta.title = detail.name.trim();
   const description = thingiverseDescription(detail);
@@ -214,14 +276,11 @@ export async function resolveThingiverseThing(
     if (tags.length) meta.tags = tags;
   }
   const defaultImage = isRecord(detail.default_image) ? detail.default_image : null;
-  const previewImageUrl =
-    (defaultImage && typeof defaultImage.url === "string" && defaultImage.url.trim() && defaultImage.url) ||
-    (typeof detail.thumbnail === "string" && detail.thumbnail.trim() && detail.thumbnail) ||
-    null;
+  const previewImageUrl = asset(defaultImage?.url) ?? asset(detail.thumbnail);
   if (previewImageUrl) meta.previewImageUrl = previewImageUrl;
 
   if (isRecord(detail.creator)) {
-    const { creator, author } = extractCreatorAuthor(detail.creator);
+    const { creator, author } = extractCreatorAuthor(detail.creator, asset);
     if (creator) meta.creator = creator;
     if (author) meta.author = author;
   }
@@ -246,20 +305,13 @@ export async function resolveThingiverseThing(
   }
 
   const zipData = isRecord(detail.zip_data) ? detail.zip_data : null;
-  const plateFiles: ThingiversePlateFile[] = Array.isArray(zipData?.files)
-    ? zipData.files
-        .filter(
-          (f): f is Record<string, unknown> => isRecord(f) && typeof f.name === "string" && typeof f.url === "string",
-        )
-        .map((f) => ({ name: f.name as string, url: f.url as string }))
-    : [];
-  const galleryImages: ThingiverseGalleryImage[] = Array.isArray(zipData?.images)
-    ? zipData.images
-        .filter(
-          (f): f is Record<string, unknown> => isRecord(f) && typeof f.name === "string" && typeof f.url === "string",
-        )
-        .map((f) => ({ name: f.name as string, url: f.url as string }))
-    : [];
+  const namedLinks = (list: unknown): { name: string; url: string }[] =>
+    (Array.isArray(list) ? list : []).flatMap((f) => {
+      const url = isRecord(f) && typeof f.name === "string" ? asset(f.url) : null;
+      return url ? [{ name: (f as { name: string }).name, url }] : [];
+    });
+  const plateFiles: ThingiversePlateFile[] = namedLinks(zipData?.files);
+  const galleryImages: ThingiverseGalleryImage[] = namedLinks(zipData?.images);
 
   return { meta, plateFiles, galleryImages };
 }

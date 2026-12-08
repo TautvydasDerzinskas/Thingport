@@ -232,6 +232,7 @@ describe("provider-module freeze", () => {
         "provider_disabled",
         "snapmaker_session",
         "thangs_session",
+        "thingiverse_nsfw",
         "toymakr3d_session",
         "makerables_session",
         "cgtrader_session",

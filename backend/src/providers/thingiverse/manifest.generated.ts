@@ -10,7 +10,12 @@ export default {
   docsSlug: "thingiverse",
   hosts: ["thingiverse.com"],
   credentialHosts: { "thingiverse-api": { exact: ["api.thingiverse.com"] } },
-  endpoints: { api: "https://api.thingiverse.com" },
+  // `site`: the API thingiverse.com's own pages call, which turns away anything but a browser on them.
+  endpoints: {
+    api: "https://api.thingiverse.com",
+    site: "https://www.thingiverse.com/api",
+    files: "https://cdn.thingiverse.com",
+  },
   brand: {
     logo: {
       color: "#248BFB",
@@ -46,6 +51,8 @@ export default {
     "https://api.thingiverse.com",
     "https://cdn.thingiverse.com",
   ],
+  // Since December 2026 its CDN answers Chrome's handshake with 403 "Not Found" for every file.
+  browserFetchFirefoxOrigins: ["https://cdn.thingiverse.com"],
   slicers: ["cura"],
   capabilities: {
     collections: true,
@@ -73,7 +80,8 @@ export default {
     list: "https://www.thingiverse.com/username/collections/12345-example-collection",
     browse: "https://www.thingiverse.com/…/collections/…",
   },
-  errorCodes: {},
+  // An NSFW Thing the instance's reads aren't shown, which Grab reads in the user's tab.
+  errorCodes: { needsGrab: "thingiverse_nsfw" },
   legacy: {
     lists: [
       { path: "thingiverse-likes", kinds: ["likes"], idsField: "thing_ids" },
