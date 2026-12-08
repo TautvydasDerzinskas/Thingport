@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { UnauthorizedError } from "../../api/client";
 import type { ImportOutcome, MakerworldProfileScope } from "../../api/imports";
 import { NothingStandsAloneError, printsApi, type Print } from "../../api/prints";
-import { uploadToasts } from "./uploadToasts";
+import { addUploadResult, newUploadTally, uploadToasts, type UploadResult } from "./uploadToasts";
 import { useNotifications } from "../Layout/NotificationsContext";
 import {
   entriesFromFileList,
@@ -92,32 +92,10 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     setUploading(true);
     const normalEntries = entries.filter((entry) => !isZipFile(entry.file.name));
     const zipEntries = entries.filter((entry) => isZipFile(entry.file.name));
-    let uploaded = 0;
-    const failed: string[] = [];
-    // Files that make no model on their own, such as a document or picture: one toast names them.
-    const refused: string[] = [];
-    const prints: Print[] = [];
+    // Files that make no model on their own, such as a document or picture, are tallied apart: one toast names them.
     // Batches upload without a notification per request; they get one summary at the end.
-    const batchPrintIds: string[] = [];
-    const batchFailed: string[] = [];
-    let batched = false;
-    const applyResult = (result: {
-      uploaded: number;
-      failed: string[];
-      refused?: string[];
-      prints?: Print[];
-      batched?: boolean;
-    }) => {
-      uploaded += result.uploaded;
-      failed.push(...result.failed);
-      refused.push(...(result.refused ?? []));
-      if (result.prints) prints.push(...result.prints);
-      if (result.batched) {
-        batched = true;
-        batchPrintIds.push(...(result.prints ?? []).map((p) => p.id));
-        batchFailed.push(...result.failed, ...(result.refused ?? []));
-      }
-    };
+    const tally = newUploadTally();
+    const applyResult = (result: UploadResult) => addUploadResult(tally, result);
     if (normalEntries.length) {
       if (isFlatFileSet(normalEntries)) {
         await showPrompt(() =>
@@ -185,18 +163,18 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
         }),
       );
     }
-    if (batched) {
-      await printsApi.uploadSummary(batchPrintIds, batchFailed).catch((err) => {
+    if (tally.batched) {
+      await printsApi.uploadSummary(tally.batchPrintIds, tally.batchFailed).catch((err) => {
         if (err instanceof UnauthorizedError) onUnauthorized?.();
         else console.error("Upload summary failed", err);
       });
     }
     void refreshNotifications();
-    if (uploaded) {
+    if (tally.uploaded) {
       onUploaded();
-      if (uploaded === 1 && prints.length === 1) openForEditing(prints[0]);
+      if (tally.uploaded === 1 && tally.prints.length === 1) openForEditing(tally.prints[0]);
     }
-    for (const toast of uploadToasts({ uploaded, prints, refused, failed }, t)) showToast(toast);
+    for (const toast of uploadToasts(tally, t)) showToast(toast);
     setUploading(false);
   };
 

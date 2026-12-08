@@ -6,6 +6,38 @@ import type { ToastOptions } from "../ToastProvider";
  *  or picture, apart from those that `failed`. */
 export type UploadOutcome = { uploaded: number; prints: Print[]; refused: string[]; failed: string[] };
 
+/** What one request, or one way of sending, of an upload came to. `batched`: sent without a notification, so the
+ *  batch's summary names it. */
+export type UploadResult = {
+  uploaded: number;
+  failed: string[];
+  refused?: string[];
+  prints?: Print[];
+  batched?: boolean;
+};
+
+/** An upload's running totals, and what its batch's summary notification names: the models made and the files that
+ *  failed. */
+export type UploadTally = UploadOutcome & { batched: boolean; batchPrintIds: string[]; batchFailed: string[] };
+
+export function newUploadTally(): UploadTally {
+  return { uploaded: 0, prints: [], refused: [], failed: [], batched: false, batchPrintIds: [], batchFailed: [] };
+}
+
+/** Adds one result to the tally. A refused file was never a model that failed, so the summary leaves it out: its
+ *  toast says why it wasn't added. */
+export function addUploadResult(tally: UploadTally, result: UploadResult): void {
+  tally.uploaded += result.uploaded;
+  tally.failed.push(...result.failed);
+  tally.refused.push(...(result.refused ?? []));
+  if (result.prints) tally.prints.push(...result.prints);
+  if (result.batched) {
+    tally.batched = true;
+    tally.batchPrintIds.push(...(result.prints ?? []).map((print) => print.id));
+    tally.batchFailed.push(...result.failed);
+  }
+}
+
 /** The toasts an upload ends with: what came in, then one naming what wasn't added, then one naming what failed. Each
  *  of the last two stays long enough to read which files they were, though the next is waiting (`keep`). */
 export function uploadToasts({ uploaded, prints, refused, failed }: UploadOutcome, t: TFunction): ToastOptions[] {

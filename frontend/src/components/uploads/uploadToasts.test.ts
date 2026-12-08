@@ -2,7 +2,7 @@ import i18next from "i18next";
 import { describe, expect, it } from "vitest";
 import en from "../../i18n/locales/en.json";
 import type { Print } from "../../api/prints";
-import { uploadToasts } from "./uploadToasts";
+import { addUploadResult, newUploadTally, uploadToasts } from "./uploadToasts";
 
 const i18n = i18next.createInstance();
 await i18n.init({ lng: "en", defaultNS: "app", resources: { en: { app: en.app } } });
@@ -42,5 +42,19 @@ describe("the toasts an upload ends with", () => {
   it("names every file that wasn't added together", () => {
     const [toast] = uploadToasts({ uploaded: 0, prints: [], refused: ["a.png", "b.pdf"], failed: [] }, i18n.t);
     expect(toast.message).toBe("a.png, b.pdf weren't added: they need a model to go with");
+  });
+});
+
+describe("an upload's tally", () => {
+  it("leaves a refused file out of the batch's summary, which names only the models made and the files that failed", () => {
+    const tally = newUploadTally();
+    addUploadResult(tally, { uploaded: 1, prints: [print], refused: ["Guide.pdf"], failed: ["b.stl"], batched: true });
+    expect([tally.batchPrintIds, tally.batchFailed, tally.refused]).toEqual([["p1"], ["b.stl"], ["Guide.pdf"]]);
+  });
+
+  it("sends no summary for results that notified by themselves", () => {
+    const tally = newUploadTally();
+    addUploadResult(tally, { uploaded: 1, prints: [print], failed: [] });
+    expect([tally.batched, tally.uploaded, tally.batchPrintIds]).toEqual([false, 1, []]);
   });
 });
