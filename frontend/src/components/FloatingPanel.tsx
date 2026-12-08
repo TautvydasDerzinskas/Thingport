@@ -141,7 +141,7 @@ type Props = {
   moveHint?: string;
   /** Above others floating beside it with a lower one. */
   layer?: number;
-  /** Told when it's pressed anywhere, as to come above the others. */
+  /** Told when it's pressed anywhere, or the focus goes into it, as to come above the others. */
   onRaise?: () => void;
   /** Put with its grip under this point in the page, once for each new one, as where it's dropped onto its box. It's
    *  measured once the change it came with is on screen, so a panel beside its box that went with it has gone. */
@@ -290,6 +290,8 @@ export default function FloatingPanel({
       // Enter in it is its own, as on Close: a window listener behind it, such as a view finishing a sketch, stays out.
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => event.key === "Enter" && event.stopPropagation()}
       onPointerDownCapture={onRaise}
+      // Reached by the keyboard too, it comes up over the windows covering what has the focus.
+      onFocusCapture={onRaise}
       sx={{
         position: "absolute",
         zIndex: 2 + layer,
