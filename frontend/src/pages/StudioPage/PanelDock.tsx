@@ -411,7 +411,8 @@ export function PeekFlyout({
 }) {
   const across = side === "bottom";
   // A press that starts in it isn't a click elsewhere, wherever it's let go: a select in it opens its list under the
-  // pointer, so the click lands outside, on the list's backdrop. Each press starts outside until it reaches it.
+  // pointer, so the click lands outside, on the list's backdrop. Each press starts outside until it reaches it. A click
+  // from the keyboard (detail 0) has no press behind it, so an earlier one in it doesn't count.
   const pressedIn = useRef(false);
   useEffect(() => {
     const reset = () => (pressedIn.current = false);
@@ -419,7 +420,7 @@ export function PeekFlyout({
     return () => document.removeEventListener("pointerdown", reset, true);
   }, []);
   return (
-    <ClickAwayListener onClickAway={() => !pressedIn.current && onAway()}>
+    <ClickAwayListener onClickAway={(event) => (event.detail === 0 || !pressedIn.current) && onAway()}>
       <Paper
         elevation={8}
         // Through portals too, so a press in its select's list counts as in it.
