@@ -1410,6 +1410,9 @@ export async function removePlateIn(lane: Lane, print: Pick<Print, "id">, plateI
   assertLane(lane, print.id);
   const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
   if (!row) throw new HttpError(404, "Plate not found");
+  // Its pictures' folder, read in the turn, where no rename moves it, and before the rows commit, so nothing read after
+  // them can fail a removal that went through. The caller's copy may be from before a rename moved it.
+  const home = await printAssetHome(print.id);
   // Its file goes once the rows commit (Journal 5): a failure leaves the plates as they were. A tool's plate reads the
   // tool's file, which stays.
   await removeWithRows(lane, print.id, "remove-plate", row.sourcePath ? [] : [managedPlatePath(row)], async (tx) => {
@@ -1437,8 +1440,7 @@ export async function removePlateIn(lane: Lane, print: Pick<Print, "id">, plateI
   await deleteAdapted3mfs(row.id).catch((error: unknown) =>
     log.warn("couldn't remove a removed plate's adapted copies", { plate: row.id, error }),
   );
-  // Its pictures' folder read in the turn: the caller's copy may be from before a rename moved it.
-  await removePlatePictures(row.id, await printAssetHome(print.id));
+  await removePlatePictures(row.id, home);
   if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
 }
 
