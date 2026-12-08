@@ -1,9 +1,13 @@
 import { keyframes } from "@emotion/react";
 import Avatar from "@mui/material/Avatar";
+import type React from "react";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import Chip from "@mui/material/Chip";
 import Tooltip from "@mui/material/Tooltip";
 import type { SxProps, Theme } from "@mui/material/styles";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { neutralTint, statusTint } from "../../theme";
 import { personInitials, type ChipTone } from "./queueView";
 
@@ -168,5 +172,48 @@ export function InitialsAvatar({ name, size }: { name: string; size: number }) {
     >
       {personInitials(name)}
     </Avatar>
+  );
+}
+
+/** A card's row that opens a list in it: the job's links, or the files its models left out. `after` sits beside the
+ *  row, outside the button, for a HelpTip. */
+export function ListToggle({
+  open,
+  onToggle,
+  label,
+  after,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label: string;
+  after?: React.ReactNode;
+}) {
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, mt: 0.75 }}>
+      <ButtonBase
+        aria-expanded={open}
+        onClick={onToggle}
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 0.5,
+          pr: 0.5,
+          py: 0.25,
+          ...tapTargetSx,
+          borderRadius: "4px",
+          fontSize: "0.6875rem",
+          fontWeight: 600,
+          color: "text.secondary",
+          transition: "color 150ms",
+          "&:hover": { color: "text.primary" },
+          "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 1 },
+          [REDUCED_MOTION]: { transition: "none" },
+        }}
+      >
+        {open ? <ExpandMoreIcon sx={{ fontSize: 16 }} /> : <ChevronRightIcon sx={{ fontSize: 16 }} />}
+        {label}
+      </ButtonBase>
+      {after}
+    </Box>
   );
 }

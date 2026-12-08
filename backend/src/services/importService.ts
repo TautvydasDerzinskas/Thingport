@@ -23,6 +23,7 @@ import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFile
 import { createLogger } from "../logger";
 import { disposeSiteFiles, SiteFilesSession, type KeptSiteFile, type SkippedFile } from "../import/siteFiles";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
+import { noteSkippedFiles } from "./importSkipped";
 
 /** An import refused because the user's MyMiniFactory session has expired. */
 export const MYMINIFACTORY_SESSION_CODE = MANIFESTS.myminifactory.errorCodes.session;
@@ -1037,14 +1038,20 @@ export type ImportResult = {
 /** Returns the existing print with `alreadyImported: true` instead of re-downloading a model
  * this user already imported. Every import path comes through here, so each new model is recorded
  * as one activity, whether it came alone or in a job. `keepGrabImports`: the caller clears what
- * waits for Grab itself, once it's done with it. */
+ * waits for Grab itself, once it's done with it. `jobId`: the job it runs in, whose list its left-out files join. */
 export async function importPrintFromUrl(
   userId: string,
   url: string,
   body: ImportRequestBody,
-  { keepGrabImports = false } = {},
+  { keepGrabImports = false, jobId }: { keepGrabImports?: boolean; jobId?: string } = {},
 ): Promise<ImportResult> {
   const result = await importNewOrExisting(userId, url, body);
+  // A job lists what its models left out; losing that list never fails the import.
+  if (jobId && result.skippedFiles?.length) {
+    await noteSkippedFiles(jobId, result.print, result.skippedFiles).catch((err) =>
+      log.warn("couldn't list the files an import left out", { job: jobId, err }),
+    );
+  }
   // However it came in, nothing need wait for Grab to bring it.
   const provider = result.print.sourceProvider;
   const backend = isProviderId(provider) ? PROVIDERS[provider] : undefined;

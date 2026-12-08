@@ -808,6 +808,20 @@
         "empty": "No links in this queue.",
         "loadFailed": "Unable to load the links."
       },
+      "skipped": {
+        "count_one": "{{count}} file not kept",
+        "count_other": "{{count}} files not kept",
+        "help": "Files the site lists beside the model's own that this import left out, and why: over the limit an admin set for a site's files, a kind not kept from sites, or a file the site didn't send. The importing guide lists which sites keep their other files.",
+        "loadFailed": "Unable to load the files not kept.",
+        "reason": {
+          "kind": "A kind not kept from sites",
+          "off": "Site files are turned off",
+          "limit": "Over the limit per model",
+          "sameName": "A file of that name came first",
+          "gallery": "A copy of a gallery picture",
+          "fetch": "The site didn't send it"
+        }
+      },
       "itemStatus": {
         "PENDING": "waiting",
         "RUNNING": "importing",

@@ -166,6 +166,7 @@ describe("adminQueueApi", () => {
 
   it.each([
     ["links", () => adminQueueApi.links("j"), "GET", "/api/admin/import-queue/jobs/j/items"],
+    ["skippedFiles", () => adminQueueApi.skippedFiles("j"), "GET", "/api/admin/import-queue/jobs/j/skipped"],
     ["start", () => adminQueueApi.start("j"), "POST", "/api/admin/import-queue/jobs/j/start"],
     ["retry", () => adminQueueApi.retry("j"), "POST", "/api/admin/import-queue/jobs/j/retry"],
     ["pause", () => adminQueueApi.pause("j"), "POST", "/api/admin/import-queue/jobs/j/pause"],

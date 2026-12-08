@@ -925,6 +925,8 @@ type QueueJobOut = ImportJobOut & {
   grab_waiting: number;
   /** How a one-link job came out. */
   outcome: ImportOutcome | null;
+  /** The site files its models left out, listed by GET /import/jobs/:id/skipped. */
+  skipped_count: number;
   can_start: boolean;
   can_pause: boolean;
   can_retry: boolean;
@@ -961,6 +963,7 @@ export function toQueueJobOut(row: QueueJobView): QueueJobOut {
       payload.outcome === "created" || payload.outcome === "profile_added" || payload.outcome === "already_imported"
         ? payload.outcome
         : null,
+    skipped_count: row.skippedCount,
     can_start: row.actions.canStart,
     can_pause: row.actions.canPause,
     can_retry: row.actions.canRetry,

@@ -8,6 +8,7 @@ import {
   type ImportJobItem,
   type LineOut,
   type QueueSubmitAnswer,
+  type SkippedFile,
 } from "../../api/imports";
 import type { ProviderId } from "../../providers/index.generated";
 import type { ToastOptions } from "../ToastProvider";
@@ -372,6 +373,16 @@ export function createQueueStore(deps: QueueStoreDeps) {
     loadLinks: async (jobId: string): Promise<ImportJobItem[]> => {
       try {
         return await (showingEveryone() ? adminQueueApi.links(jobId) : importsApi.getImportJobItems(jobId));
+      } catch (err) {
+        if (err instanceof UnauthorizedError) links.onUnauthorized();
+        throw err;
+      }
+    },
+
+    /** The site files a job's models left out, whichever list it's on. Rejects to the card showing them. */
+    loadSkipped: async (jobId: string): Promise<SkippedFile[]> => {
+      try {
+        return await (showingEveryone() ? adminQueueApi.skippedFiles(jobId) : importsApi.getSkippedFiles(jobId));
       } catch (err) {
         if (err instanceof UnauthorizedError) links.onUnauthorized();
         throw err;

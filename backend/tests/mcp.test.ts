@@ -595,6 +595,8 @@ describe("the tools that write", () => {
       expect(first.data.status).toBe("created");
       expect(first.data.model.title).toBe("Widget from MCP");
       expect(first.data.collection).toEqual({ id: collection.id, name: "Imported here" });
+      // A file on its own has no site files beside it to leave out.
+      expect(first.data.skipped_files).toEqual([]);
       const print = await prisma.print.findUniqueOrThrow({ where: { id: first.data.model.id } });
       expect(print.userId).toBe(writer.userId);
       expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: print.id } })).toBe(1);
@@ -654,6 +656,7 @@ describe("the tools that write", () => {
       }
       expect(state.status).toBe("created");
       expect(state.model.id).toBeTruthy();
+      expect(state.skipped_files).toEqual([]);
     } finally {
       Object.assign(mcpImportTiming, saved);
       global.fetch = originalFetch;

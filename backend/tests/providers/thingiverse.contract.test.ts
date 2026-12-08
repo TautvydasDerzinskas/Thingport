@@ -304,20 +304,24 @@ describe("an NSFW Thing (#470)", () => {
     it("keeps the PDF the Thing lists beside its model files, with where it came from", async () => {
       await spec.connect(ctx.userId);
       ctx.stub("ok");
-      expectStatus(await ctx.importUrl(), 200);
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
       const [print] = await ctx.prints();
       expect(await filesOf(print.id)).toEqual([
         { filename: "instructions.pdf", role: "SUPPORTING", importedFrom: "instructions.pdf" },
       ]);
+      expect(res.body.skipped_files).toEqual([]);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {
       await setSiteFilesLimit("off");
       await spec.connect(ctx.userId);
       const stub = ctx.stub("ok");
-      expectStatus(await ctx.importUrl(), 200);
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
       const [print] = await ctx.prints();
       expect(await filesOf(print.id)).toEqual([]);
+      expect(res.body.skipped_files).toMatchObject([{ name: "instructions.pdf", reason: "off" }]);
       expect(stub.callsTo("cdn.thingiverse.com").some((call) => call.url.pathname.endsWith(".pdf"))).toBe(false);
     });
 
@@ -325,16 +329,40 @@ describe("an NSFW Thing (#470)", () => {
       await spec.connect(ctx.userId);
       await prisma.notification.deleteMany({ where: { userId: ctx.userId } });
       ctx.stub("pdf-refused");
-      expectStatus(await ctx.importUrl(), 200);
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
       const [print] = await ctx.prints();
       expect(await filesOf(print.id)).toEqual([]);
       expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
+      // The answer says what was left out and why.
+      expect(res.body.skipped_files).toMatchObject([{ name: "instructions.pdf", reason: "fetch" }]);
       // Only the import's own: nothing about Thingiverse turning the sign-in down.
       const notes = await prisma.notification.findMany({
         where: { userId: ctx.userId },
         select: { type: true, title: true },
       });
       expect(notes).toEqual([{ type: "import", title: 'Imported "Test Articulated Widget"' }]);
+    });
+
+    it("lists what a queued import left out on its job, under the model it was offered with", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("pdf-refused");
+      const queued = await ctx.post("/api/import?queue=1", { url: spec.modelUrl, tags: [] });
+      expectStatus(queued, 202);
+      const jobId = queued.body.job_id as string;
+      for (let round = 0; round < 200; round++) {
+        const job = await prisma.importJob.findUnique({ where: { id: jobId }, select: { status: true } });
+        if (job?.status === "DONE" || job?.status === "ERROR") break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const [print] = await ctx.prints();
+      const listed = await prisma.importSkippedFile.findMany({
+        where: { jobId },
+        select: { printId: true, model: true, name: true, reason: true },
+      });
+      expect(listed).toEqual([
+        { printId: print.id, model: "Test Articulated Widget", name: "instructions.pdf", reason: "fetch" },
+      ]);
     });
 
     it("keeps a damaged archive Thing File as a file rather than failing the import on it", async () => {

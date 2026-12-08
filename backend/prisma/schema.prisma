@@ -617,19 +617,19 @@ enum ImportJobStatus {
 /// its own beside it; a job started without the line still refuses a second RUNNING one of the user
 /// (routes/imports.ts).
 model ImportJob {
-  id                 String          @id @default(cuid())
+  id                 String              @id @default(cuid())
   userId             String
-  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   type               ImportJobType
-  status             ImportJobStatus @default(RUNNING)
+  status             ImportJobStatus     @default(RUNNING)
   sourceUrl          String
   sourceLabel        String?
   provider           String?
-  total              Int             @default(0)
-  processed          Int             @default(0)
-  imported           Int             @default(0)
-  alreadyInLibrary   Int             @default(0)
-  failedCount        Int             @default(0)
+  total              Int                 @default(0)
+  processed          Int                 @default(0)
+  imported           Int                 @default(0)
+  alreadyInLibrary   Int                 @default(0)
+  failedCount        Int                 @default(0)
   errorMessage       String?
   resultCollectionId String?
   // Set when the job created exactly one Print, so the frontend can open it directly.
@@ -640,14 +640,15 @@ model ImportJob {
   // Set on the LINKS jobs a collection sync queues. They pause on a rate limit instead of failing
   // the rest, and are kept out of the extension's "Add to the queue" job.
   collectionSyncId   String?
-  collectionSync     CollectionSync? @relation(fields: [collectionSyncId], references: [id], onDelete: SetNull)
+  collectionSync     CollectionSync?     @relation(fields: [collectionSyncId], references: [id], onDelete: SetNull)
   // When it joined the line, which orders it (Start and Retry go to the back). Null on anything that never did.
   queuedAt           DateTime?
   // When this run began. Null until then.
   startedAt          DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
   items              ImportJobItem[]
+  skippedFiles       ImportSkippedFile[]
 
   @@index([userId, status])
   @@index([collectionSyncId])
@@ -677,6 +678,25 @@ model ImportJobItem {
   updatedAt    DateTime            @updatedAt
 
   @@index([jobId, status])
+}
+
+// A site's file an import left out, and why, listed on the finished job. Only ever added, so no other write to the
+// job can lose one; it goes with its job.
+model ImportSkippedFile {
+  id        String    @id @default(cuid())
+  jobId     String
+  job       ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // The model it was offered with: its id to group by, and its name as it was then.
+  printId   String
+  model     String
+  name      String
+  // kind, off, limit, same-name, gallery or fetch (import/siteFiles.ts SkipReason).
+  reason    String
+  // As the site listed it, when it did.
+  size      Int?
+  createdAt DateTime  @default(now())
+
+  @@index([jobId])
 }
 
 model Notification {

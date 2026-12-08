@@ -163,6 +163,7 @@ export const API_TOKEN_SCOPES: readonly ApiTokenScope[] = [
       "/import/jobs/active",
       "/import/jobs/:id",
       "/import/jobs/:id/items",
+      "/import/jobs/:id/skipped",
       // The imports waiting for Thingport Grab (providers/makeronline/routes.ts, providers/makerworld/routes.ts,
       // providers/owlcad/routes.ts), and
       // what OwlCAD's Grab asks before opening one. Scopes are listed here, one place for every app that reads with

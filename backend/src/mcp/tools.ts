@@ -542,7 +542,10 @@ const libraryStats: McpToolDefinition = {
 // An object so tests can shorten the wait.
 export const mcpImportTiming = { waitMs: 25_000, pollMs: 250 };
 
-type ImportedModel = PrintOut & { import_outcome: "created" | "already_imported" | "profile_added" };
+type ImportedModel = PrintOut & {
+  import_outcome: "created" | "already_imported" | "profile_added";
+  skipped_files?: { name: string; reason: string; size: number | null }[];
+};
 
 /** What a finished, failed or still running import looks like to the assistant. */
 function importStateOut(ctx: McpToolContext, taskId: string, state: ImportTaskState) {
@@ -561,6 +564,7 @@ function importStateOut(ctx: McpToolContext, taskId: string, state: ImportTaskSt
     status: result.model.import_outcome,
     model: modelSummary(ctx, result.model),
     collection: result.collection ?? null,
+    skipped_files: result.model.skipped_files ?? [],
   };
 }
 
@@ -579,7 +583,10 @@ const importModel: McpToolDefinition = {
     "Import does. A model already in the library isn't imported twice. A link straight to one file works too: a " +
     "model, laser or sliced file becomes its plate, a script or CAD file a model with no plates kept beside them, " +
     "and a document or picture on its own is refused. " +
-    "Usually finishes in the call; a long import returns a task_id to check with get_import_status.",
+    "Usually finishes in the call; a long import returns a task_id to check with get_import_status. " +
+    "skipped_files lists the site's other files it left out (instructions, documents, pictures beside the model " +
+    "files) by name, with why: kind (not kept from sites), off (the admin's limit is Off), limit (over the limit " +
+    "per model), same-name, gallery (a copy of a gallery photo) or fetch (it didn't come).",
   readOnly: false,
   idempotent: true,
   openWorld: true,
@@ -621,7 +628,9 @@ const importModel: McpToolDefinition = {
 const getImportStatus: McpToolDefinition = {
   name: "get_import_status",
   title: "Check an import",
-  description: "How an import that import_model left running is getting on, and the model once it's done.",
+  description:
+    "How an import that import_model left running is getting on, and the model once it's done, with the site " +
+    "files it left out as import_model lists them.",
   readOnly: true,
   inputSchema: { task_id: z.string().min(1).describe("The task_id import_model returned.") },
   async run(ctx, args) {

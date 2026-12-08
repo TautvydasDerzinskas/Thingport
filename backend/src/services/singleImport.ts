@@ -65,5 +65,7 @@ export async function importAndDescribe(
   return {
     ...toPrintOut(print, plates, files, preparedFile, author, previewImages),
     import_outcome: importOutcome,
+    // The site's other files it left out, and why: over the limit, a kind not kept, or one that didn't come.
+    skipped_files: (result.skippedFiles ?? []).map(({ name, reason, size }) => ({ name, reason, size: size ?? null })),
   };
 }

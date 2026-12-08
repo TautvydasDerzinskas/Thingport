@@ -110,12 +110,28 @@ export type QueueJobOut = ImportJob & {
    *  a backend older than that. */
   grab_waiting: number;
   outcome: ImportOutcome | null;
+  /** The site files its models left out, listed by `getSkippedFiles`. 0 from a backend older than that. */
+  skipped_count: number;
   /** The page title of a links job's only link, when it has just the one. */
   link_title: string | null;
   can_start: boolean;
   can_pause: boolean;
   can_retry: boolean;
   can_delete: boolean;
+};
+
+/** Why an import left a site's file out: not a kind kept from sites, the limit Off or used up, a name already taken, a
+ *  copy of a gallery photo, or a file that didn't come. */
+export type SkipReason = "kind" | "off" | "limit" | "same-name" | "gallery" | "fetch";
+
+/** A site's file an import left out, and the model it was offered with. */
+export type SkippedFile = {
+  id: string;
+  print_id: string;
+  model: string;
+  name: string;
+  reason: SkipReason;
+  size: number | null;
 };
 
 /** The line as one person may see it. `person` is an opaque key, the same for all of someone's jobs. */
@@ -257,6 +273,8 @@ export const adminQueueApi = {
 
   links: (jobId: string) =>
     queueCall<ImportJobItem[]>("GET", `${anyJob(jobId)}/items`, "Failed to load the import's links"),
+  skippedFiles: (jobId: string) =>
+    queueCall<SkippedFile[]>("GET", `${anyJob(jobId)}/skipped`, "Failed to load the files not kept"),
 
   start: (jobId: string) => queueCall<{ ok: true }>("POST", `${anyJob(jobId)}/start`, "Failed to start"),
   retry: (jobId: string) => queueCall<{ ok: true }>("POST", `${anyJob(jobId)}/retry`, "Failed to retry"),
@@ -361,6 +379,16 @@ export const importsApi = {
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, `${MANIFESTS[provider].name} import failed`));
+    return res.json();
+  },
+
+  /** The site files a job's models left out, for its card. */
+  getSkippedFiles: async (jobId: string): Promise<SkippedFile[]> => {
+    const res = await fetch(`${apiBase()}/import/jobs/${encodeURIComponent(jobId)}/skipped`, {
+      headers: authHeaders(),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to load the files not kept"));
     return res.json();
   },
 

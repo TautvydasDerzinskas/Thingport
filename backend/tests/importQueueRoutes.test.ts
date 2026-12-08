@@ -865,6 +865,7 @@ describe("the import queue's routes", () => {
       "runner_live",
       "running_count",
       "single",
+      "skipped_count",
       "source_label",
       "source_url",
       "started_at",

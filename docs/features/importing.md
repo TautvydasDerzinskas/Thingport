@@ -64,7 +64,8 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   unless an admin picks another; see [storage](storage.md#site-files-kept-per-model)). A picture that copies one of the
   gallery's photos byte for byte, a program, a CG scene and what a computer leaves among files are never kept, and a
   site's `LICENSE.txt` is kept as `LICENSE (original).txt` beside the one Thingport writes. A file that doesn't come,
-  or doesn't fit, is left out: the model imports without it. Each one kept remembers where it was on the site. So far
+  or doesn't fit, is left out: the model imports without it, and its import in the queue shows **N files not kept**,
+  which opens their names and why. Each one kept remembers where it was on the site. So far
   these come from **Thingiverse**. Where a site hands over a model's files in one archive (a `.zip`, `.tar`, `.tar.gz`
   or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file.
 - The OpenSCAD script it was generated from, where its creator shared one, whichever site it came from, so it can be
@@ -130,7 +131,8 @@ the top of the queue starts another without leaving it.
   finishes the imports. **Retry** still works once the CAPTCHA clears.
 - **Waiting** is what's **In line**, which starts by itself, and what's **On hold**, which doesn't until you start it.
   **Hold** takes an import out of the line.
-- **Finished** keeps what's done until you clear it.
+- **Finished** keeps what's done until you clear it. An import that left some of a site's other files out says how
+  many under its name; open it to see which, and why.
 
 **Start** and **Retry** put an import at the back of the line, so nobody's number ever goes up. Each section also has a
 button for all of its imports at once.

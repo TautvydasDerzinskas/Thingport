@@ -62,19 +62,17 @@ async function runMakerworldProfilesImportJob(
     log.info("makerworld profiles job started", { job: jobId, url: body.url, profiles: profileUrls.length });
 
     const progress = jobProgress(jobId);
-    const totals = await importProfileUrlsSequentially(
-      userId,
-      profileUrls,
-      body,
-      (t) =>
+    const totals = await importProfileUrlsSequentially(userId, profileUrls, body, {
+      onProgress: (t) =>
         progress.write({
           processed: t.processed,
           imported: t.imported,
           alreadyInLibrary: t.alreadyInLibrary,
           failedCount: t.failed,
         }),
-      () => jobTakenFromRunner(jobId),
-    );
+      shouldStop: () => jobTakenFromRunner(jobId),
+      jobId,
+    });
     await progress.settled();
     if (totals.stopped) {
       log.info("makerworld profiles job stopped", { job: jobId, processed: totals.processed });
@@ -178,7 +176,7 @@ export async function runCollectionImportJob(
         if (downloadLimited) {
           throw new HttpError(429, MAKERWORLD_DOWNLOAD_LIMIT_MESSAGE, MAKERWORLD_DOWNLOAD_LIMIT_CODE);
         }
-        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody);
+        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody, { jobId });
         successPrintIds.push(print.id);
         if (alreadyImported) alreadyInLibrary++;
         else imported++;

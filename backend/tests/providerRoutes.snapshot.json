@@ -3,6 +3,7 @@
   "DELETE /api/settings/auth/oidc/providers/:id",
   "GET /api/import/jobs/:id",
   "GET /api/import/jobs/:id/items",
+  "GET /api/import/jobs/:id/skipped",
   "GET /api/import/jobs/active",
   "GET /api/import/makeronline/waiting",
   "GET /api/import/makerworld/waiting",

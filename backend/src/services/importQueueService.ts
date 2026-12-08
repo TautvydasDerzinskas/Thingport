@@ -579,6 +579,8 @@ export type QueueJobView = ImportJob & {
   grabWaiting: number;
   /** The page title of a link list's only link. */
   linkTitle: string | null;
+  /** The site files its models left out. */
+  skippedCount: number;
   actions: JobActions;
 };
 
@@ -617,6 +619,10 @@ async function describeJobs<T extends ImportJob>(
       })
     : [];
   const linkTitles = new Map(titled.map((item) => [item.jobId, parseQueuedLinkOptions(item.payload).title ?? null]));
+  const skipped = ids.length
+    ? await db.importSkippedFile.groupBy({ by: ["jobId"], where: { jobId: { in: ids } }, _count: { jobId: true } })
+    : [];
+  const skippedCounts = new Map(skipped.map((g) => [g.jobId, g._count.jobId]));
   return jobs.map((job) => {
     const counts: JobCounts = { pending: 0, running: 0, done: 0, failed: 0 };
     for (const g of grouped) {
@@ -632,6 +638,7 @@ async function describeJobs<T extends ImportJob>(
       firstFailure: firstFailures.get(job.id) ?? null,
       grabWaiting: grabWaiting.get(job.id) ?? 0,
       linkTitle: linkTitles.get(job.id) ?? null,
+      skippedCount: skippedCounts.get(job.id) ?? 0,
       actions: jobActions(job, counts, runnerLive),
     });
   });

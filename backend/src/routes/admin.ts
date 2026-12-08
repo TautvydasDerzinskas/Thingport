@@ -34,6 +34,7 @@ import { deleteUser, deleteUserModels, permissionsOver, setUserRole } from "../s
 import { getHealthReport, HEALTH_COMPONENTS, testHealth } from "../services/systemHealthService";
 import { INVITATION_TTL_DAYS, inviteUser } from "../services/invitationService";
 import { listJobItems } from "../services/importJobService";
+import { listSkippedFiles } from "../services/importSkipped";
 import {
   bulkRunState,
   type BulkScope,
@@ -306,6 +307,14 @@ router.get(
   asyncHandler(async (req, res) => {
     const job = await getQueueJob(req.params.id);
     res.json((await listJobItems(job.id)).map(toImportJobItemOut));
+  }),
+);
+
+router.get(
+  "/import-queue/jobs/:id/skipped",
+  asyncHandler(async (req, res) => {
+    const job = await getQueueJob(req.params.id);
+    res.json(await listSkippedFiles(job.id));
   }),
 );
 
