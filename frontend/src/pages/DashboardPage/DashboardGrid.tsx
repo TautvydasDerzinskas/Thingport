@@ -1,6 +1,13 @@
 import React from "react";
 import { keyframes } from "@emotion/react";
-import GridLayout, { useContainerWidth, type Layout, type LayoutItem } from "react-grid-layout";
+import GridLayout, {
+  cloneLayout,
+  useContainerWidth,
+  verticalCompactor,
+  type Compactor,
+  type Layout,
+  type LayoutItem,
+} from "react-grid-layout";
 import {
   DndContext,
   DragOverlay,
@@ -25,6 +32,7 @@ import {
   ROW_HEIGHT,
   breakpointFor,
   detachWidget,
+  dragLayout,
   moveTab,
   moveWidgetToPanel,
   nudgeLayout,
@@ -164,6 +172,25 @@ export default function DashboardGrid({
     if (from && to && (from.x !== to.x || from.y !== to.y || from.w !== to.w || from.h !== to.h)) save(items);
   };
 
+  // The grid asks its compactor where everything goes at each step of a drag, so this is where a panel dragged onto
+  // one of its own size swaps places with it (dragLayout). It needs the layout from when the drag began. `moved` is
+  // set only by a drag step that changed cells; every other compaction (a resize, new props) goes as usual.
+  const dragStart = React.useRef<{ id: string; layout: Layout } | null>(null);
+  const compactor = React.useMemo<Compactor>(
+    () => ({
+      type: "vertical",
+      allowOverlap: false,
+      compact: (items, columns) => {
+        const start = dragStart.current;
+        const dragged = start && items.find((item) => item.i === start.id && item.moved);
+        return dragged
+          ? dragLayout(start.layout, start.id, dragged.x, dragged.y, columns)
+          : verticalCompactor.compact(items, columns);
+      },
+    }),
+    [],
+  );
+
   const onDragStart = (event: DragStartEvent) => setDragging(event.active.data.current as ChipDragData);
   const onDragEnd = (event: DragEndEvent) => {
     setDragging(null);
@@ -239,7 +266,14 @@ export default function DashboardGrid({
               gridConfig={{ cols, rowHeight: ROW_HEIGHT, margin: [GRID_GAP, GRID_GAP], containerPadding: [0, 0] }}
               dragConfig={{ enabled: editing, handle: `.${DRAG_HANDLE}`, cancel: `.${NO_DRAG}` }}
               resizeConfig={{ enabled: editing, handles: ["se"] }}
-              onDragStop={onArranged}
+              compactor={compactor}
+              onDragStart={(items, item) => {
+                if (item) dragStart.current = { id: item.i, layout: cloneLayout(items) };
+              }}
+              onDragStop={(items, from, to) => {
+                dragStart.current = null;
+                onArranged(items, from, to);
+              }}
               onResizeStop={onArranged}
             >
               {template.panels.map((panel) => (
