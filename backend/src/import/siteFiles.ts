@@ -234,20 +234,22 @@ export async function fetchOptional(
   }
 }
 
-/** One entry of a zip the import holds: the file, "limit" when it's bigger than `maxBytes`, or null when it can't be
- *  read. Never throws. */
+/** One entry of a zip the import holds: the file, "limit" when the zip lists it bigger than `maxBytes` (or it unpacks
+ *  to more), or null when it can't be read. Never throws. */
 async function fromZip(
   zip: string,
   entry: string,
   filename: string,
+  listed: number | null | undefined,
   maxBytes: number,
 ): Promise<Fetched | "limit" | null> {
   let tempPath: string | null = null;
   try {
     tempPath = await stagingPath("import", path.extname(filename));
     const bytes = await extractArchiveEntryToFile(zip, entry, tempPath, maxBytes);
-    // It was listed, so it's there: only its size leaves it unwritten.
-    return bytes === null ? "limit" : { path: tempPath, bytes };
+    if (bytes !== null) return { path: tempPath, bytes };
+    // Unwritten: over the size, or not a file that can be read out (one stored past the zip's folder, say).
+    return listed == null || listed > maxBytes ? "limit" : null;
   } catch {
     if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => undefined);
     return null;
@@ -338,7 +340,7 @@ export class SiteFilesSession {
         continue;
       }
       const got = inZip
-        ? await fromZip(file.zip, file.entry, file.filename, budget.left)
+        ? await fromZip(file.zip, file.entry, file.filename, file.size, budget.left)
         : await fetchOptional(file.url, file.filename, Math.min(budget.left, downloadLeft), timeLeft(), downloads.read);
       if (got === "blocked") blocked = true;
       if (got === "limit") {

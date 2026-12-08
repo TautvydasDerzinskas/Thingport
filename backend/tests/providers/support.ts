@@ -136,7 +136,7 @@ export const SITE_EXTRAS: Readonly<Record<string, Buffer>> = {
 };
 
 /** The supporting files a model keeps of SITE_EXTRAS, each remembering where it was in the zip, in the order
- *  keptSiteExtras gives them. */
+ *  keptSiteFiles (contract.ts) gives them. */
 export const SITE_EXTRAS_KEPT = [
   { filename: "LICENSE (original).txt", folder: null, role: "SUPPORTING", importedFrom: "LICENSE.txt" },
   { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },

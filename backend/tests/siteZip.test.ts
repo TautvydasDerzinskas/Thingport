@@ -133,7 +133,52 @@ describe("a site's zip", () => {
     // The CAD file is the model's own, never one of the site's optional ones; the README is.
     expect(await keptSiteFiles(printId)).toEqual([
       { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
-      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: null },
+      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: "hinge.f3d" },
+    ]);
+  }, 120000);
+
+  it("puts what sits above the design in the folders the design's files lost, as far as it sits in them", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(
+        await zipOf({
+          "Benchy/STL/hull.stl": stl("hull"),
+          "Benchy/STL/cabin.stl": stl("cabin"),
+          "Benchy/README.md": "# Benchy\n",
+          "Benchy/Docs/notes.txt": "0.2 mm layers\n",
+        }),
+      ),
+    );
+    expect((await platesOf(printId)).map((plate) => plate.filename).toSorted()).toEqual(["cabin.stl", "hull.stl"]);
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
+      { filename: "notes.txt", folder: "Docs", role: "SUPPORTING", importedFrom: "Docs/notes.txt" },
+    ]);
+  }, 120000);
+
+  it("never keeps a zip inside it whose files came out as the model's own", async () => {
+    const { printId, skipped } = await importDesign(
+      serveRawZip(
+        await zipOf({ "keychain.stl": stl("keychain"), "source.zip": await zipOf({ "keychain.scad": "cube(10);\n" }) }),
+      ),
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
+    // The script in the folder named after the zip it came out of, as ever; the zip itself isn't kept as well.
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "keychain.scad", folder: "source", role: "SUPPORTING", importedFrom: null },
+    ]);
+    expect(skipped).toEqual([]);
+  }, 120000);
+
+  it("with no mesh in it, keeps a script from a zip inside it beside its CAD files", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(
+        await zipOf({ "hinge.f3d": "fusion design", "parts.zip": await zipOf({ "hinge.scad": "cube(5);\n" }) }),
+      ),
+    );
+    expect(await platesOf(printId)).toEqual([]);
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: "hinge.f3d" },
+      { filename: "hinge.scad", folder: null, role: "SUPPORTING", importedFrom: null },
     ]);
   }, 120000);
 

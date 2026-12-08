@@ -270,9 +270,16 @@ describe("Cults3D specifics", () => {
       const res = await ctx.importUrl();
       expectStatus(res, 200);
       expect(placesOf(res.body.plates)).toEqual(["H501/Top.stl", "H501/base.stl", "H502/Top.stl"]);
-      // Named like a zip, so taken for one the design was in: not kept as a file either.
+      // It held none of the design, so it's kept as the file it is, as any archive beside the design would be.
       const [print] = await ctx.prints();
-      expect(await keptSiteFiles(print.id)).toEqual([]);
+      expect(await keptSiteFiles(print.id)).toEqual([
+        {
+          filename: `${SLUG}-cut-short.zip`,
+          folder: null,
+          role: "SUPPORTING",
+          importedFrom: `${SLUG}-cut-short.zip`,
+        },
+      ]);
     });
 
     it("downloads a model already in the user's orders without ordering it", async () => {
