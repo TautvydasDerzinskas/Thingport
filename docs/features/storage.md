@@ -81,7 +81,9 @@ while files are being moved or identical files are being checked, and neither of
 
 **Photos kept per model** says how many photos an import or a re-sync keeps from a model's page, the cover first: all of
 them (the default), 10, 5, 3 or 1. A photo that couldn't be downloaded doesn't count, so the next one is taken. Models
-already stored keep theirs until **Free up space** trims them, and photos users upload aren't limited.
+already stored keep theirs until **Free up space** trims them, and photos users upload aren't limited. A pick saves at
+once: the row dims with a spinner until it's saved, then shows a tick, and one that couldn't be saved goes back to what
+is.
 
 ## The same model for several users
 

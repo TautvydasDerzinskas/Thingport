@@ -48,6 +48,10 @@
     "saveFailed": "Не ўдалося захаваць"
   },
   "app": {
+    "settingRow": {
+      "saving": "Захаванне…",
+      "saved": "Захавана."
+    },
     "studio": {
       "toolbar": { "label": "Інструменты Studio", "shapes": "Фігуры", "modify": "Змяніць" },
       "emptyDesign": "Дадайце фігуру з панэлі інструментаў або пачніце эскіз",

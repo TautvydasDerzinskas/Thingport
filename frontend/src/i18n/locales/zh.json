@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "正在保存…",
+      "saved": "已保存。"
+    },
     "shell": {
       "apiUnreachable": "无法连接 API。请确认 API 容器正在运行且可以访问。",
       "backToLibrary": "返回模型库",

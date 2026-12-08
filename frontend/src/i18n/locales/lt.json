@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Saugoma…",
+      "saved": "Išsaugota."
+    },
     "shell": {
       "apiUnreachable": "API nepasiekiamas. Įsitikinkite, kad API konteineris veikia ir pasiekiamas.",
       "backToLibrary": "Grįžti į biblioteką",
