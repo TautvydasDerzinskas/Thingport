@@ -246,6 +246,8 @@ export function DockColumn({ side, size, min, max, defaultSize, onSize, panels, 
   return (
     <Box
       data-dock-column={side}
+      // Enter on its handle, a divider or in a panel is its own: the view's, behind it, finishes a shape being sketched.
+      onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
       sx={{
         position: "relative",
         zIndex: 1,
