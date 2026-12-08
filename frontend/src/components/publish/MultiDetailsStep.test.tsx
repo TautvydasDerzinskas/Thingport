@@ -250,4 +250,7 @@ describe("the Send step", () => {
     expect(render(true)).toContain("publish.send.measuring");
     expect(render(false)).not.toContain("publish.send.measuring");
   });
+  it("keeps a polite region for what Publish waits on, there before anything is", () => {
+    expect(render(false)).toMatch(/<div[^>]*aria-live="polite"[^>]*><\/div>/);
+  });
 });

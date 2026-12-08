@@ -51,49 +51,52 @@ export default function SendStep({ input, rules, site, steps, missing, measuring
           pictures: t("publish.send.pictures", { count: input.pictures.length }),
         })}
       </Typography>
-      {measuring && gaps.length === 0 && (
-        <InlineNote tone="neutral" icon={<CircularProgress size={14} color="inherit" />}>
-          {t("publish.send.measuring", { site })}
-        </InlineNote>
-      )}
-      {gaps.length > 0 && (
-        <Box component="section" aria-labelledby="publish-before">
-          <Typography
-            id="publish-before"
-            variant="caption"
-            component="h3"
-            color="text.secondary"
-            sx={{ m: 0, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6 }}
-          >
-            {t("publish.send.before")}
-          </Typography>
-          <Stack component="ul" spacing={0.5} sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0 }}>
-            {gaps.map(({ step, what }) => (
-              <li key={`${step}-${what}`}>
-                <Link
-                  component="button"
-                  type="button"
-                  underline="hover"
-                  color="error"
-                  onClick={() => onGoTo(step)}
-                  sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, textAlign: "left" }}
-                >
-                  <ErrorOutlineIcon aria-hidden sx={{ fontSize: 16 }} />
-                  <Typography variant="body2" component="span">
-                    {t(`publish.missing.${what}`, {
-                      max: rules.tagsMax,
-                      tagMax: tagMaxOf(rules),
-                      descriptionMax: descriptionMaxOf(rules),
-                      linksMax: LINKS_MAX,
-                    })}
-                  </Typography>
-                  <ChevronRightIcon aria-hidden sx={{ fontSize: 16, opacity: 0.6 }} />
-                </Link>
-              </li>
-            ))}
-          </Stack>
-        </Box>
-      )}
+      {/* Polite and always there, so what's added while Send is open (a check finding the 3MF can't go) is read out. */}
+      <Box aria-live="polite">
+        {measuring && gaps.length === 0 && (
+          <InlineNote tone="neutral" icon={<CircularProgress size={14} color="inherit" />}>
+            {t("publish.send.measuring", { site })}
+          </InlineNote>
+        )}
+        {gaps.length > 0 && (
+          <Box component="section" aria-labelledby="publish-before">
+            <Typography
+              id="publish-before"
+              variant="caption"
+              component="h3"
+              color="text.secondary"
+              sx={{ m: 0, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.6 }}
+            >
+              {t("publish.send.before")}
+            </Typography>
+            <Stack component="ul" spacing={0.5} sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0 }}>
+              {gaps.map(({ step, what }) => (
+                <li key={`${step}-${what}`}>
+                  <Link
+                    component="button"
+                    type="button"
+                    underline="hover"
+                    color="error"
+                    onClick={() => onGoTo(step)}
+                    sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, textAlign: "left" }}
+                  >
+                    <ErrorOutlineIcon aria-hidden sx={{ fontSize: 16 }} />
+                    <Typography variant="body2" component="span">
+                      {t(`publish.missing.${what}`, {
+                        max: rules.tagsMax,
+                        tagMax: tagMaxOf(rules),
+                        descriptionMax: descriptionMaxOf(rules),
+                        linksMax: LINKS_MAX,
+                      })}
+                    </Typography>
+                    <ChevronRightIcon aria-hidden sx={{ fontSize: 16, opacity: 0.6 }} />
+                  </Link>
+                </li>
+              ))}
+            </Stack>
+          </Box>
+        )}
+      </Box>
     </Stack>
   );
 }

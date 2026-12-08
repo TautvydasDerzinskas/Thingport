@@ -204,7 +204,8 @@ export default function ProfilesStep({ form, input, rules, checks, checkFailed, 
                   {title}
                 </Typography>
               )}
-              <Stack direction="row" spacing={1} alignItems="center">
+              {/* A live region that stays, so its check's result is read out with the file it's for. */}
+              <Stack component="output" aria-live="polite" aria-atomic direction="row" spacing={1} alignItems="center">
                 <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
                   {filename}
                 </Typography>

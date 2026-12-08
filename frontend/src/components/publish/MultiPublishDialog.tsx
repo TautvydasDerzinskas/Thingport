@@ -75,6 +75,52 @@ type Visibility = PublishInput["visibility"];
 
 const rulesOf = (site: ProviderId) => (MANIFESTS[site].capabilities as { publish?: PublishRules }).publish!;
 
+/** Why a site can't go yet, and the step that fixes it where one does; measuring while its description is measured. */
+type SiteBlocker = { text: string; step?: MultiStep; measuring?: true };
+
+/** A site's state on Send: ready, being measured, or what stops it, a link to the step that fixes it where one does. A
+ *  live region that stays, so a change while Send is open (a check failing, a retry passing) is read out. */
+export function SendRowStatus({
+  blocker,
+  disabled,
+  onGoTo,
+}: {
+  blocker: SiteBlocker | null;
+  disabled: boolean;
+  onGoTo: (step: MultiStep) => void;
+}) {
+  const { t } = useTranslation("models");
+  return (
+    <Box component="output" aria-live="polite" sx={{ display: "block" }}>
+      {!blocker ? (
+        <InlineNote tone="success">{t("publish.multi.ready")}</InlineNote>
+      ) : blocker.measuring ? (
+        <InlineNote tone="neutral" icon={<CircularProgress size={12} color="inherit" />}>
+          {blocker.text}
+        </InlineNote>
+      ) : (
+        <InlineNote tone="error">
+          {blocker.step ? (
+            <Link
+              component="button"
+              type="button"
+              underline="hover"
+              color="inherit"
+              onClick={() => blocker.step && onGoTo(blocker.step)}
+              disabled={disabled}
+              sx={{ typography: "caption", textAlign: "left", verticalAlign: "baseline" }}
+            >
+              {blocker.text}
+            </Link>
+          ) : (
+            blocker.text
+          )}
+        </InlineNote>
+      )}
+    </Box>
+  );
+}
+
 /** Publishes the user's model to several sites at once: what they share entered once, each site's own beside it, one
  *  run per site that's ready; then each run's progress. */
 export default function MultiPublishDialog({
@@ -260,7 +306,7 @@ export default function MultiPublishDialog({
   const measuring = measured === undefined;
   /** Why a site can't go yet, and the step that fixes it where one does: a problem with the site, else the first thing
    *  a step lacks, else its description being measured. */
-  const blockerOf = (s: SiteForm): { text: string; step?: MultiStep; measuring?: true } | null => {
+  const blockerOf = (s: SiteForm): SiteBlocker | null => {
     if (s.form.problems.length) return { text: t(`models:publish.problems.${s.form.problems[0]}`, { site: s.name }) };
     if (checkFailed[s.site]) return { text: t("models:publish.multi.checkFailed") };
     const missing = missingOf(s);
@@ -611,31 +657,7 @@ export default function MultiPublishDialog({
                         <Typography variant="body2" fontWeight={600}>
                           {s.name}
                         </Typography>
-                        {!blocker ? (
-                          <InlineNote tone="success">{t("models:publish.multi.ready")}</InlineNote>
-                        ) : blocker.measuring ? (
-                          <InlineNote tone="neutral" icon={<CircularProgress size={12} color="inherit" />}>
-                            {blocker.text}
-                          </InlineNote>
-                        ) : (
-                          <InlineNote tone="error">
-                            {blocker.step ? (
-                              <Link
-                                component="button"
-                                type="button"
-                                underline="hover"
-                                color="inherit"
-                                onClick={() => blocker.step && setStep(blocker.step)}
-                                disabled={starting}
-                                sx={{ typography: "caption", textAlign: "left", verticalAlign: "baseline" }}
-                              >
-                                {blocker.text}
-                              </Link>
-                            ) : (
-                              blocker.text
-                            )}
-                          </InlineNote>
-                        )}
+                        <SendRowStatus blocker={blocker} disabled={starting} onGoTo={setStep} />
                       </Box>
                       {checkFailed[s.site] && (
                         <Button size="small" onClick={() => checkAgain(s.site)} disabled={starting}>
