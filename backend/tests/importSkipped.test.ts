@@ -57,15 +57,16 @@ describe("a job's files not kept", () => {
     ]);
   });
 
-  it("keeps a size only when it's a whole number of bytes the column holds", async () => {
+  it("keeps a size only when it's a whole number of bytes, past 2 GiB too", async () => {
     const job = await finishedJob(owner.id);
     await noteSkippedFiles(job.id, widget, [
-      { name: "a.pdf", reason: "limit", size: 2 ** 31 },
+      { name: "a.zip", reason: "off", size: 3_000_000_000 },
       { name: "b.pdf", reason: "limit", size: -1 },
       { name: "c.pdf", reason: "limit", size: 1.5 },
-      { name: "d.pdf", reason: "limit", size: 0 },
+      { name: "d.pdf", reason: "limit", size: 2 ** 53 },
+      { name: "e.pdf", reason: "limit", size: 0 },
     ]);
-    expect((await listSkippedFiles(job.id)).map((file) => file.size)).toEqual([null, null, null, 0]);
+    expect((await listSkippedFiles(job.id)).map((file) => file.size)).toEqual([3_000_000_000, null, null, null, 0]);
   });
 
   it(`stops adding at ${SKIPPED_LISTED_MAX} for a job, however many models it brings in`, async () => {

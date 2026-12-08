@@ -40,7 +40,6 @@ export default function SkippedFiles({ job }: { job: QueueJob }) {
 
 /** Read when opened, and again when the job has left out more since. */
 function SkippedList({ job }: { job: QueueJob }) {
-  const { t } = useTranslation(["app", "common"]);
   const { loadSkipped } = useImportQueue();
   const [files, setFiles] = React.useState<SkippedFile[] | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -65,23 +64,53 @@ function SkippedList({ job }: { job: QueueJob }) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [loadSkipped, job.id, job.skipped_count, attempt]);
 
+  return (
+    <SkippedListBody
+      files={files}
+      failed={failed}
+      expected={job.skipped_count}
+      onRetry={() => setAttempt((n) => n + 1)}
+    />
+  );
+}
+
+/** What the list shows: its files, a skeleton until the first read, and a failed read with Retry, under what an
+ *  earlier read brought when there was one. */
+export function SkippedListBody({
+  files,
+  failed,
+  expected,
+  onRetry,
+}: {
+  files: SkippedFile[] | null;
+  failed: boolean;
+  expected: number;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation(["app", "common"]);
+  const retry = failed && (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 0.75 }}>
+      <Typography variant="caption" sx={{ color: (theme) => statusTint(theme, "error").text }}>
+        {t("importQueue.skipped.loadFailed")}
+      </Typography>
+      <Button size="small" color="inherit" onClick={onRetry} sx={tapTargetSx}>
+        {t("common:retry")}
+      </Button>
+    </Box>
+  );
   const body = () => {
-    if (files) return <SkippedRows files={files} />;
-    if (failed) {
+    if (files) {
       return (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 0.75 }}>
-          <Typography variant="caption" sx={{ color: (theme) => statusTint(theme, "error").text }}>
-            {t("importQueue.skipped.loadFailed")}
-          </Typography>
-          <Button size="small" color="inherit" onClick={() => setAttempt((n) => n + 1)} sx={tapTargetSx}>
-            {t("common:retry")}
-          </Button>
-        </Box>
+        <>
+          <SkippedRows files={files} />
+          {retry}
+        </>
       );
     }
+    if (retry) return retry;
     return (
       <Box sx={{ py: 0.5, ...stillSkeletonsSx }}>
-        <ListRowSkeletons count={Math.min(job.skipped_count || 2, 3)} lead={null} twoLines />
+        <ListRowSkeletons count={Math.min(expected || 2, 3)} lead={null} twoLines />
       </Box>
     );
   };

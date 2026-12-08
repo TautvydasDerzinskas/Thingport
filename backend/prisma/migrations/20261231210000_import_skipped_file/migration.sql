@@ -6,7 +6,7 @@ CREATE TABLE "ImportSkippedFile" (
     "model" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "reason" TEXT NOT NULL,
-    "size" INTEGER,
+    "size" BIGINT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ImportSkippedFile_pkey" PRIMARY KEY ("id")

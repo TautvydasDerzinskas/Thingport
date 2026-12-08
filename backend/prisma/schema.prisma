@@ -693,7 +693,7 @@ model ImportSkippedFile {
   // kind, off, limit, same-name, gallery or fetch (import/siteFiles.ts SkipReason).
   reason    String
   // As the site listed it, when it did.
-  size      Int?
+  size      BigInt?
   createdAt DateTime  @default(now())
 
   @@index([jobId])

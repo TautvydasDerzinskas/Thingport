@@ -36,9 +36,9 @@ export async function noteSkippedFiles(
   });
 }
 
-/** A size the column holds: a whole number of bytes under 2 GiB. */
-function listedSize(size: number | null | undefined): number | null {
-  return typeof size === "number" && Number.isInteger(size) && size >= 0 && size < 2 ** 31 ? size : null;
+/** A size kept only when it's a whole number of bytes, read back exactly. */
+function listedSize(size: number | null | undefined): bigint | null {
+  return typeof size === "number" && Number.isSafeInteger(size) && size >= 0 ? BigInt(size) : null;
 }
 
 /** A job's left-out files, in the order its models came in. */
@@ -53,6 +53,6 @@ export async function listSkippedFiles(jobId: string): Promise<SkippedFileOut[]>
     model: row.model,
     name: row.name,
     reason: row.reason as SkippedFile["reason"],
-    size: row.size,
+    size: row.size === null ? null : Number(row.size),
   }));
 }

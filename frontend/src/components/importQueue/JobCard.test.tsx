@@ -3,7 +3,7 @@ import type { ImportJobItem, SkippedFile } from "../../api/imports";
 import type { ImportQueueValue } from "./ImportQueueContext";
 import JobCard, { JobCardSkeletons, LinkRow } from "./JobCard";
 import { isInLine, linksVersion, ownerName, type RawQueueJob } from "./queueView";
-import { SkippedRows } from "./SkippedFiles";
+import { SkippedListBody, SkippedRows } from "./SkippedFiles";
 import { MINUTE, NOW, ago, renderQueue, testJob, testQueue, textOf } from "./testing";
 
 const holder = vi.hoisted(() => ({ queue: null as unknown }));
@@ -551,6 +551,23 @@ describe("files not kept", () => {
     ["fetch", "The site didn't send it"],
   ] as const)("says why for %s", (reason, words) => {
     expect(textOf(renderQueue(<SkippedRows files={[file({ reason, size: null })]} />))).toContain(words);
+  });
+
+  const listBody = (files: SkippedFile[] | null, failed: boolean) =>
+    textOf(renderQueue(<SkippedListBody files={files} failed={failed} expected={2} onRetry={() => undefined} />));
+
+  it("keeps what it read when a later read fails, and offers Retry under it", () => {
+    const text = listBody([file()], true);
+    expect(text).toContain("assembly.pdf");
+    expect(text).toContain("Unable to load the files not kept.");
+    expect(text).toContain("Retry");
+  });
+
+  it("says a first read failed in place of the list, and shows a skeleton until one comes", () => {
+    expect(listBody(null, true)).toContain("Unable to load the files not kept.");
+    const loading = renderQueue(<SkippedListBody files={null} failed={false} expected={2} onRetry={() => undefined} />);
+    expect(loading).toContain("MuiSkeleton");
+    expect(listBody([file()], false)).not.toContain("Unable to load");
   });
 
   it("puts each file under its model when the job brought in more than one", () => {
