@@ -12,7 +12,7 @@ import { scanMissingFiles } from "../src/services/missingFilesService";
 import { createPrint } from "../src/services/printCreation";
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
 import { withModel } from "../src/modelFiles/lane";
-import { useStorageKit, type KitUser } from "./harness";
+import { faults, useStorageKit, type KitUser } from "./harness";
 
 // Models with no model files (D4-A, P0 1 to 4): a model stands on its plates, or with none on a script or CAD file kept
 // beside them (modelFiles/standAlone.ts).
@@ -133,6 +133,31 @@ describe("a model with no plates", () => {
       // Its notes are still there, but a model doesn't stand on notes.
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
+      fs.writeFileSync(at, kept);
+    }
+  });
+
+  it("fails a repair that stored nothing because its look at the missing script failed", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad"]);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    fs.rmSync(at);
+    const temp = path.join(kit.tempStorage(), "box.scad");
+    fs.writeFileSync(temp, kept);
+    // The sweep can't look at the script, so its row stays and the source's copy is skipped by its name.
+    faults.at("fileState:repair.sweep", 1, "EIO");
+    try {
+      await expect(
+        withModel(print.id, "repair", (lane) =>
+          replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
+        ),
+      ).rejects.toMatchObject({ status: 500, code: "script_not_kept" });
+      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).not.toBeNull();
+      expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
+    } finally {
+      fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }
   });

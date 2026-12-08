@@ -99,12 +99,15 @@ export async function replaceModelPlates(
   return { plates, galleryWhole: whole };
 }
 
-/** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: when none of them
- *  went in, the rows of what it stood on go back, their files still missing, and the repair fails, so the scan offers
- *  the model again rather than passing over a model that stands on nothing. */
+/** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: unless a file it
+ *  stands on is there now, the rows of what it stood on go back, their files still missing, and the repair fails, so
+ *  the scan offers the model again rather than passing over a model that stands on nothing. A row the sweep couldn't
+ *  look at stays, so its name was skipped: it counts only once its file is there, and a disk that can't answer counts
+ *  as nothing stored. */
 async function standsAgainOrPutBack(lane: Lane, printId: string, swept: PrintFile[]): Promise<void> {
   const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
-  if (standAloneFiles({ plates: [], files }).length) return;
+  const standing = filesStoodOn([], files);
+  if (standing.length && !(await modelFilesMissing(standing).catch(() => true))) return;
   const stoodOn = new Set(standAloneFiles({ plates: [], files: swept }).map((file) => file.id));
   await putSweptRowsBackIn(
     lane,
