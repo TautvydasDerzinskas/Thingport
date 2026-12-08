@@ -1,6 +1,8 @@
+import { useEffect, useRef } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
+import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
@@ -9,7 +11,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import HighlightAltIcon from "@mui/icons-material/HighlightAlt";
 import SelectAllIcon from "@mui/icons-material/SelectAll";
-import DeselectIcon from "@mui/icons-material/Deselect";
+import CloseIcon from "@mui/icons-material/Close";
 import type { Selection } from "../../hooks/useSelection";
 
 const slideIn = keyframes`
@@ -36,7 +38,8 @@ type Props = {
   dialogs?: React.ReactNode;
 };
 
-/** A grid's select-mode toggle and, while it's on, its actions, the count and select all. */
+/** A grid's select-mode toggle and, while it's on, its actions, the count (with a clear button once anything is
+ *  picked) and select all. */
 export default function SelectionToolbar({
   selection,
   total,
@@ -51,11 +54,19 @@ export default function SelectionToolbar({
   const { active } = selection;
   const count = selection.selected.length;
   const allSelected = count > 0 && count === total;
-  const selectAllLabel = allSelected
-    ? t("common:clearSelection")
-    : hasMore
-      ? labels.selectAllLoaded
-      : t("common:selectAll");
+  const selectAllLabel = hasMore ? labels.selectAllLoaded : t("common:selectAll");
+  const clearLabel = t("common:clearSelection");
+  const clearRef = useRef<HTMLButtonElement>(null);
+  const selectAllRef = useRef<HTMLButtonElement>(null);
+  // Clearing hides the × and selecting all disables select all: the focus moves to the other one instead of dropping.
+  const focusNext = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    focusNext.current?.focus();
+    focusNext.current = null;
+  });
+  const keepFocus = (event: React.MouseEvent<HTMLButtonElement>, next: React.RefObject<HTMLButtonElement | null>) => {
+    if (event.currentTarget === document.activeElement) focusNext.current = next.current;
+  };
   const toggleLabel = active ? labels.exit : labels.enter;
 
   return (
@@ -88,22 +99,73 @@ export default function SelectionToolbar({
         >
           {children}
           <Divider orientation="vertical" flexItem sx={{ mx: 0.75 }} />
-          <Typography
-            variant="caption"
-            aria-live="polite"
-            sx={{ color: "text.secondary", whiteSpace: "nowrap", minWidth: 64 }}
+          {/* Once anything is picked the count becomes a chip whose × clears it. The × keeps its place while hidden,
+              so select all doesn't shift under the pointer. */}
+          <Box
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              height: 24,
+              pl: 1,
+              pr: 0.25,
+              border: 1,
+              borderRadius: 999,
+              borderColor: count ? "primary.main" : "transparent",
+              color: count ? "primary.main" : "text.secondary",
+              transition: "border-color 150ms, color 150ms",
+              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+            }}
           >
-            {t("models:selection.count", { count })}
-          </Typography>
+            <Typography
+              variant="caption"
+              aria-live="polite"
+              sx={{ color: "inherit", fontWeight: count ? 600 : undefined, whiteSpace: "nowrap", minWidth: 56 }}
+            >
+              {t("models:selection.count", { count })}
+            </Typography>
+            {/* No title once hidden, so a tooltip left open under the pointer closes with it. */}
+            <Tooltip title={count ? clearLabel : ""}>
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  visibility: count ? "visible" : "hidden",
+                  opacity: count ? 1 : 0,
+                  transform: count ? "none" : "scale(0.6)",
+                  // Visible at once when shown, so it can take the focus; hidden only after fading out.
+                  transition: `opacity 150ms, transform 150ms, visibility 0s ${count ? "0s" : "150ms"}`,
+                  "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+                }}
+              >
+                <IconButton
+                  ref={clearRef}
+                  size="small"
+                  aria-label={clearLabel}
+                  disabled={busy}
+                  onClick={(event) => {
+                    keepFocus(event, selectAllRef);
+                    selection.clear();
+                  }}
+                  sx={{ p: 0.25, color: "inherit" }}
+                >
+                  <CloseIcon sx={{ fontSize: 15 }} />
+                </IconButton>
+              </Box>
+            </Tooltip>
+          </Box>
           <Tooltip title={selectAllLabel}>
             <span>
               <IconButton
+                ref={selectAllRef}
                 size="small"
                 aria-label={selectAllLabel}
-                disabled={total === 0 || busy}
-                onClick={allSelected ? selection.clear : selection.selectAll}
+                disabled={total === 0 || allSelected || busy}
+                onClick={(event) => {
+                  keepFocus(event, clearRef);
+                  selection.selectAll();
+                }}
               >
-                {allSelected ? <DeselectIcon fontSize="small" /> : <SelectAllIcon fontSize="small" />}
+                <SelectAllIcon fontSize="small" />
               </IconButton>
             </span>
           </Tooltip>
