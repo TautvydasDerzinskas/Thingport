@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
@@ -330,6 +330,45 @@ describe("a model with no plates", () => {
       expect(fs.existsSync(at)).toBe(false);
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.writeFileSync(at, kept);
+    }
+    expect(await libraryOf(owner)).toEqual([]);
+  });
+
+  it("answers a repair whose placed script couldn't be taken back as still settling, not repaired by it", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad"]);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    fs.rmSync(at);
+    const temp = path.join(kit.tempStorage(), "box.scad");
+    fs.writeFileSync(temp, kept);
+    // The script is renamed into the row's place, then journalling where it went fails (the operation's second write),
+    // and so does taking it back: it sits there until the model's next turn settles the operation.
+    const write = prisma.modelOperation.update.bind(prisma.modelOperation);
+    let writes = 0;
+    const spy = vi.spyOn(prisma.modelOperation, "update").mockImplementation(((args: never) => {
+      writes += 1;
+      return writes === 2 ? Promise.reject(new Error("the database went away")) : write(args);
+    }) as never);
+    faults.at("remove:journal.undo", 1, "EIO");
+    try {
+      await expect(
+        withModel(print.id, "repair", (lane) =>
+          replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
+        ),
+      ).rejects.toMatchObject({ status: 503, code: "still_settling" });
+      spy.mockRestore();
+      await withModel(print.id, "look", async () => undefined);
+      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).toMatchObject({
+        storagePath: script.storagePath,
+      });
+      expect(fs.existsSync(at)).toBe(false);
+      expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
+    } finally {
+      spy.mockRestore();
       fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }

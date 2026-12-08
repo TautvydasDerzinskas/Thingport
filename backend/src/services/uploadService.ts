@@ -7,7 +7,7 @@ import { RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
 import { addPlatesIn, createPrint, removePlateIn, type NewPlateInput, type PrintMetaInput } from "./printCreation";
-import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTempIn } from "./printFileService";
+import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
 import { withModel, type Lane } from "../modelFiles/lane";
 import { isPreparedPrintFilename } from "./preparedPrint";
 import {
@@ -136,17 +136,26 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
   const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
     files: supporting.map((f) => ({ tempFilePath: f.path, filename: f.originalname, mime: f.mimetype })),
   });
-  // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it.
+  // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
+  // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.
   if (photos.length) {
+    const shown: boolean[] = [];
     try {
       await addUploadedPreviewImages(
         print.id,
         (async function* () {
           for (const f of photos) yield await fs.readFile(f.path);
         })(),
+        { onImageResult: (imageId) => shown.push(imageId !== null) },
       );
     } catch (error) {
       log.warn("couldn't add an upload's photos to its model", { printId: print.id, error });
+    }
+    for (const [at, f] of photos.entries()) {
+      if (shown[at]) continue;
+      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype).catch((error: unknown) =>
+        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error }),
+      );
     }
   }
 

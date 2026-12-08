@@ -30,8 +30,8 @@ To put new models straight into an existing folder, open that folder on the **Mo
 
 Select several files in the picker. Thingport asks how to import them:
 
-- **Import as separate prints** makes each file its own model, named after the file. An image or a PDF can't make a
-  model on its own: it's refused, named, and the others still upload.
+- **Import as separate prints** makes each file its own model, named after the file. An image can't make a model on
+  its own: it's refused, named, and the others still upload. A PDF or other document is skipped.
 - **Import as one model with several files** puts them all in a single new model, for when the files belong together,
   like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, a photo goes
   in its gallery, and anything else, such as a PDF, is attached to the model. The first G-code is the

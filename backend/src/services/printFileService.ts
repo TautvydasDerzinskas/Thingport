@@ -26,6 +26,7 @@ import {
   bytesAfter,
   commit,
   move,
+  OperationUnsettledError,
   place,
   removeWithRows,
   stayed,
@@ -648,7 +649,9 @@ export async function refillFileRowIn(
       const storagePath = await printFileStoragePathFor(print, { ...row, printFileId: row.id }, row.filename);
       placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
     } catch (err) {
-      await abort(op);
+      // A placement that couldn't be taken back may still sit at the row's place, where it would count as stored until
+      // the model's next turn settles it.
+      if ((await abort(op)) === "unknown") throw new OperationUnsettledError();
       throw err;
     }
     const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);

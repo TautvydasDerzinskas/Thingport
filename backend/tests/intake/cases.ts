@@ -66,6 +66,8 @@ export const SHAPES = {
   "10": { "photo.png": null, "art.svg": null },
   /** A model file and a picture. */
   "10b": { "Vase.stl": null, "photo.jpg": null },
+  /** A model file and a picture no one can open. */
+  "10c": { "Vase.stl": null, "broken.png": null },
   /** A zip holding a folder of model files, another zip and a licence. */
   "11": { "Design.zip": { "stl/body.stl": null, "source.zip": { "body.f3d": null }, "LICENSE.txt": null } },
   /** A glTF scene: the scene, the buffer it names and a texture. */
@@ -130,6 +132,7 @@ export const CASES: Case[] = [
   { family: "A", shape: "9", way: "upload", today: ["Benchy: P Benchy.stl, P Benchy.gcode.3mf, PP Benchy_PLA.gcode, S Benchy_PETG.gcode"], changes: [STEP.whole] },
   { family: "A", shape: "10", way: "upload", today: ["✕ 400 photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "A", shape: "10b", way: "upload", today: ["Vase: P Vase.stl, 1 photo"] },
+  { family: "A", shape: "10c", way: "upload", today: ["Vase: P Vase.stl, S broken.png"] },
   { family: "A", shape: "11", way: "upload", today: ["Design: P Design.zip"], changes: [STEP.serverPlans] },
   { family: "A", shape: "12", way: "upload", today: ["scene: P scene.glb"] },
   { family: "A", shape: "13", way: "upload", today: ["Frog: P Frog.stl, S LICENSE (original).txt"] },
@@ -145,6 +148,7 @@ export const CASES: Case[] = [
   { family: "A", shape: "9", way: "mcp-upload", today: ["Benchy: P Benchy.stl, P Benchy.gcode.3mf, PP Benchy_PLA.gcode, S Benchy_PETG.gcode"], changes: [STEP.whole] },
   { family: "A", shape: "10", way: "mcp-upload", today: ["✕ photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "A", shape: "10b", way: "mcp-upload", today: ["Vase: P Vase.stl, 1 photo"] },
+  { family: "A", shape: "10c", way: "mcp-upload", today: ["Vase: P Vase.stl, S broken.png"] },
   { family: "A", shape: "11", way: "mcp-upload", today: ["Design: P Design.zip"], changes: [STEP.serverPlans] },
   { family: "A", shape: "12", way: "mcp-upload", today: ["scene: P scene.glb"] },
   { family: "A", shape: "13", way: "mcp-upload", today: ["Frog: P Frog.stl, S LICENSE (original).txt"] },
@@ -165,6 +169,7 @@ export const CASES: Case[] = [
   { family: "B", shape: "9", way: "consume-folders", today: ["Design: P Benchy.gcode.3mf, P Benchy.stl, PP Benchy_PETG.gcode, S Benchy_PLA.gcode"], changes: [STEP.whole] },
   { family: "B", shape: "10", way: "consume-folders", today: ["left: Design/art.svg, Design/photo.png"] },
   { family: "B", shape: "10b", way: "consume-folders", today: ["Design: P Vase.stl, 1 photo"] },
+  { family: "B", shape: "10c", way: "consume-folders", today: ["Design: P Vase.stl, S broken.png"] },
   { family: "B", shape: "11", way: "consume-folders", today: ["stl (in Design/Design): P body.stl", "source (in Design/Design): P source.zip", "left: Design/Design/LICENSE.txt"], changes: [STEP.serverPlans] },
   { family: "B", shape: "12", way: "consume-folders", today: ["Design: P scene.glb"] },
   { family: "B", shape: "13", way: "consume-folders", today: ["Design: P Frog.stl, S LICENSE (original).txt"] },
