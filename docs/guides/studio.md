@@ -21,8 +21,8 @@ of the view: click it to open or fold the panel, or use the panels button at the
 you can arrange them:
 
 - Drag an icon, or the grip in a panel's header, to the left, right or bottom rail, or onto the view to float the panel
-  as a window. Drag a window's header back onto a rail to dock it. Panels on one side stack; drag the line between two
-  to share the height.
+  as a window. Drag a window's header back onto a rail to dock it. Panels on the left or right stack; drag the line
+  between two to share the height. On the bottom rail they sit side by side, and the line shares the width.
 - The pin in a panel's header keeps it beside its rail. Unpinned, it opens over the view and closes on a click
   elsewhere or <kbd>Esc</kbd>.
 - The **⋮** menu in a panel's header does all of this from the keyboard, and **Reset layout** there, or in the status
@@ -133,10 +133,11 @@ boolean was made from are folded under it in the feature list, and deleting the 
 
 **Parameters**, the **{x}** button beside **Undo** and **Redo** in the **Edit** toolbar, lets you name the numbers a
 design depends on. A parameter can be a length (mm, cm or in, such as `wall = 2 mm`), an angle (°), or a count
-without a unit. The panel opens floating over the view, so you can see the model change while you try values: drag it
-by its header, resize it from its corner, and press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1).
-Its pin docks it on its rail like the other [side panels](#designing). Enter a formula such as `=wall * 2 + 10` in a size field in **Properties**. Studio marks the linked
-field with **ƒx** and updates it whenever the parameter changes. A formula takes `+ - * / % ^`, brackets, `pi`,
+without a unit. Press **↑** or **↓** in a value to step it (**Shift** ×10, **Alt** ×0.1). On a wide screen the panel
+starts floating over the view, so you can see the model change while you try values: drag it by its header and resize
+it from its corner, and its pin docks it on its rail like the other [side panels](#designing), where it opens from then
+on. On a phone it opens below the view with the other panels. Enter a formula such as `=wall * 2 + 10` in a size field
+in **Properties**. Studio marks the linked field with **ƒx** and updates it whenever the parameter changes. A formula takes `+ - * / % ^`, brackets, `pi`,
 functions such as `min`, `max`, `round` and `sqrt`, and numbers with units (`2 in + 5 mm`, `45°`). A length
 field takes only a length and a count only a plain number, so `wall * wall` in a width is refused. A bare number
 added to a length is in the design's units, and is kept with that unit written in (`wall + 1` in an inch design

@@ -134,7 +134,8 @@ export default function ResizeHandle({ edge, width, min, max, defaultWidth, onCh
         onPointerUp={end}
         onPointerCancel={end}
         onLostPointerCapture={end}
-        onDoubleClick={() => onChange(defaultWidth)}
+        // Within the limits it has now, as a drag or a key is: a default past them would push on what's beside it.
+        onDoubleClick={() => onChange(clamp(defaultWidth))}
         onKeyDown={(event) => {
           const next = keyedWidth(event.key, event.shiftKey, width, { min, max, edge });
           if (next === null) return;

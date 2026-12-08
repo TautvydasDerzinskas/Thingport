@@ -278,6 +278,18 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [floatOrder, setFloatOrder] = useState<StudioPanelId[]>([]);
   const raisePanel = (id: StudioPanelId) =>
     setFloatOrder((prev) => (prev.at(-1) === id ? prev : [...prev.filter((each) => each !== id), id]));
+  /** Every panel back where it starts, its window's place and size included. */
+  const resetLayout = () => {
+    for (const id of STUDIO_PANELS) {
+      try {
+        window.localStorage.removeItem(FLOATING[id].key);
+      } catch {
+        // Not kept anyway.
+      }
+    }
+    setFloatOrder([]);
+    changeLayout(() => DEFAULT_LAYOUT);
+  };
   // A panel opened on purpose, by a double-click in the tree or a menu: on top if it floats, its header flashing once to
   // show where it is, which matters most when it was open already.
   const [flash, setFlash] = useState<{ id: StudioPanelId; count: number } | null>(null);
@@ -1445,7 +1457,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
                 prev.panels[id].mode === "floating" ? "docked" : prev.panels[id].mode,
               ),
             ),
-          onReset: () => changeLayout(() => DEFAULT_LAYOUT),
+          onReset: resetLayout,
           onGrip: (event: React.PointerEvent<HTMLElement>) => panelDrag.begin(id, "header", event),
           floating: {
             storageKey: FLOATING[id].key,
@@ -1702,45 +1714,38 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           onView={(view) => viewport.current?.view(view)}
           onFit={() => viewport.current?.fit()}
         />
-        {wide ? (
-          <Box ref={studioRow} sx={{ flex: 1, minHeight: 0, display: "flex" }}>
-            {canArrange && railFor("left")}
-            {canArrange ? dockColumn("left", dockedOpen(layout, "left"), "docked") : viewModeTree("left")}
-            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-              {viewArea}
-              {canArrange && dockColumn("bottom", dockedOpen(layout, "bottom"), "docked")}
-              {canArrange && railFor("bottom")}
-            </Box>
-            {canArrange ? dockColumn("right", dockedOpen(layout, "right"), "docked") : viewModeTree("right")}
-            {canArrange && railFor("right")}
-            {assistantPanel && (
-              <Box
-                sx={{
-                  width: ASSISTANT_WIDTH,
-                  flexShrink: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  borderLeft: 1,
-                  borderColor: "divider",
-                }}
-              >
-                <AssistantPanel assistant={assistant} />
-              </Box>
-            )}
-          </Box>
-        ) : (
-          <Box sx={{ display: "flex", flexDirection: "column" }}>
+        {/* One tree at every width, only laid out differently: the view stays mounted when the window crosses md, so
+            an outline being drawn, the camera and the rest of its state carry over. */}
+        <Box
+          ref={studioRow}
+          sx={wide ? { flex: 1, minHeight: 0, display: "flex" } : { display: "flex", flexDirection: "column" }}
+        >
+          {canArrange && railFor("left")}
+          {wide && (canArrange ? dockColumn("left", dockedOpen(layout, "left"), "docked") : viewModeTree("left"))}
+          <Box sx={{ flex: wide ? 1 : "none", minWidth: 0, display: "flex", flexDirection: "column" }}>
             {viewArea}
-            {stackedPanels()}
-            {assistantPanel && (
-              <Box
-                sx={{ display: "flex", flexDirection: "column", maxHeight: 360, borderTop: 1, borderColor: "divider" }}
-              >
-                <AssistantPanel assistant={assistant} />
-              </Box>
-            )}
+            {canArrange && dockColumn("bottom", dockedOpen(layout, "bottom"), "docked")}
+            {canArrange && railFor("bottom")}
           </Box>
-        )}
+          {wide
+            ? canArrange
+              ? dockColumn("right", dockedOpen(layout, "right"), "docked")
+              : viewModeTree("right")
+            : stackedPanels()}
+          {canArrange && railFor("right")}
+          {assistantPanel && (
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                borderColor: "divider",
+                ...(wide ? { width: ASSISTANT_WIDTH, flexShrink: 0, borderLeft: 1 } : { maxHeight: 360, borderTop: 1 }),
+              }}
+            >
+              <AssistantPanel assistant={assistant} />
+            </Box>
+          )}
+        </Box>
         {panelDrag.drag && <DragGhost drag={panelDrag.drag} label={panelLabel(panelDrag.drag.id)} />}
         {editing && doc && (
           <StatusBar
@@ -1750,7 +1755,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
             onUnit={(next) => void run("set_units", { units: next })}
             panels={STUDIO_PANELS.map((id) => ({ id, label: panelLabel(id), open: layout.panels[id].open }))}
             onTogglePanel={(id) => openPanel(id)}
-            onResetLayout={() => changeLayout(() => DEFAULT_LAYOUT)}
+            onResetLayout={resetLayout}
             onCheck={() => setChecking(true)}
             onSettings={() => setSettingsOpen(true)}
           />

@@ -11,7 +11,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ResizeHandle from "../../components/ResizeHandle";
 import { PANEL_ICONS, panelColor } from "./panelIcons";
-import type { RailSide, StudioPanelId } from "./panelLayout";
+import { STUDIO_PANELS, type RailSide, type StudioPanelId } from "./panelLayout";
 import type { PanelDrag } from "./usePanelDrag";
 
 // The pieces Studio's panels are placed with in edit mode: the rails their icons sit on, the docked sides beside the
@@ -416,7 +416,8 @@ export function PeekFlyout({
         }}
         sx={{
           position: "absolute",
-          zIndex: 4,
+          // Above every floating window: each is 2 plus its place in the order they were raised, one per panel at most.
+          zIndex: 3 + STUDIO_PANELS.length,
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",

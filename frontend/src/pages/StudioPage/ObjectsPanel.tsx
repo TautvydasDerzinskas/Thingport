@@ -316,7 +316,8 @@ function BranchItem({
         "& + &": { mt: profile ? 1 : 0.25 },
         ...(profile && {
           border: 1,
-          // The box holding the plate in view is edged in the Print panel's colour, as its profile is the one there.
+          // The box of the profile picked is edged in the Print panel's colour, as that's the profile Print shows: the
+          // one holding the plate in view, or an empty one clicked since.
           borderColor: active ? alpha(theme.thingport.studioPanels.print, 0.6) : "divider",
           borderRadius: 1,
           bgcolor: "background.paper",

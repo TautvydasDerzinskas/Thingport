@@ -135,8 +135,9 @@ in `panelLayout.test.ts`), `useStudioPanels.ts` keeps it in this browser (`thing
 `usePanelDrag.ts` finds what a drag is over from `data-dock-*` attributes. It's page state, not a command: no AI
 arranges panels. A panel component renders `<SidePanel>`, which reads where it is from `DockFrameContext` and draws the
 same header docked, as a flyout or as a `FloatingPanel` (each keeps its window's place under its own key, `FLOATING`
-in `index.tsx`). The sides beside the view share its row (`dockWidths`): the view keeps `VIEW_LEAST`, and dragging
-one side never moves the other (`resizeSide`). Out of edit mode and on a phone the panels are fixed where they are, as
+in `index.tsx`). The sides beside the view share its row (`dockWidths`): the view keeps `VIEW_LEAST` as long as each
+side can keep its least, and dragging one side never moves the other (`resizeSide`). The view sits in the same tree at
+every width, so crossing md doesn't remount it. Out of edit mode and on a phone the panels are fixed where they are, as
 before. To add a panel, add its id to `STUDIO_PANELS` and `DEFAULT_LAYOUT`, an icon and colour in `panelIcons.tsx`
 (`theme.thingport.studioPanels`) and its content in the page's `panelContent`.
 
