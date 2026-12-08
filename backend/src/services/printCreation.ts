@@ -20,6 +20,7 @@ import {
   removeWithRows,
   bytesAfter,
   stayed,
+  OperationUnsettledError,
   type Moved,
   type Stamp,
 } from "../modelFiles/journal";
@@ -479,7 +480,7 @@ export async function keepGeneratorScripts(userId: string, printId: string, inpu
 }
 
 /** keepGeneratorScripts, in a turn of the model's lane. A script named as one of `into`, rows whose files are gone, is
- *  stored into that row rather than skipped for the name it holds. */
+ *  stored into that row rather than skipped for the name it holds; one whose outcome went unread throws (503). */
 export async function keepGeneratorScriptsIn(
   lane: Lane,
   userId: string,
@@ -561,6 +562,9 @@ export async function keepGeneratorScriptsIn(
       try {
         await refillFileRowIn(lane, userId, printId, row, input.tempFilePath, "text/plain");
       } catch (err) {
+        // An outcome still unread leaves the placed file at the row's place, where it would count as stored until the
+        // model's next turn settles it: the caller answers that, rather than taking the file for kept.
+        if (err instanceof OperationUnsettledError) throw err;
         console.warn(`Couldn't keep the generator script ${input.filename}:`, err);
       }
       continue;
