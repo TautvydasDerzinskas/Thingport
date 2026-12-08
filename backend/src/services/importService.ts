@@ -704,21 +704,35 @@ async function siteZipFiles(
   const { plates, sources } = await platesAndSourcesFromZip(zipPath, session ? opened : undefined);
   if (!session) return { files: [...plates, ...sources], held: false };
   let files = [...plates, ...sources];
+  const remove = (inputs: NewPlateInput[]) =>
+    Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
   if (!plates.length) {
+    const again: NewPlateInput[] = [];
     try {
       // Read again over all a zip with no mesh's own files, so its scripts, CAD files and the rest share one folder
-      // basis. Scripts it found only inside a zip within it, past CAD files at the top, are kept from the first read.
-      const again = await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened);
-      if (again.some((input) => isGeneratorScript(input.filename)) || !sources.length) {
-        await Promise.all(sources.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
-        files = again;
-      } else {
-        files.push(...again);
+      // basis.
+      again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened)));
+      // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
+      // script at the top, are looked for on their own too.
+      if (again.every((input) => isGeneratorScript(input.filename))) {
+        again.push(...(await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened)));
       }
+      // A script found again replaces the first read's of that name; one only the first read found, in a zip within
+      // past CAD files, stays.
+      const foundAgain = again.filter((input) => isGeneratorScript(input.filename)).map((input) => input.filename);
+      const replaced = sources.filter((input) => {
+        const at = foundAgain.indexOf(input.filename);
+        if (at < 0) return false;
+        foundAgain.splice(at, 1);
+        return true;
+      });
+      await remove(replaced);
+      files = [...sources.filter((input) => !replaced.includes(input)), ...again];
     } catch (err) {
+      await remove(again);
       // One entry that can't be read leaves the zip what it gave up before this rule.
       if (!isUnreadableZip(err)) {
-        await Promise.all(files.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+        await remove(files);
         throw err;
       }
       log.warn("couldn't read a site zip's CAD or sliced files", { err });
@@ -808,6 +822,9 @@ const NO_MESH_ZIP_EXTS: ReadonlySet<string> = new Set([
   ...extensionsOf("cad"),
   ...extensionsOf("sliced"),
 ]);
+
+/** Of those, the ones a model stands on that aren't scripts. */
+const CAD_AND_SLICED_EXTS: ReadonlySet<string> = new Set([...extensionsOf("cad"), ...extensionsOf("sliced")]);
 
 /** The files a read of `exts` works its folders out over: a plate's and a script's always, so either read of one zip
  *  gives the same folders, and those it asks for. */

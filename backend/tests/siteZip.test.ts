@@ -196,6 +196,33 @@ describe("a site's zip", () => {
     ]);
   }, 120000);
 
+  it("with no mesh in it, finds a CAD file in a zip within past a script at the top", async () => {
+    const parts = await zipOf({ "design.f3d": "fusion design" });
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "model.scad": "cube(10);\n", "parts.zip": parts })),
+    );
+    expect(await platesOf(printId)).toEqual([]);
+    // The CAD file is the model's own, remembering where it was; the zip it came in is never kept again beside it.
+    expect(
+      (await keptSiteFiles(printId)).map(({ filename, importedFrom }) => [filename, importedFrom !== null]),
+    ).toEqual([
+      ["design.f3d", true],
+      ["model.scad", false],
+    ]);
+  }, 120000);
+
+  it("with no mesh in it, keeps a script only a zip within past CAD files holds", async () => {
+    const a = await zipOf({ "a.scad": "cube(1);\n" });
+    const inner = await zipOf({ "b.scad": "cube(2);\n" });
+    const b = await zipOf({ "design.f3d": "fusion design", "inner.zip": inner });
+    const { printId } = await importDesign(serveRawZip(await zipOf({ "a.zip": a, "b.zip": b })));
+    expect((await keptSiteFiles(printId)).map((file) => file.filename).toSorted()).toEqual([
+      "a.scad",
+      "b.scad",
+      "design.f3d",
+    ]);
+  }, 120000);
+
   it("repairs a model with no plates from its scripts, never making the zip a plate it didn't have", async () => {
     const designId = serveRawZip(await zipOf({ "box.scad": "cube(10);\n" }));
     const url = `https://makerworld.com/en/models/${designId}-raw`;
