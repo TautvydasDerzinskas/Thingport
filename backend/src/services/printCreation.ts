@@ -604,8 +604,11 @@ export async function createPrint(
   // whether it was imported, uploaded beside it, or unpacked from a provider's zip.
   const scripts = plateInputs.filter((input) => isGeneratorScript(input.filename));
   const plates = plateInputs.filter((input) => !isGeneratorScript(input.filename));
-  // With no plate, a model stands on a script or CAD source kept beside them (D4-A, P0 1).
-  if (!plates.length && !scripts.length && !files.some((file) => standAloneOf(kindOfStored(file.filename)) === "p0")) {
+  // With no plate, a model stands on a script or CAD source kept beside them (D4-A, P0 1); one sent as its prepared print
+  // is kept as that, which stands on nothing.
+  const standsOn = (file: NewModelFile) =>
+    file.role !== "PREPARED" && standAloneOf(kindOfStored(file.filename)) === "p0";
+  if (!plates.length && !scripts.length && !files.some(standsOn)) {
     throw new HttpError(400, "A model needs a model, script or CAD file to stand on", "nothing_stands_alone");
   }
   // categoryId may come straight from a request body, so verify ownership here.

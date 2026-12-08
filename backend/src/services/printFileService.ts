@@ -17,7 +17,7 @@ import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { canRemove } from "../modelFiles/standAlone";
+import { canRemove, standAloneFiles } from "../modelFiles/standAlone";
 import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
@@ -334,6 +334,30 @@ async function saveStagedFileIn(
   return saved;
 }
 
+/** Refuses a removal (`filename` null) or a rename of one of the model's files that would leave a model with no plates
+ *  nothing to stand on (P0 1): its last script or CAD file deleted, or renamed to something else (".box.scad" is junk).
+ *  Read in the model's turn, so no other change takes the second-last meanwhile. */
+async function refuseLosingLastStanding(printId: string, fileId: string, filename: string | null): Promise<void> {
+  const [plates, files] = await Promise.all([
+    prisma.plate.findMany({ where: { printId }, select: { id: true, filename: true, position: true } }),
+    prisma.printFile.findMany({ where: { printId }, select: { id: true, filename: true, role: true, folder: true } }),
+  ]);
+  const losesIt =
+    filename === null
+      ? canRemove({ plates, files }, { id: fileId, role: "file" }) === "last-stand-alone-file"
+      : !plates.length &&
+        standAloneFiles({ plates, files }).some((file) => file.id === fileId) &&
+        !standAloneFiles({ plates, files: files.map((file) => (file.id === fileId ? { ...file, filename } : file)) })
+          .length;
+  if (losesIt) {
+    throw new HttpError(
+      409,
+      "A model with no plates keeps its last script or CAD file; delete the model instead",
+      "last_stand_alone_file",
+    );
+  }
+}
+
 /** Renames one of the model's supporting files or its prepared print in a turn of its lane, keeping its extension: its
  *  file moves to where the new name puts it and its row changes in the same operation (Journal 1, 3). A name another of
  *  the model's files in its folder has gets a number; one of Thingport's own is kept apart (keptFileName). */
@@ -352,6 +376,7 @@ export async function renameFileMovingIn(
   if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
   const target = keptFileName(normalizeFileName(name), record.folder);
   if (target === record.filename) return { renamed: record, moved: "stayed" };
+  if (record.role === "SUPPORTING") await refuseLosingLastStanding(printId, record.id, target);
   // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
   const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
@@ -522,17 +547,7 @@ export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId
   }
   // A model with no plates keeps a script or CAD source to stand on (P0 1); read in the turn, so no other removal
   // takes the second-last meanwhile.
-  const [plates, files] = await Promise.all([
-    prisma.plate.findMany({ where: { printId }, select: { id: true, filename: true, position: true } }),
-    prisma.printFile.findMany({ where: { printId }, select: { id: true, filename: true, role: true, folder: true } }),
-  ]);
-  if (canRemove({ plates, files }, { id: fileId, role: "file" }) === "last-stand-alone-file") {
-    throw new HttpError(
-      409,
-      "A model with no plates keeps its last script or CAD file; delete the model instead",
-      "last_stand_alone_file",
-    );
-  }
+  await refuseLosingLastStanding(printId, fileId, null);
   // The file goes once the row's removal commits (Journal 5).
   await removeWithRows(lane, printId, "delete-file", [managedPrintFilePath(record)], (tx) =>
     tx.printFile.delete({ where: { id: fileId } }),

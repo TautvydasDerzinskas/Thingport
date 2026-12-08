@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
@@ -99,6 +99,33 @@ describe("a model with no plates", () => {
     });
   });
 
+  it("isn't made from a script sent as its prepared print, which stands on nothing", async () => {
+    const owner = await kit.user();
+    const tempFilePath = path.join(kit.tempStorage(), `${kit.nonce()}-box.scad`);
+    fs.writeFileSync(tempFilePath, "cube(1);\n");
+    await expect(
+      createPrint(owner.id, { title: `Design ${kit.nonce()}` }, "Design", [], {
+        describe: false,
+        classify: false,
+        files: [{ tempFilePath, filename: "box.scad", role: "PREPARED" }],
+      }),
+    ).rejects.toMatchObject({ status: 400, code: "nothing_stands_alone" });
+  });
+
+  it("keeps its last script through a rename into something else, while an ordinary rename goes", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad", "notes.pdf"]);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const rename = (name: string) =>
+      request(app).patch(`/api/print/${print.id}/files/${script.id}`).set(owner.auth).send({ name });
+    // A leading dot makes it junk, which a model can't stand on.
+    const junk = await rename(".box.scad");
+    expect([junk.status, junk.body.code]).toEqual([409, "last_stand_alone_file"]);
+    expect(await prisma.printFile.findUnique({ where: { id: script.id } })).toMatchObject({ filename: "box.scad" });
+    await rename("cube.scad").expect(200);
+    expect(await prisma.printFile.findUnique({ where: { id: script.id } })).toMatchObject({ filename: "cube.scad" });
+  });
+
   it("keeps its last script or CAD file, while the others can go", async () => {
     const owner = await kit.user();
     const print = await plateless(owner, ["box.scad", "bracket.f3d", "notes.pdf"]);
@@ -157,6 +184,39 @@ describe("a model with no plates", () => {
       expect(await prisma.printFile.findUnique({ where: { id: script.id } })).not.toBeNull();
       expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
     } finally {
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.writeFileSync(at, kept);
+    }
+  });
+
+  it("stays offered a repair when the database fails after the sweep took the script's row", async () => {
+    const owner = await kit.user();
+    const print = await plateless(owner, ["box.scad"]);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "box.scad" } });
+    const at = path.join(STORAGE, script.storagePath);
+    const kept = fs.readFileSync(at);
+    fs.rmSync(at);
+    const temp = path.join(kit.tempStorage(), "box.scad");
+    fs.writeFileSync(temp, kept);
+    // The sweep's read is the first; keeping the source's script reads the rows again, and that read fails.
+    const read = prisma.printFile.findMany.bind(prisma.printFile);
+    let reads = 0;
+    const spy = vi.spyOn(prisma.printFile, "findMany").mockImplementation(((args: never) => {
+      reads += 1;
+      return reads === 2 ? Promise.reject(new Error("the database went away")) : read(args);
+    }) as never);
+    try {
+      await expect(
+        withModel(print.id, "repair", (lane) =>
+          replaceModelPlates(lane, owner.id, print.id, [{ filename: "box.scad", tempFilePath: temp }]),
+        ),
+      ).rejects.toThrow(/database went away/);
+      expect(reads).toBeGreaterThanOrEqual(2);
+      spy.mockRestore();
+      expect(await prisma.printFile.findUnique({ where: { id: script.id } })).not.toBeNull();
+      expect((await scanMissingFiles(owner.id)).broken.map((model) => model.id)).toContain(print.id);
+    } finally {
+      spy.mockRestore();
       fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.writeFileSync(at, kept);
     }

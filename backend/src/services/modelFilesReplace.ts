@@ -87,8 +87,19 @@ export async function replaceModelPlates(
     return [];
   });
   // After the sweep, so a script whose file went comes back, and one still there isn't stored twice.
-  await keepGeneratorScriptsIn(lane, userId, printId, scripts);
-  if (scriptsOnly) await standsAgainOrPutBack(lane, printId, swept);
+  try {
+    await keepGeneratorScriptsIn(lane, userId, printId, scripts);
+    if (scriptsOnly) await standsAgainOrPutBack(printId);
+  } catch (error) {
+    // A model with no plates stands on its scripts: the rows of what it stood on go back, their files still missing, so
+    // the scan offers it again rather than passing over a model that stands on nothing.
+    if (scriptsOnly) {
+      await putBackStoodOn(lane, printId, swept).catch((putBack: unknown) =>
+        log.error("couldn't put back a failed repair's rows", { print: printId, error: putBack }),
+      );
+    }
+    throw error;
+  }
   await refreshAutoPreparedMetadata(printId);
   // LICENSE.txt is written again when it went too.
   await afterLicenseChangeIn(lane, printId);
@@ -99,22 +110,24 @@ export async function replaceModelPlates(
   return { plates, galleryWhole: whole };
 }
 
-/** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: unless a file it
- *  stands on is there now, the rows of what it stood on go back, their files still missing, and the repair fails, so
- *  the scan offers the model again rather than passing over a model that stands on nothing. A row the sweep couldn't
- *  look at stays, so its name was skipped: it counts only once its file is there, and a disk that can't answer counts
- *  as nothing stored. */
-async function standsAgainOrPutBack(lane: Lane, printId: string, swept: PrintFile[]): Promise<void> {
+/** A model with no plates stands on its scripts, which keepGeneratorScriptsIn stores best-effort: the repair fails
+ *  unless a file it stands on is there now. A row the sweep couldn't look at stays, so its name was skipped: it counts
+ *  only once its file is there, and a disk that can't answer counts as nothing stored. */
+async function standsAgainOrPutBack(printId: string): Promise<void> {
   const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
   const standing = filesStoodOn([], files);
   if (standing.length && !(await modelFilesMissing(standing).catch(() => true))) return;
+  throw new HttpError(500, "Couldn't store the script the model stands on", "script_not_kept");
+}
+
+/** Puts back the swept rows a model with no plates stood on (its scripts and CAD files), their files still missing. */
+function putBackStoodOn(lane: Lane, printId: string, swept: PrintFile[]): Promise<void> {
   const stoodOn = new Set(standAloneFiles({ plates: [], files: swept }).map((file) => file.id));
-  await putSweptRowsBackIn(
+  return putSweptRowsBackIn(
     lane,
     printId,
     swept.filter((row) => stoodOn.has(row.id)),
   );
-  throw new HttpError(500, "Couldn't store the script the model stands on", "script_not_kept");
 }
 
 /** Whether every picture of the gallery is on disk, in the model's folder or the old shared one. One the disk can't
