@@ -31,15 +31,17 @@ export async function noteSkippedFiles(
       model,
       name: file.name,
       reason: file.reason,
-      size: listedSize(file.size),
+      size: bytesOf(listedSize(file.size)),
     })),
   });
 }
 
-/** A size kept only when it's a whole number of bytes, read back exactly. */
-function listedSize(size: number | null | undefined): bigint | null {
-  return typeof size === "number" && Number.isSafeInteger(size) && size >= 0 ? BigInt(size) : null;
+/** A left-out file's size as it's answered and kept: only a whole number of bytes, read back exactly; else null. */
+export function listedSize(size: number | null | undefined): number | null {
+  return typeof size === "number" && Number.isSafeInteger(size) && size >= 0 ? size : null;
 }
+
+const bytesOf = (size: number | null): bigint | null => (size === null ? null : BigInt(size));
 
 /** A job's left-out files, in the order its models came in. */
 export async function listSkippedFiles(jobId: string): Promise<SkippedFileOut[]> {

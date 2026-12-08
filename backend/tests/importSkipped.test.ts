@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { listSkippedFiles, noteSkippedFiles, SKIPPED_LISTED_MAX } from "../src/services/importSkipped";
+import { listedSize, listSkippedFiles, noteSkippedFiles, SKIPPED_LISTED_MAX } from "../src/services/importSkipped";
 
 // The site files an import left out, listed on its job: kept by noteSkippedFiles, read by the job's card.
 
@@ -67,6 +67,16 @@ describe("a job's files not kept", () => {
       { name: "e.pdf", reason: "limit", size: 0 },
     ]);
     expect((await listSkippedFiles(job.id)).map((file) => file.size)).toEqual([3_000_000_000, null, null, null, 0]);
+    // An import's own answer (skipped_files) goes by the same rule, so it never says what the job's list won't.
+    expect([3_000_000_000, -1, 1.5, 2 ** 53, 0, null, undefined].map(listedSize)).toEqual([
+      3_000_000_000,
+      null,
+      null,
+      null,
+      0,
+      null,
+      null,
+    ]);
   });
 
   it(`stops adding at ${SKIPPED_LISTED_MAX} for a job, however many models it brings in`, async () => {
