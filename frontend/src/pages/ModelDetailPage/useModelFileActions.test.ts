@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FilesRefusedError,
   PlateSetChangedError,
+  PrintApiError,
   printsApi,
   type AddedFileResult,
   type Plate,
@@ -16,6 +17,7 @@ import {
   canBePlate,
   canBeSupporting,
   eachOutcomeKnown,
+  maybeSaved,
   modelAfter,
   orderOnto,
   sendPlateOrder,
@@ -37,22 +39,26 @@ const refused = (name: string, error: string): AddedFileResult => ({ name, ok: f
 
 describe("the toast after files are added", () => {
   it("says where one file went, with Undo only for one that became a plate", () => {
-    expect(addedToastText([ok("guide.pdf", "supporting")], t)).toEqual({
+    expect(addedToastText([ok("guide.pdf", "supporting")], t, 2)).toEqual({
       message: "Added guide.pdf to supporting files",
       severity: "success",
       undoPlate: null,
     });
-    expect(addedToastText([ok("lid.stl", "plate")], t)).toEqual({
+    expect(addedToastText([ok("lid.stl", "plate")], t, 2)).toEqual({
       message: "lid.stl went to model files: it makes a plate",
       severity: "success",
       undoPlate: { id: "id-lid.stl", name: "lid.stl" },
     });
-    expect(addedToastText([ok("job.gcode", "prepared")], t).message).toBe("job.gcode is now the prepared print");
+    expect(addedToastText([ok("job.gcode", "prepared")], t, 2).message).toBe("job.gcode is now the prepared print");
+  });
+
+  it("offers no Undo for the model's only plate, which stays a plate", () => {
+    expect(addedToastText([ok("lid.stl", "plate")], t, 1).undoPlate).toBeNull();
   });
 
   it("counts several, and how many became plates", () => {
-    expect(addedToastText([ok("a.pdf", "supporting"), ok("b.txt", "supporting")], t).message).toBe("Files added: 2");
-    const mixed = addedToastText([ok("a.stl", "plate"), ok("b.txt", "supporting"), ok("c.3mf", "plate")], t);
+    expect(addedToastText([ok("a.pdf", "supporting"), ok("b.txt", "supporting")], t, 2).message).toBe("Files added: 2");
+    const mixed = addedToastText([ok("a.stl", "plate"), ok("b.txt", "supporting"), ok("c.3mf", "plate")], t, 2);
     expect(mixed).toEqual({
       message: "Files added: 3, 2 of them to model files",
       severity: "success",
@@ -61,16 +67,25 @@ describe("the toast after files are added", () => {
   });
 
   it("names what wasn't added, as a warning beside what was and an error alone", () => {
-    expect(addedToastText([ok("a.pdf", "supporting"), refused("b.exe", "Too large")], t)).toEqual({
+    expect(addedToastText([ok("a.pdf", "supporting"), refused("b.exe", "Too large")], t, 2)).toEqual({
       message: "Added a.pdf to supporting files. b.exe wasn't added: Too large",
       severity: "warning",
       undoPlate: null,
     });
-    expect(addedToastText([refused("a.zip", "No"), refused("b.zip", "No")], t)).toEqual({
+    expect(addedToastText([refused("a.zip", "No"), refused("b.zip", "No")], t, 2)).toEqual({
       message: "Not added (2): a.zip, b.zip",
       severity: "error",
       undoPlate: null,
     });
+  });
+});
+
+describe("a refused change", () => {
+  it("may be saved when its names are but a file didn't move, or its outcome is still settling", () => {
+    expect(maybeSaved(new PrintApiError("moved later", 500, "rename_unfinished"))).toBe(true);
+    expect(maybeSaved(new PrintApiError("settling", 503, "still_settling"))).toBe(true);
+    expect(maybeSaved(new PrintApiError("Keep the extension", 400, null))).toBe(false);
+    expect(maybeSaved(new Error("offline"))).toBe(false);
   });
 });
 
@@ -188,6 +203,11 @@ describe("which supporting files can move to the model files", () => {
     expect(canBePlate({ kind: "cad", name: "Clamp.iges" })).toBe(false);
     expect(canBePlate({ kind: "document", name: "guide.pdf" })).toBe(false);
     expect(canBePlate({ kind: null, name: "notes.txt" })).toBe(false);
+  });
+
+  it("never takes a .gltf, which needs the files it names", () => {
+    expect(canBePlate({ kind: "mesh", name: "Scene.GLTF" })).toBe(false);
+    expect(canBePlate({ kind: "mesh", name: "scene.glb" })).toBe(true);
   });
 
   it("never takes junk, an F3D name or not", () => {

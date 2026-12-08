@@ -490,7 +490,10 @@ async function addProfilePlate(
         lane.afterCommit("profile fill", () => scheduleProfileFill(printId));
         return "tagged";
       }
-      await addPlatesIn(lane, existing.print, [{ ...file, sourceInstanceId: instanceId }]);
+      // The model as it is now: it was read before the profile's download, and a rename may have moved it since.
+      const print = await prisma.print.findUnique({ where: { id: printId } });
+      if (!print) throw new HttpError(404, "Print not found");
+      await addPlatesIn(lane, print, [{ ...file, sourceInstanceId: instanceId }]);
       return "added";
     });
     if (outcome === "there") return alreadyImported;
