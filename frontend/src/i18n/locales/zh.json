@@ -7715,7 +7715,7 @@
       "connect": {
         "publish": {
           "title": "粘贴 Printables 登录信息",
-          "paste": "粘贴用于发布的登录信息",
+          "paste": "粘贴登录信息",
           "save": "保存",
           "placeholder": "已登录的 printables.com 请求的 Cookie 头",
           "steps": [
@@ -7726,15 +7726,16 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables 默认已连接：无需账号或密钥。"
+        "alwaysConnected": "Printables 无需密钥，但其文件需要你的登录信息，由 Thingport Grab 发送。右键点击即可粘贴。"
       },
       "about": {
         "summary": "Prusa Research 的免费模型库，前身为 PrusaPrinters，设有比赛和 Prusameters 奖励。其文件适用于任何打印机。",
-        "signIn": "导入无需连接。发布会使用你的登录信息，由 Thingport Grab 发送。",
-        "grab": "仅在获取你的私有合集和点赞时需要，因为 Printables 只向你本人显示它们。",
+        "signIn": "下载文件和发布都需要你的登录信息，Thingport Grab 会在你浏览 Printables 时发送，有效期约两小时。",
+        "grab": "发送下载文件所需的登录信息，并读取你的私有合集和点赞，因为 Printables 只向你本人显示它们。",
         "setup": [
-          "无需设置：粘贴 Printables 链接，或用 Thingport Grab 从其页面导入。",
-          "如需私有合集和点赞，请在装有 Thingport Grab 的浏览器中以登录状态访问 Printables。"
+          "在装有 Thingport Grab 的浏览器中以登录状态访问 Printables：它会发送你的登录信息，有效期约两小时。",
+          "然后粘贴 Printables 链接，或用 Grab 从其页面导入。",
+          "没有 Grab 时：在“配置 → 模型网站”中右键点击 Printables 并粘贴登录信息。"
         ]
       },
       "admin": {

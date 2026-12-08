@@ -8581,7 +8581,7 @@
       "connect": {
         "publish": {
           "title": "Įklijuokite Printables prisijungimą",
-          "paste": "Įklijuoti prisijungimą skelbimui",
+          "paste": "Įklijuoti prisijungimą",
           "save": "Išsaugoti",
           "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
           "steps": [
@@ -8592,15 +8592,16 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables prijungta iš karto: nereikia paskyros ar rakto."
+        "alwaysConnected": "Printables rakto nereikia, bet jos failams reikia jūsų prisijungimo, kurį nusiunčia Thingport Grab. Spustelėkite dešiniuoju mygtuku, kad jį įklijuotumėte."
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",
-        "signIn": "Importavimui nieko jungti nereikia. Skelbimui naudojamas jūsų prisijungimas, kurį nusiunčia Thingport Grab.",
-        "grab": "Reikia tik jūsų privačioms kolekcijoms ir pamėgtiems modeliams, kuriuos Printables rodo tik jums.",
+        "signIn": "Failams ir skelbimui reikia jūsų prisijungimo, kurį Thingport Grab nusiunčia, kai naršote Printables. Jis galioja apie dvi valandas.",
+        "grab": "Nusiunčia prisijungimą, kurio reikia failams, ir skaito jūsų privačias kolekcijas bei pamėgtus modelius, kuriuos Printables rodo tik jums.",
         "setup": [
-          "Nieko nustatyti nereikia: įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Thingport Grab.",
-          "Privačioms kolekcijoms ir pamėgtiems modeliams atverkite Printables prisijungę, su Thingport Grab."
+          "Atverkite Printables prisijungę, su Thingport Grab: jis nusiųs jūsų prisijungimą, kuris galioja apie dvi valandas.",
+          "Tada įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Grab.",
+          "Be Grab: spustelėkite Printables dešiniuoju mygtuku skiltyje Konfigūracija → Šaltiniai ir įklijuokite prisijungimą."
         ]
       },
       "admin": {

@@ -246,6 +246,7 @@ describe("provider-module freeze", () => {
         "voxelshare_session",
         "youmagine_session",
         "redpah_session",
+        "printables_session",
       ].toSorted(),
     );
     // The dashboard's provider failure is a route-local literal, not a *_CODE constant.

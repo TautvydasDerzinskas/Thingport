@@ -9,11 +9,26 @@ import manifest from "./manifest.generated";
 import { printablesCollectionUrl, printablesModelUrl, printablesUserUrl, urls } from "./urls.generated";
 export { parsePrintablesCollectionUrl, parsePrintablesLikesUrl, parsePrintablesModelUrl } from "./urls.generated";
 
-// Unlike Cloudflare-gated www.printables.com, the GraphQL API answers unauthenticated requests.
+// Unlike Cloudflare-gated www.printables.com, the GraphQL API answers unauthenticated requests. Download links are
+// the exception (resolvePrintablesDownloadLinks).
 const PRINTABLES_GRAPHQL_URL = manifest.endpoints.graphql;
 const PRINTABLES_MEDIA_BASE = manifest.endpoints.media;
 const API_TIMEOUT_MS = IMPORT_TIMEOUT_SECONDS * 1000;
 const PRINTABLES_PROVIDER = manifest.id;
+
+/** What an import says when Printables wants the user's sign-in for a model's files. */
+export const PRINTABLES_SIGN_IN_NEEDED =
+  "Printables only gives its files to signed-in users now. Visit printables.com signed in, with Thingport Grab, " +
+  "and it sends your sign-in to Thingport (or paste it: right-click Printables in Configuration → Providers), then " +
+  "retry.";
+
+/** Printables turned down the access token a request was sent with. */
+export class PrintablesTokenRejectedError extends Error {
+  constructor() {
+    super("Printables turned the sign-in down");
+    this.name = "PrintablesTokenRejectedError";
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -23,7 +38,13 @@ function mediaUrl(filePath: unknown): string | null {
   return typeof filePath === "string" && filePath.trim() ? `${PRINTABLES_MEDIA_BASE}${filePath.trim()}` : null;
 }
 
-async function fetchPrintablesGraphql(query: string, variables: Record<string, unknown>): Promise<unknown | null> {
+/** `token`: the user's access token, for the calls that need a sign-in; a 401 for it throws
+ *  PrintablesTokenRejectedError. */
+async function fetchPrintablesGraphql(
+  query: string,
+  variables: Record<string, unknown>,
+  token: string | null = null,
+): Promise<unknown | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   let res: Response;
@@ -35,6 +56,7 @@ async function fetchPrintablesGraphql(query: string, variables: Record<string, u
         Accept: "application/json",
         "Content-Type": "application/json",
         Origin: manifest.site,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ query, variables }),
       signal: controller.signal,
@@ -47,6 +69,7 @@ async function fetchPrintablesGraphql(query: string, variables: Record<string, u
 
   const text = await res.text();
   if (res.status === 429) throw new HttpError(429, "Printables rate-limited this request. Wait a bit and try again.");
+  if (token && res.status === 401) throw new PrintablesTokenRejectedError();
   if (!res.ok) return null;
   if (text.length > IMPORT_HTML_MAX_BYTES) return null;
   try {
@@ -189,22 +212,34 @@ export async function resolvePrintablesModel(modelId: string): Promise<Printable
   return { meta, plateFiles, galleryImages };
 }
 
+// Printables' answer to a signed-out request without the Turnstile token its own pages solve in the browser.
+const TURNSTILE_FAILED = "turnstile_verification_failed";
+
 /** Printables has no static file URLs; every download goes through this mutation. A file missing
- * from the response is skipped. */
-export async function resolvePrintablesDownloadLinks(modelId: string, fileIds: string[]): Promise<Map<string, string>> {
+ * from the response is skipped. Printables answers it only for a signed-in user (`token`, sent as a Bearer token) or
+ * with a Cloudflare Turnstile token, which only a browser can make: signed out, it's the 400 that asks for a sign-in,
+ * with the session code. */
+export async function resolvePrintablesDownloadLinks(
+  modelId: string,
+  fileIds: string[],
+  token: string | null,
+): Promise<Map<string, string>> {
   const links = new Map<string, string>();
   if (!fileIds.length) return links;
 
-  const data = (await fetchPrintablesGraphql(DOWNLOAD_LINK_MUTATION, {
-    printId: modelId,
-    source: "model_detail",
-    files: [{ fileType: "stl", ids: fileIds }],
-  })) as { data?: { getDownloadLink?: Record<string, unknown> } } | null;
+  const data = (await fetchPrintablesGraphql(
+    DOWNLOAD_LINK_MUTATION,
+    { printId: modelId, source: "model_detail", files: [{ fileType: "stl", ids: fileIds }] },
+    token,
+  )) as { data?: { getDownloadLink?: Record<string, unknown> } } | null;
 
   const result = data?.data?.getDownloadLink;
   if (!isRecord(result)) return links;
   if (result.ok === false) {
     const message = parsePrintablesErrorMessages(result.errors);
+    if (message?.includes(TURNSTILE_FAILED)) {
+      throw new HttpError(400, PRINTABLES_SIGN_IN_NEEDED, manifest.errorCodes.session);
+    }
     throw new HttpError(400, message || "Printables rejected the download request");
   }
   const output = result.output;

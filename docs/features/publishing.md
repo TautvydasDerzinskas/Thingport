@@ -15,7 +15,7 @@ or its card, choose the site, and a short wizard sends its details, pictures and
   - **MakerWorld**, **Creality Cloud**, **NexPrint**, **QIDI Maker**, **VoxelShare**, **Snapmaker Space**,
     **MakerOnline** and **eufyMake:** connect your account, as for imports. VoxelShare's is its main site's, www.voxelshare.com, and Snapmaker Space's
     space.snapmaker.com's, which lasts a day: keep it renewed with Thingport Grab.
-  - **Printables:** public imports need no sign-in, but publishing does, as do your private collections and likes. Open printables.com signed in, with Thingport Grab,
+  - **Printables:** the sign-in imports need for a model's files. Open printables.com signed in, with Thingport Grab,
     and Grab sends it; or right-click Printables and paste it. A publish starts only with a fresh one. It lasts about
     two hours: a publish already going that finds it run out waits, and Grab renews it in your browser while it's
     open.

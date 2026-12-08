@@ -96,6 +96,7 @@ import {
 import { cgtraderImport, cgtraderTrending, cgtraderLists, cgtraderDetails, cgtraderKeptId } from "./cgtrader";
 import { grabcadImport, grabcadTrending, grabcadLists, grabcadDetails } from "./grabcad";
 import { printablesImport, printablesTrending, printablesLists, printablesDetails } from "./printables";
+import { PRINTABLES_SIGN_IN_NEEDED } from "./printables/api";
 import { snapmakerImport, snapmakerTrending, snapmakerLists, snapmakerDetails } from "./snapmaker";
 import { thangsImport, thangsTrending, thangsLists, thangsDetails } from "./thangs";
 import {
@@ -429,8 +430,15 @@ export const PROVIDERS = {
     starterCategories: printablesCategories,
     connection: { publish: printablesConnection },
     publish: lazyPublisher(async () => (await import("./printables/publish")).printablesPublisher),
-    // Printables has no sign-in; its imports never stop for one.
-    authStopText: `${name("printables")} turned the request down — wait a while, then retry`,
+    // Its files need the user's sign-in, which only the browser renews: missing or run out, Grab sends a new one.
+    authStopText: `${name("printables")} only gives its files to signed-in users — visit ${siteHost("printables")} signed in with Thingport Grab, then retry`,
+    stopTexts: {
+      auth: {
+        paused: `${name("printables")} only gives its files to signed-in users, so visit ${siteHost("printables")} signed in with Thingport Grab`,
+        handedBack: PRINTABLES_SIGN_IN_NEEDED,
+        deferred: `will come in on the next sync once Thingport has your ${name("printables")} sign-in: visit ${siteHost("printables")} signed in with Thingport Grab.`,
+      },
+    },
     sourcedImport: printablesImport,
     lists: printablesLists,
     sync: printablesSync,

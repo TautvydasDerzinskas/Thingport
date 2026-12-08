@@ -8056,7 +8056,7 @@
       "connect": {
         "publish": {
           "title": "Printables-Anmeldung einfügen",
-          "paste": "Anmeldung zum Veröffentlichen einfügen",
+          "paste": "Anmeldung einfügen",
           "save": "Speichern",
           "placeholder": "Der Cookie-Header einer angemeldeten printables.com-Anfrage",
           "steps": [
@@ -8067,15 +8067,16 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables ist standardmäßig verbunden: Konto oder Schlüssel sind nicht nötig."
+        "alwaysConnected": "Printables braucht keinen Schlüssel, aber seine Dateien brauchen deine Anmeldung, die Thingport Grab sendet. Klicke mit der rechten Maustaste darauf, um sie einzufügen."
       },
       "about": {
         "summary": "Das kostenlose Modellarchiv von Prusa Research, früher PrusaPrinters, mit Wettbewerben und Prusameter-Belohnungen. Die Dateien funktionieren auf jedem Drucker.",
-        "signIn": "Für Importe ist nichts zu verbinden. Zum Veröffentlichen wird deine Anmeldung genutzt, die Thingport Grab sendet.",
-        "grab": "Nur für deine privaten Sammlungen und „Gefällt mir“ nötig, die Printables nur dir zeigt.",
+        "signIn": "Dateien und Veröffentlichen brauchen deine Anmeldung, die Thingport Grab sendet, während du Printables besuchst. Sie gilt etwa zwei Stunden.",
+        "grab": "Sendet die Anmeldung, die die Dateien brauchen, und liest deine privaten Sammlungen und „Gefällt mir“, die Printables nur dir zeigt.",
         "setup": [
-          "Nichts einzurichten: Füge einen Printables-Link ein oder importiere mit Thingport Grab direkt von der Seite.",
-          "Für deine privaten Sammlungen und „Gefällt mir“ besuche Printables angemeldet mit Thingport Grab."
+          "Besuche Printables angemeldet mit Thingport Grab: Es sendet deine Anmeldung, die etwa zwei Stunden gilt.",
+          "Füge dann einen Printables-Link ein oder importiere mit Grab direkt von der Seite.",
+          "Ohne Grab: Klicke unter Konfiguration → Plattformen mit der rechten Maustaste auf Printables und füge die Anmeldung ein."
         ]
       },
       "admin": {

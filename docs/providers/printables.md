@@ -1,12 +1,13 @@
 # <img src="../assets/providers/printables.svg" alt="" width="36" height="36" align="absmiddle"> Printables
 
-Prusa Research's free model repository, formerly PrusaPrinters. Its public API needs no account or key, so Printables
-works out of the box.
+Prusa Research's free model repository, formerly PrusaPrinters. Its public API reads models with no account or key,
+but it hands a model's files to signed-in users only, so imports need your Printables sign-in, which Thingport Grab
+sends.
 
 | At a glance    |                                                                                                           |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
-| Sign-in        | None for public imports; yours for private collections, likes and [publishing](../features/publishing.md) |
-| Thingport Grab | Optional -- needed for your private collections and likes, and to renew the publishing sign-in            |
+| Sign-in        | Yours, for the files, private collections, likes and [publishing](../features/publishing.md)              |
+| Thingport Grab | Recommended -- sends the sign-in, reads your private collections and likes                                |
 | FlareSolverr   | **Recommended** -- without it, imports fail whenever Cloudflare challenges the server                     |
 | Imports        | Models, public and private collections, your likes, [synced collections](../guides/synced-collections.md) |
 
@@ -23,15 +24,19 @@ works out of the box.
 
 ## Setup
 
-Nothing to connect: Printables shows as connected in **Configuration → Providers** for everyone.
+Printables hands a model's files only to signed-in users, or to its own pages after a Cloudflare Turnstile check that
+only a browser can pass. So to import, and to [publish your models](../features/publishing.md), Thingport needs your
+Printables sign-in: its `auth.access_token` cookie. Open printables.com signed in, with Thingport Grab, and Grab sends
+it. Or right-click Printables in **Configuration → Providers** and paste it there: the dialog's steps show where to
+copy it from, the Cookie request header of any printables.com request in your browser's developer tools, which holds
+it. Its tile's corner badge turns from grey to coloured once the sign-in works.
 
-To [publish your models](../features/publishing.md) to Printables, Thingport needs your Printables sign-in: its
-`auth.access_token` cookie. Open printables.com signed in, with Thingport Grab, and Grab sends it. Or right-click
-Printables in **Configuration → Providers** and paste it there: the dialog's steps show where to copy it from, the
-Cookie request header of any printables.com request in your browser's developer tools, which holds it. Its tile's corner badge turns from grey to coloured once publishing works. The sign-in
-lasts about two hours and only your browser can renew it. A publish starts only with a fresh one; one already going
-that finds it run out waits, and Grab renews it in your browser and sends it while your browser is open. Without Grab,
-paste a fresh one when a publish waits for it.
+The sign-in lasts about two hours and only your browser can renew it. Grab sends it when you open Printables, and
+each new one the site renews while it's open, so an import started from a Printables page has a fresh one. An import
+started later, from the app, the import queue, MCP or a sync, may find it run out: it fails with a request to visit
+printables.com signed in. While your browser is open with Grab, Grab also renews it within ten minutes of such a
+failure, so retrying then works too. A publish starts only with a fresh one; one already going that finds it run out
+waits, and Grab renews it the same way. Without Grab, paste a fresh one when an import or a publish needs it.
 
 Printables sits behind Cloudflare, which sometimes challenges servers. Set up
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) under **Administration → Connections** so those imports get
