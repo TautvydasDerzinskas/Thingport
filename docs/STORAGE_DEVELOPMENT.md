@@ -253,7 +253,9 @@ picture it picks inside its turn. It holds for plates and supporting files added
 check of a shared copy are made after it. A role change reads a sliced file's facts before its turn and makes a new
 plate's thumbnail after it; the model's print facts, read from its first plate when that changes, are read in it, as a
 plate's removal reads them. Those added inside
-another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it. A new model's
+another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it; a sliced plate's
+picture is read once that turn has ended, as `assertNoLane` in `extractSlicerThumbnail` makes sure (pinned in
+`tests/files/slicerPicture.test.ts`). A new model's
 files are staged, shared and read before its turn too. Known exceptions elsewhere: a copy's source turn sets its files
 aside by clone, or by copy where the disk can't clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws

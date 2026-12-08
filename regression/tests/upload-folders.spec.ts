@@ -203,7 +203,7 @@ test("a folder of only images makes no model, each image refused by name, withou
 
   await page.goto("/models");
   await pickFolder(page, dir);
-  const refused = page.getByText(/Gallery A\.png can't make a model on its own.*Gallery B\.png can't make a model/);
+  const refused = page.getByText("Gallery A.png, Gallery B.png weren't added: they need a model to go with");
   await expect(refused).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await api.summary()).model_count).toBe(before.model_count);

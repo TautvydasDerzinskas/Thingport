@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { UnauthorizedError } from "../../api/client";
 import type { ImportOutcome, MakerworldProfileScope } from "../../api/imports";
-import { printsApi, type Print } from "../../api/prints";
+import { NothingStandsAloneError, printsApi, type Print } from "../../api/prints";
+import { addUploadResult, newUploadTally, uploadToasts, type UploadResult } from "./uploadToasts";
 import { useNotifications } from "../Layout/NotificationsContext";
 import {
   entriesFromFileList,
@@ -18,7 +19,6 @@ import { useCollectionImportPrompt } from "./CollectionImportModal";
 import { useImportModePrompt, type ImportMode } from "./ImportModeModal";
 import { useImportQueue } from "../importQueue/ImportQueueContext";
 import { createImportSubmit, createPromptChain } from "./importSubmit";
-import { UPLOAD_EXTS } from "../../constants/fileTypes";
 import { useToast } from "../ToastProvider";
 
 // A folder pick always prefixes relativePath with the folder name.
@@ -71,6 +71,9 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
         onUnauthorized?.();
         return { uploaded: 0, failed: [] as string[], prints: [] as Print[] };
       }
+      if (err instanceof NothingStandsAloneError) {
+        return { uploaded: 0, failed: [] as string[], refused: files.map((file) => file.name), prints: [] as Print[] };
+      }
       const message = err instanceof Error ? err.message.trim() : "";
       return {
         uploaded: 0,
@@ -89,23 +92,10 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     setUploading(true);
     const normalEntries = entries.filter((entry) => !isZipFile(entry.file.name));
     const zipEntries = entries.filter((entry) => isZipFile(entry.file.name));
-    let uploaded = 0;
-    const failed: string[] = [];
-    const prints: Print[] = [];
+    // Files that make no model on their own, such as a document or picture, are tallied apart: one toast names them.
     // Batches upload without a notification per request; they get one summary at the end.
-    const batchPrintIds: string[] = [];
-    const batchFailed: string[] = [];
-    let batched = false;
-    const applyResult = (result: { uploaded: number; failed: string[]; prints?: Print[]; batched?: boolean }) => {
-      uploaded += result.uploaded;
-      failed.push(...result.failed);
-      if (result.prints) prints.push(...result.prints);
-      if (result.batched) {
-        batched = true;
-        batchPrintIds.push(...(result.prints ?? []).map((p) => p.id));
-        batchFailed.push(...result.failed);
-      }
-    };
+    const tally = newUploadTally();
+    const applyResult = (result: UploadResult) => addUploadResult(tally, result);
     if (normalEntries.length) {
       if (isFlatFileSet(normalEntries)) {
         await showPrompt(() =>
@@ -116,7 +106,9 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
               if (mode === "multiplate") {
                 applyResult(await uploadFlatAsMultiplate(normalEntries.map((entry) => entry.file)));
               } else {
-                applyResult(await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized));
+                applyResult(
+                  await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized, { anyFile: true }),
+                );
               }
             },
           }),
@@ -136,7 +128,9 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
           }),
         );
       } else {
-        const result = await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized);
+        // A file picked rather than found in a folder goes up whatever it is.
+        const anyFile = normalEntries.every((entry) => entry.relativePath === entry.file.name);
+        const result = await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized, { anyFile });
         applyResult(result);
       }
     }
@@ -169,30 +163,18 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
         }),
       );
     }
-    if (batched) {
-      await printsApi.uploadSummary(batchPrintIds, batchFailed).catch((err) => {
+    if (tally.batched) {
+      await printsApi.uploadSummary(tally.batchPrintIds, tally.batchFailed).catch((err) => {
         if (err instanceof UnauthorizedError) onUnauthorized?.();
         else console.error("Upload summary failed", err);
       });
     }
     void refreshNotifications();
-    if (uploaded) {
+    if (tally.uploaded) {
       onUploaded();
-      if (uploaded === 1 && prints.length === 1) {
-        showToast({ message: t("uploadBar.uploaded", { name: prints[0].title || prints[0].name }) });
-        openForEditing(prints[0]);
-      } else {
-        showToast({ message: t("uploadBar.uploadedMultiple", { count: uploaded }) });
-      }
+      if (tally.uploaded === 1 && tally.prints.length === 1) openForEditing(tally.prints[0]);
     }
-    if (failed.length) {
-      // Long enough to read which files to upload again.
-      showToast({
-        message: t("uploadBar.uploadFailed", { files: failed.join(", ") }),
-        severity: "error",
-        autoHideMs: 10_000,
-      });
-    }
+    for (const toast of uploadToasts(tally, t)) showToast(toast);
     setUploading(false);
   };
 
@@ -211,16 +193,7 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
   const triggerUpload = () => inputRef.current?.click();
   const triggerFolderUpload = () => folderInputRef.current?.click();
 
-  const fileInput = (
-    <input
-      ref={inputRef}
-      type="file"
-      onChange={onFilePick}
-      multiple
-      accept={UPLOAD_EXTS.map((ext) => `.${ext}`).join(",")}
-      hidden
-    />
-  );
+  const fileInput = <input ref={inputRef} type="file" onChange={onFilePick} multiple hidden />;
 
   // One picker can't take both files and folders: `webkitdirectory` makes it folder-only. React has no
   // typed prop for it, so it's set on the element.

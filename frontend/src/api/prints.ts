@@ -205,6 +205,9 @@ export class FilesRefusedError extends Error {
   }
 }
 
+/** An upload of files none of which makes a model on its own, such as a document or picture alone: refused, named. */
+export class NothingStandsAloneError extends Error {}
+
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
   constructor() {
@@ -868,8 +871,8 @@ export const printsApi = {
       throw new UnauthorizedError();
     }
     if (!res.ok) {
-      const message = await readErrorMessage(res, "Upload failed");
-      throw new Error(message);
+      const { message, code } = await readCodedError(res, "Upload failed");
+      throw code === "nothing_stands_alone" ? new NothingStandsAloneError(message) : new Error(message);
     }
     // A model a tool made counts towards its achievement.
     if (opts.createdWithTool) requestAchievementCheck();

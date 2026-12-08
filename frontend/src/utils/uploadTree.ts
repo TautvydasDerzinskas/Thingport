@@ -1,6 +1,6 @@
 import { UnauthorizedError } from "../api/client";
 import { categoriesApi, type Category } from "../api/categories";
-import { printsApi, type Print } from "../api/prints";
+import { NothingStandsAloneError, printsApi, type Print } from "../api/prints";
 import { MODEL_EXTS, UPLOAD_EXTS } from "../constants/fileTypes";
 
 export type UploadEntry = {
@@ -226,32 +226,39 @@ function failureLabel(name: string, err: unknown) {
   return message.startsWith(name) ? message : `${name} (${message})`;
 }
 
+/** One model per file. `anyFile`: a pick of files, each sent whatever it is for the server to say what it makes; a
+ *  folder's or zip's files go by their extensions until the server plans those. */
 export function uploadEntriesToCategory(
   entries: UploadEntry[],
   parentCategoryId: string | null,
   onUnauthorized?: () => void,
+  { anyFile = false }: { anyFile?: boolean } = {},
 ) {
-  return uploadEach(entries, categoryResolver(parentCategoryId), onUnauthorized);
+  return uploadEach(entries, categoryResolver(parentCategoryId), onUnauthorized, false, anyFile);
 }
 
 // A folder pick isn't filtered by the file picker, so skip what couldn't become a model on its own.
 const uploadable = (entries: UploadEntry[]) => entries.filter((e) => UPLOAD_EXTS.includes(extOf(e.file.name)));
 
 /** `batched`: more than one request, each sent without a notification; the caller sends the summary.
- *  A lone request notifies by itself, so it's recorded even if the page closes mid-upload. */
+ *  A lone request notifies by itself, so it's recorded even if the page closes mid-upload. `refused`: files that make
+ *  no model on their own, such as a document or picture, apart from those that failed. */
 async function uploadEach(
   entries: UploadEntry[],
   resolveCategory: ReturnType<typeof categoryResolver>,
   onUnauthorized?: () => void,
   partOfBatch = false,
+  anyFile = false,
 ) {
   const failed: string[] = [];
+  const refused: string[] = [];
   let uploaded = 0;
   const uploadedEntries: UploadEntry[] = [];
   const prints: Print[] = [];
   const bundles = await gltfBundles(entries);
   const bundled = new Set([...bundles.values()].flat());
-  const todo = uploadable(entries).filter((entry) => !bundled.has(entry));
+  const sendable = anyFile ? entries.filter((entry) => !isSystemFile(entry.file.name)) : uploadable(entries);
+  const todo = sendable.filter((entry) => !bundled.has(entry));
   const batched = partOfBatch || todo.length > 1;
 
   for (const entry of todo) {
@@ -280,11 +287,15 @@ async function uploadEach(
         onUnauthorized?.();
         break;
       }
+      if (err instanceof NothingStandsAloneError) {
+        refused.push(entry.file.name);
+        continue;
+      }
       console.error("Upload failed for", entry.file.name, err);
       failed.push(failureLabel(entry.file.name, err));
     }
   }
-  return { uploaded, failed, uploadedEntries, prints, batched };
+  return { uploaded, failed, refused, uploadedEntries, prints, batched };
 }
 
 /**
@@ -366,19 +377,22 @@ export async function uploadFoldersAsModels(
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         onUnauthorized?.();
-        return { uploaded, failed, uploadedEntries, prints, batched };
+        // Before the loose files, so none was refused yet.
+        return { uploaded, failed, refused: [] as string[], uploadedEntries, prints, batched };
       }
       console.error("Upload failed for", folderName, err);
       failed.push(failureLabel(folderName, err));
     }
   }
 
+  const refused: string[] = [];
   if (rest.length) {
     const result = await uploadEach(rest, resolveCategory, onUnauthorized, batched);
     uploaded += result.uploaded;
     failed.push(...result.failed);
+    refused.push(...result.refused);
     uploadedEntries.push(...result.uploadedEntries);
     prints.push(...result.prints);
   }
-  return { uploaded, failed, uploadedEntries, prints, batched };
+  return { uploaded, failed, refused, uploadedEntries, prints, batched };
 }

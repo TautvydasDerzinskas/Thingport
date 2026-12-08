@@ -3,9 +3,10 @@
 The quickest way to add a few models you already have. Everything happens in the browser, and your original files are
 left where they are.
 
-**Supported files:** STL, 3MF, STEP/STP, OBJ, glTF (`.glb`, or `.gltf` with its files), F3D and LightBurn (`.lbrn`,
-`.lbrn2`) models, images (PNG, JPG, WebP, BMP, GIF, SVG), and ZIP archives. Each file can be up to 512 MB by default.
-An image goes with a model: on its own it's refused, named.
+**Supported files:** any file you pick. A model (STL, 3MF, STEP/STP, OBJ, glTF as a `.glb`, or a `.gltf` with its
+files), a LightBurn project, a sliced print (G-code, a sliced 3MF), an OpenSCAD script or a CAD file (F3D, FreeCAD,
+SolidWorks and the like) makes a model on its own; a ZIP comes in as it is or unzipped. A picture or a document goes with
+a model: picked on its own, it's named in a toast as not added. Each file can be up to 512 MB by default.
 
 ![What Add opens, with Import, Upload files, Upload folder and the import queue](images/add-menu.png)
 
@@ -16,7 +17,8 @@ An image goes with a model: on its own it's refused, named.
 
 The model is named after the file (`Benchy.stl` becomes "Benchy") and opens straight in its edit dialog, so you can
 fix the title, add tags and notes, and choose a category or folder before you move on. A 3MF that carries a thumbnail, as most
-slicer projects do, uses it right away. For an STL, OBJ, STEP or glTF file, Thingport renders a thumbnail the first time
+slicer projects do, uses it right away, and so does a G-code or binary G-code file with the preview its slicer
+embedded: the card shows it centred, until the model has a picture of its own. For an STL, OBJ, STEP or glTF file, Thingport renders a thumbnail the first time
 the model is shown.
 
 No photos of the print yet? **Generate** under Pictures in the edit dialog renders the model on photo-scanned surfaces
@@ -30,8 +32,9 @@ To put new models straight into an existing folder, open that folder on the **Mo
 
 Select several files in the picker. Thingport asks how to import them:
 
-- **Import as separate prints** makes each file its own model, named after the file. An image can't make a model on
-  its own: it's refused, named, and the others still upload. A PDF or other document is skipped.
+- **Import as separate prints** makes each file its own model, named after the file. A script or CAD file becomes a
+  model with no 3D files, which you can customize or download. An image or a PDF can't make a model on its own: one
+  toast names what wasn't added, and the others still upload.
 - **Import as one model with several files** puts them all in a single new model, for when the files belong together,
   like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, a photo goes
   in its gallery, and anything else, such as a PDF, is attached to the model. The first G-code is the

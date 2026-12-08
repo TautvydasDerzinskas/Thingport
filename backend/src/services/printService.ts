@@ -5,6 +5,7 @@ import { HttpError } from "../utils/fileUtils";
 import { normalizeFileName, numberedName } from "../files/names";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
+import { slicerPicture } from "../files/slicerPicture";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { photoJpeg } from "./imageProcessing";
 import {
@@ -45,7 +46,7 @@ import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { entryState, sameEntry } from "../modelFiles/storageFs";
 import { abandon, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
-import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
+import { assertLane, assertNoLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
 export {
   DEFAULT_STORAGE_TEMPLATE,
@@ -1043,6 +1044,20 @@ export async function extract3mfThumbnail(plateId: string, srcPath: string, lane
 export async function ensurePlateThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
   if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
   return extract3mfThumbnail(plateId, srcPath, lane);
+}
+
+/** The picture a slicer embedded in a sliced plate's G-code or binary G-code file, as the plate's thumbnail. Read and
+ *  encoded outside any turn, then written in a short turn of its own: a caller holding the model's turn starts it once
+ *  that has ended (Lane 4). False when there's none, or the plate has gone meanwhile. */
+export async function extractSlicerThumbnail(plateId: string, srcPath: string, filename: string): Promise<boolean> {
+  assertNoLane("Reading a slicer's picture");
+  if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
+  const picture = await slicerPicture(srcPath, filename).catch(() => null);
+  const jpeg = picture && (await encodeThumb(picture).catch(() => null));
+  if (!jpeg) return false;
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  if (!plate) return false;
+  return withModel(plate.printId, "plate-thumbnail", (turn) => writeThumb(plateId, jpeg, undefined, turn));
 }
 
 /** `home` is the plate's model's Print.assetsPath. */
