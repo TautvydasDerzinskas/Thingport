@@ -50,7 +50,7 @@ export default function SettingSegmentedRow<T extends string>({
   onPick,
 }: Props<T>) {
   const { t } = useTranslation("app");
-  const { value, failed, saving, saves } = state;
+  const { value, failed, saving, saves, saved } = state;
 
   return (
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
@@ -68,7 +68,13 @@ export default function SettingSegmentedRow<T extends string>({
         <Skeleton variant="rounded" width={220} height={36} />
       ) : (
         <Stack direction="row" spacing={1} alignItems="center">
-          <Box sx={{ opacity: saving ? 0.55 : 1, transition: "opacity 150ms" }}>
+          <Box
+            sx={{
+              opacity: saving ? 0.55 : 1,
+              transition: "opacity 150ms",
+              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+            }}
+          >
             <Segmented label={label} value={value} options={options} disabled={saving} onChange={onPick} />
           </Box>
           {/* The spinner and the tick share one place, so the row doesn't move. */}
@@ -76,7 +82,7 @@ export default function SettingSegmentedRow<T extends string>({
             {saving ? (
               <CircularProgress size={16} thickness={5} />
             ) : (
-              saves > 0 && (
+              saved && (
                 <CheckRoundedIcon
                   key={saves}
                   sx={{
@@ -91,7 +97,7 @@ export default function SettingSegmentedRow<T extends string>({
             )}
           </Box>
           <Box component="output" aria-live="polite" sx={visuallyHidden}>
-            {saving ? t("settingRow.saving") : saves > 0 ? t("settingRow.saved") : ""}
+            {saving ? t("settingRow.saving") : saved ? t("settingRow.saved") : ""}
           </Box>
         </Stack>
       )}

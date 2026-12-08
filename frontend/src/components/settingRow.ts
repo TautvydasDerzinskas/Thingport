@@ -9,6 +9,8 @@ export type SettingRowState<T> = {
   saving: boolean;
   /** How many picks were saved: the row flashes its tick each time it moves on. */
   saves: number;
+  /** The last pick was saved, not refused: only then does the row say it's saved. */
+  saved: boolean;
 };
 
 export type SettingRowIo<T> = {
@@ -26,7 +28,7 @@ export type SettingRowIo<T> = {
  * since until then the server could still answer with the old value.
  */
 export class SettingRowController<T> {
-  private state: SettingRowState<T> = { value: undefined, failed: false, saving: false, saves: 0 };
+  private state: SettingRowState<T> = { value: undefined, failed: false, saving: false, saves: 0, saved: false };
   private latest = 0;
   private readAfterSave = false;
   private readonly listeners = new Set<() => void>();
@@ -70,10 +72,14 @@ export class SettingRowController<T> {
     try {
       const saved = await this.io.save(next);
       this.set(
-        asked === this.latest ? { value: saved, saving: false, saves: this.state.saves + 1 } : { saving: false },
+        asked === this.latest
+          ? { value: saved, saving: false, saves: this.state.saves + 1, saved: true }
+          : { saving: false },
       );
     } catch (err) {
-      this.set(asked === this.latest ? { value: before, saving: false } : { saving: false });
+      this.set(
+        asked === this.latest ? { value: before, saving: false, saved: false } : { saving: false, saved: false },
+      );
       this.io.onError?.(err, "save");
     }
     if (this.readAfterSave) {

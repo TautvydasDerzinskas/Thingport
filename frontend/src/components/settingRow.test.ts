@@ -62,6 +62,18 @@ describe("a setting row", () => {
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "save");
   });
 
+  it("says nothing is saved when a pick after a saved one is refused", async () => {
+    const { row, saves } = await rowSaved(5);
+    const first = row.pick(3);
+    saves[0].answer.resolve(3);
+    await first;
+    expect(row.get()).toMatchObject({ saves: 1, saved: true });
+    const second = row.pick(10);
+    saves[1].answer.reject(new Error("refused"));
+    await second;
+    expect(row.get()).toMatchObject({ value: 3, saving: false, saves: 1, saved: false });
+  });
+
   it("sends a read asked for during a save once the save is done, so it can't answer with the old value", async () => {
     const { row, loads, saves } = await rowSaved(5);
     const pick = row.pick(3);
