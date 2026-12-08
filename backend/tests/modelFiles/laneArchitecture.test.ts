@@ -52,6 +52,7 @@ const TIMER_SITES: Record<string, number> = {
   "federation/links.ts": 5,
   "federation/media.ts": 1,
   "federation/remoteCopy.ts": 1,
+  "import/siteFiles.ts": 1,
   "mcp/tools.ts": 1,
   "modelFiles/lane.ts": 2,
   "providers/cgtrader/api.ts": 1,
