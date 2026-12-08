@@ -194,7 +194,10 @@ Open **Administration → Migrate** and click **Start** on **From another Thingp
    a new account. Untick anyone who shouldn't come. The old instance's owner comes as an admin, as this instance keeps
    its own owner.
 4. **What comes.** Models always come with their people. Switch off what shouldn't come with them. Instance settings
-   and secrets are off unless you switch them on: they replace this instance's.
+   and secrets are off unless you switch them on: they replace this instance's. Instance settings are how it behaves:
+   sign-ups and captchas, widgets, tools, MCP and social features, previews and quality checks, which providers are
+   on, file reuse, licence files, **Photos kept per model**, the consume folder, the FlareSolverr address, the AI
+   features and how long sign-ins last. One the old instance never changed leaves this instance's as it is.
 5. **Start.** With the old instance's backend still stopped, as in step 1 (online, still running, but unused). A
    migration checked before this instance was updated gets the new release's database changes first.
 

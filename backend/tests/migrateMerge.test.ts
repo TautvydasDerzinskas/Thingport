@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { Merge, MIGRATE_FOLDER, type MigrateOptions } from "../src/services/migrate/merge";
+import { getPhotosPerModel, setPhotosPerModel } from "../src/services/settingsService";
 import type { SourceFiles } from "../src/services/migrate/sourceFiles";
 
 // The merge on its own, from a working copy already at this release: what it does with rows the old instance's
@@ -280,6 +281,18 @@ describe("merging a working copy", () => {
     expect((await merge([jo.sourceId])).models).toMatchObject({ brought: 1, earlier: 1 });
     expect((await prisma.print.findUniqueOrThrow({ where: { id: copy } })).copiedFromId).toBe(original);
     await hereIdOf(jo.email);
+  });
+
+  it("brings how many photos an import keeps per model with the instance settings", async () => {
+    const before = await getPhotosPerModel();
+    await source.setting.create({ data: { key: "photos_per_model", value: 3 } });
+    try {
+      expect((await merge([], noFiles().files, { settings: true })).failures).toEqual([]);
+      expect(await getPhotosPerModel()).toBe(3);
+    } finally {
+      await source.setting.delete({ where: { key: "photos_per_model" } });
+      await setPhotosPerModel(before);
+    }
   });
 
   it("brings someone's Send to destinations with their keys, once however often it runs", async () => {
