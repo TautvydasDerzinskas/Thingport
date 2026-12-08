@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { OperationUnsettledError } from "../src/modelFiles/journal";
-import { useStorageKit, type KitUser } from "./harness";
+import { faults, useStorageKit, type KitUser } from "./harness";
 import { contentOf } from "./intake/files";
 
 // A photo uploaded beside model files that the gallery can't show is kept beside the model as a file instead (intake
@@ -43,6 +43,32 @@ describe("a photo the gallery can't show, in an upload", () => {
     const res = await uploadWithBrokenPhoto(owner);
     expect([res.status, res.body.code]).toEqual([503, "still_settling"]);
     expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(1);
+  });
+
+  it("answers still settling when the photo's file couldn't be taken back after its placement failed", async () => {
+    const owner = await kit.user();
+    // The real save: the photo is renamed into place, journalling where it went fails, and so does taking it back.
+    const write = prisma.modelOperation.update.bind(prisma.modelOperation);
+    let refused = false;
+    const spy = vi.spyOn(prisma.modelOperation, "update").mockImplementation(((args: {
+      data: { entries?: { t: string; path?: string }[] };
+    }) => {
+      const last = args.data.entries?.at(-1);
+      if (!refused && last?.t === "placed" && last.path?.endsWith("broken.png")) {
+        refused = true;
+        return Promise.reject(new Error("the database went away"));
+      }
+      return write(args as never);
+    }) as never);
+    faults.at("remove:journal.undo", 1, "EIO");
+    try {
+      const res = await uploadWithBrokenPhoto(owner);
+      expect(refused).toBe(true);
+      expect([res.status, res.body.code]).toEqual([503, "still_settling"]);
+      expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("still makes the model when the photo can't be kept for another reason", async () => {

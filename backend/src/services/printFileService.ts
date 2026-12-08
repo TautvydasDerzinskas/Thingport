@@ -292,7 +292,9 @@ async function saveStagedFileIn(
     const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
     placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
   } catch (err) {
-    await abort(op);
+    // A placement that couldn't be taken back is the model's next turn to settle: answered as that (503), not as saved
+    // or lost.
+    if ((await abort(op)) === "unknown") throw new OperationUnsettledError();
     throw err;
   }
   const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
