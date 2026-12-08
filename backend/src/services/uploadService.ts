@@ -9,6 +9,7 @@ import { normalizeFileName } from "../files/names";
 import { addPlatesIn, createPrint, removePlateIn, type NewPlateInput, type PrintMetaInput } from "./printCreation";
 import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
 import { withModel, type Lane } from "../modelFiles/lane";
+import { OperationUnsettledError } from "../modelFiles/journal";
 import { isPreparedPrintFilename } from "./preparedPrint";
 import {
   addPreviewImage,
@@ -153,9 +154,11 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
     }
     for (const [at, f] of photos.entries()) {
       if (shown[at]) continue;
-      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype).catch((error: unknown) =>
-        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error }),
-      );
+      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype).catch((error: unknown) => {
+        // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
+        if (error instanceof OperationUnsettledError) throw error;
+        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
+      });
     }
   }
 
