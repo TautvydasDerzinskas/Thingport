@@ -244,8 +244,10 @@ async function thumbnailAndSniff(
     if ((await getPreviewMode()) === "automatic")
       later(lane, "preview", () => generateModelPreviewGlb(plateId, effectivePath));
   } else if (kindOfStored(filename) === "sliced") {
-    // A G-code's own picture, the one its slicer drew.
-    await extractSlicerThumbnail(plateId, effectivePath, filename, lane);
+    // A G-code's own picture, the one its slicer drew: read and encoded outside any turn (Lane 4), so once the
+    // caller's has ended when it holds one (an upload into a model, a repair).
+    if (lane) lane.afterCommit("slicer thumbnail", () => extractSlicerThumbnail(plateId, effectivePath, filename));
+    else await extractSlicerThumbnail(plateId, effectivePath, filename);
   }
   // Queued behind the GLB, which the model page needs first.
   if (canRenderModelImage(filename) && (await getPreviewMode()) === "automatic") {

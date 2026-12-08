@@ -6,6 +6,9 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
 import { gcodePictures, slicerPicture } from "../../src/files/slicerPicture";
+import { settleDetached } from "../../src/modelFiles/lane";
+import { prisma } from "../../src/db";
+import { addUploadedFiles } from "../../src/services/uploadService";
 import { useStorageKit } from "../harness";
 
 const app = createApp();
@@ -117,5 +120,19 @@ describe("the picture a slicer embedded", () => {
         timeout: 10_000,
       })
       .toBeTruthy();
+  });
+
+  it("is read once the turn has ended when a plate is added inside the model's turn", async () => {
+    const owner = await kit.user();
+    const { print } = await kit.model(owner);
+    const file = temp("Benchy.gcode", gcode([{ size: 48, data: await png(48) }]));
+
+    // Read in the turn, the picture would throw here (assertNoLane): adding files to a model is one turn.
+    await addUploadedFiles(owner.id, print.id, [{ path: file, originalname: "Benchy.gcode", kind: "plate" }]);
+    await settleDetached();
+
+    const plate = await prisma.plate.findFirstOrThrow({ where: { printId: print.id, filename: "Benchy.gcode" } });
+    const res = await request(app).get(`/api/print/${print.id}`).set(owner.auth).expect(200);
+    expect(res.body.plates.find((one: { id: string }) => one.id === plate.id).thumb_url).toBeTruthy();
   });
 });
