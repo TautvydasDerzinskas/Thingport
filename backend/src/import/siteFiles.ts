@@ -1,4 +1,4 @@
-import fs from "node:fs/promises";
+import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import {
   IMPORT_BROWSER_USER_AGENT,
@@ -190,12 +190,13 @@ export async function fetchOptional(
       await res.body?.cancel().catch(() => undefined);
       return "limit";
     }
+    // Taken first, so a staging failure still cancels the body below rather than leaving it open.
+    reader = res.body?.getReader();
     tempPath = await stagingPath("import", path.extname(filename));
     const handle = await fs.open(tempPath, "w");
     let bytes = 0;
     try {
-      if (res.body) {
-        reader = res.body.getReader();
+      if (reader) {
         for (;;) {
           const { done, value } = await Promise.race([reader.read(), late]);
           if (done) break;
@@ -207,7 +208,7 @@ export async function fetchOptional(
             await fs.rm(tempPath, { force: true }).catch(() => undefined);
             return "limit";
           }
-          await handle.write(value);
+          await writeWhole(handle, value);
         }
       }
     } finally {
@@ -220,6 +221,16 @@ export async function fetchOptional(
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** A write can take less than it's given without failing; what's left is written until none is. */
+export async function writeWhole(handle: Pick<FileHandle, "write">, chunk: Uint8Array): Promise<void> {
+  let offset = 0;
+  while (offset < chunk.length) {
+    const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
+    if (bytesWritten <= 0) throw new Error("Nothing more could be written");
+    offset += bytesWritten;
   }
 }
 

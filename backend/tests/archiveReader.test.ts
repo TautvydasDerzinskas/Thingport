@@ -154,6 +154,39 @@ describe("a tar", () => {
     expect((await listArchiveEntries(pax)).map((entry) => entry.name)).toEqual(["a.stl"]);
   });
 
+  it("reads an entry by the size its pax header gives, over the one in its own header", async () => {
+    const sized = file(
+      "pax-size.tar",
+      tar([
+        { name: "PaxHeader", type: "x", body: "11 size=20\n" },
+        // Its own header says 0: the 20 bytes after it are its body, not the next header.
+        { name: "model.stl", body: "y".repeat(20), rawSize: "00000000000\0" },
+        { name: "after.stl", body: "after" },
+      ]),
+    );
+    expect((await listArchiveEntries(sized)).map(({ name, size }) => ({ name, size }))).toEqual([
+      { name: "model.stl", size: 20 },
+      { name: "after.stl", size: 5 },
+    ]);
+    const out = path.join(dir, "pax-size.stl");
+    expect(await extractArchiveEntryToFile(sized, "model.stl", out, 1000)).toBe(20);
+    expect(fs.readFileSync(out, "utf8")).toBe("y".repeat(20));
+    const after = path.join(dir, "pax-after.stl");
+    expect(await extractArchiveEntryToFile(sized, "after.stl", after, 1000)).toBe(5);
+    expect(fs.readFileSync(after, "utf8")).toBe("after");
+  });
+
+  it("calls a pax size that isn't a whole number of bytes a damaged archive", async () => {
+    const bad = file(
+      "pax-bad-size.tar",
+      tar([
+        { name: "PaxHeader", type: "x", body: "12 size=abc\n" },
+        { name: "a.stl", body: "a" },
+      ]),
+    );
+    await expect(listArchiveEntries(bad)).rejects.toThrow(/damaged/);
+  });
+
   const FDS = process.platform === "linux" ? "/proc/self/fd" : "/dev/fd";
   it.skipIf(!fs.existsSync(FDS))("lets go of the archive's file when a walk stops early or fails", async () => {
     const open = () => fs.readdirSync(FDS).length;
@@ -207,6 +240,47 @@ describe("a zip and a 7z", () => {
     expect((await listArchiveEntries(linked)).map((entry) => entry.name)).toEqual(["model.stl"]);
     expect(await extractArchiveEntryToFile(linked, "part.stl", path.join(dir, "link.stl"), 1000)).toBeNull();
     expect(fs.existsSync(path.join(dir, "link.stl"))).toBe(false);
+  });
+
+  it("reads the plain file, not a link listed before it under the same name", async () => {
+    const zip = new JSZip();
+    zip.file("part.stl", "/etc/passwd", { unixPermissions: 0o120777 });
+    zip.file("pbrt.stl", "solid plain endsolid", { unixPermissions: 0o100644 });
+    // JSZip keeps one member per name: the second is renamed in place, both in its own header and the directory's.
+    const both = file(
+      "same-name.zip",
+      Buffer.from(
+        (await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" }))
+          .toString("latin1")
+          .replaceAll("pbrt.stl", "part.stl"),
+        "latin1",
+      ),
+    );
+    expect((await listArchiveEntries(both)).map((entry) => entry.name)).toEqual(["part.stl"]);
+    const out = path.join(dir, "same-name.stl");
+    expect(await extractArchiveEntryToFile(both, "part.stl", out, 1000)).toBe(20);
+    expect(fs.readFileSync(out, "utf8")).toBe("solid plain endsolid");
+    const batch = path.join(dir, "same-name-batch.stl");
+    await extractArchiveEntriesToFiles(both, [{ name: "part.stl", destPath: batch, maxBytes: 1000 }]);
+    expect(fs.readFileSync(batch, "utf8")).toBe("solid plain endsolid");
+  });
+
+  it("knows a link made on macOS, whose zip says so with host 19", async () => {
+    const zip = new JSZip();
+    zip.file("model.stl", "solid model endsolid");
+    zip.file("part.stl", "/etc/passwd", { unixPermissions: 0o120777 });
+    const bytes = await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" });
+    // Each central directory header: "version made by" follows its signature, the host in its high byte.
+    for (
+      let at = bytes.indexOf("PK\x01\x02", 0, "latin1");
+      at !== -1;
+      at = bytes.indexOf("PK\x01\x02", at + 4, "latin1")
+    ) {
+      bytes[at + 5] = 19;
+    }
+    const mac = file("mac-link.zip", bytes);
+    expect((await listArchiveEntries(mac)).map((entry) => entry.name)).toEqual(["model.stl"]);
+    expect(await extractArchiveEntryToFile(mac, "part.stl", path.join(dir, "mac-link.stl"), 1000)).toBeNull();
   });
 
   it("doesn't open a 7z: it's kept as a file", async () => {

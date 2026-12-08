@@ -126,10 +126,11 @@ function checksumHolds(block: Buffer): boolean {
   return sum === stored;
 }
 
-/** The `path` of a pax header's "length key=value\n" records, if it has one. */
-function paxPath(body: Buffer): string | null {
+/** The `path` and `size` of a pax header's "length key=value\n" records, where it has them. A size that isn't a whole
+ *  number of bytes is a damaged archive, as in a header. */
+function paxRecords(body: Buffer): { path: string | null; size: number | null } {
   let at = 0;
-  let found: string | null = null;
+  const found: { path: string | null; size: number | null } = { path: null, size: null };
   while (at < body.length) {
     const space = body.indexOf(0x20, at);
     if (space === -1) break;
@@ -140,7 +141,14 @@ function paxPath(body: Buffer): string | null {
     if (length <= space - at + 1 || at + length > body.length) break;
     const record = body.subarray(space + 1, at + length - 1).toString("utf8");
     const equals = record.indexOf("=");
-    if (equals !== -1 && record.slice(0, equals) === "path") found = record.slice(equals + 1);
+    const key = equals === -1 ? null : record.slice(0, equals);
+    const value = record.slice(equals + 1);
+    if (key === "path") found.path = value;
+    if (key === "size") {
+      const size = /^\d+$/.test(value) ? Number(value) : NaN;
+      if (!Number.isSafeInteger(size)) throw new TarFormatError(DAMAGED);
+      found.size = size;
+    }
     at += length;
   }
   return found;
@@ -199,21 +207,28 @@ export async function walkTar(
   try {
     let longName: string | null = null;
     let extendedName: string | null = null;
+    // A pax header's size for the entry after it, which outranks the size in that entry's own header.
+    let extendedSize: number | null = null;
     for (;;) {
       const block = await reader.read(BLOCK);
       // Two zero blocks end it; a stream that stops at a block's edge is read as ended too.
       if (!block || block.every((byte) => byte === 0)) return;
       if (!checksumHolds(block)) throw new TarFormatError(DAMAGED);
-      const size = sizeOf(block);
-      const padded = Math.ceil(size / BLOCK) * BLOCK;
       const flag = block[156] === 0 ? "0" : String.fromCharCode(block[156]);
+      const meta = flag === "L" || flag === "x" || flag === "g" || flag === "K";
+      const size = (meta ? null : extendedSize) ?? sizeOf(block);
+      const padded = Math.ceil(size / BLOCK) * BLOCK;
       if (flag === "L" || flag === "x") {
         if (size > MAX_HEADER_BODY) throw new TarFormatError(DAMAGED);
         const data = await reader.read(padded);
         if (!data) throw truncated();
         const body = data.subarray(0, size);
         if (flag === "L") longName = text(body, 0, size);
-        else extendedName = paxPath(body) ?? extendedName;
+        else {
+          const records = paxRecords(body);
+          extendedName = records.path ?? extendedName;
+          extendedSize = records.size ?? extendedSize;
+        }
         continue;
       }
       if (flag === "g" || flag === "K") {
@@ -224,6 +239,7 @@ export async function walkTar(
       const base = text(block, 0, 100);
       const name = extendedName ?? longName ?? (prefix ? `${prefix}/${base}` : base);
       extendedName = null;
+      extendedSize = null;
       longName = null;
       const type = flag === "0" || flag === "7" ? "file" : flag === "5" ? "directory" : "other";
       let consumed = false;

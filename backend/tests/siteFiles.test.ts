@@ -8,6 +8,7 @@ import {
   SiteFilesBudget,
   SiteFilesSession,
   disposeSiteFiles,
+  writeWhole,
   type OfferedFile,
 } from "../src/import/siteFiles";
 import { siteFilesLimitBytes } from "../src/services/settingsService";
@@ -311,5 +312,34 @@ describe("one import's site files", () => {
     } finally {
       await disposeSiteFiles(files);
     }
+  });
+});
+
+describe("writing a downloaded chunk", () => {
+  // A disk can take part of a chunk without failing: what's left is written until none is, never dropped.
+  const handleTaking = (most: number) => {
+    const written: number[] = [];
+    return {
+      written,
+      handle: {
+        write: async (chunk: Uint8Array, offset = 0, length = chunk.length - offset) => {
+          const taken = Math.min(most, length);
+          written.push(...chunk.subarray(offset, offset + taken));
+          return { bytesWritten: taken, buffer: chunk };
+        },
+      },
+    };
+  };
+
+  it("writes all of it, however little each write takes", async () => {
+    const { handle, written } = handleTaking(3);
+    const chunk = Uint8Array.from({ length: 10 }, (_, i) => i);
+    await writeWhole(handle as never, chunk);
+    expect(written).toEqual([...chunk]);
+  });
+
+  it("fails rather than turning round for ever when a write takes nothing", async () => {
+    const { handle } = handleTaking(0);
+    await expect(writeWhole(handle as never, Uint8Array.of(1, 2))).rejects.toThrow(/Nothing more/);
   });
 });
