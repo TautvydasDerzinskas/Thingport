@@ -830,6 +830,21 @@
         "empty": "Aucun lien dans cette file d’attente.",
         "loadFailed": "Impossible de charger les liens."
       },
+      "skipped": {
+        "count_one": "{{count}} fichier non gardé",
+        "count_many": "{{count}} fichiers non gardés",
+        "count_other": "{{count}} fichiers non gardés",
+        "help": "Fichiers que le site propose à côté de ceux du modèle et que cet import a laissés de côté, et pourquoi : au-delà de la limite fixée par un admin pour les fichiers d’un site, un type qui n’est pas gardé depuis les sites, ou un fichier que le site n’a pas envoyé. Le guide d’import indique quels sites gardent leurs autres fichiers.",
+        "loadFailed": "Impossible de charger les fichiers non gardés.",
+        "reason": {
+          "kind": "Un type qui n’est pas gardé depuis les sites",
+          "off": "Les fichiers du site sont désactivés",
+          "limit": "Au-delà de la limite par modèle",
+          "sameName": "Un fichier de ce nom est arrivé avant",
+          "gallery": "Copie d’une image de la galerie",
+          "fetch": "Le site ne l’a pas envoyé"
+        }
+      },
       "itemStatus": {
         "PENDING": "en attente",
         "RUNNING": "importation en cours",

@@ -59,6 +59,7 @@ export const MERGE_RULES = {
   Invitation: { never: "An invitation is to the old instance's address." },
   ImportJob: { never: "Import history and the import queue stay with the old instance." },
   ImportJobItem: { never: "Import history and the import queue stay with the old instance." },
+  ImportSkippedFile: { never: "Import history and the import queue stay with the old instance." },
   GrabImport: { never: "Imports waiting for Thingport Grab stay with the old instance." },
   Notification: { never: "Notifications are about what happened on the old instance." },
   GrabConnection: { never: "Thingport Grab connects to each instance on its own." },

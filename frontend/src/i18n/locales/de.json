@@ -808,6 +808,20 @@
         "empty": "Keine Links in dieser Warteschlange.",
         "loadFailed": "Die Links konnten nicht geladen werden."
       },
+      "skipped": {
+        "count_one": "{{count}} Datei nicht behalten",
+        "count_other": "{{count}} Dateien nicht behalten",
+        "help": "Dateien, die die Website neben den Modelldateien anbietet und die dieser Import ausgelassen hat, und warum: über dem Limit, das ein Admin für Website-Dateien gesetzt hat, eine Art, die von Websites nicht behalten wird, oder eine Datei, die die Website nicht geschickt hat. Die Import-Anleitung nennt die Websites, deren übrige Dateien behalten werden.",
+        "loadFailed": "Die nicht behaltenen Dateien konnten nicht geladen werden.",
+        "reason": {
+          "kind": "Diese Art wird von Websites nicht behalten",
+          "off": "Website-Dateien sind ausgeschaltet",
+          "limit": "Über dem Limit pro Modell",
+          "sameName": "Eine Datei mit diesem Namen kam zuerst",
+          "gallery": "Kopie eines Galeriebilds",
+          "fetch": "Die Website hat sie nicht geschickt"
+        }
+      },
       "itemStatus": {
         "PENDING": "wartet",
         "RUNNING": "wird importiert",

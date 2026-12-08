@@ -837,6 +837,21 @@
         "empty": "Šioje eilėje nėra nuorodų.",
         "loadFailed": "Nepavyko įkelti nuorodų."
       },
+      "skipped": {
+        "count_one": "{{count}} failas nepaliktas",
+        "count_few": "{{count}} failai nepalikti",
+        "count_other": "{{count}} failų nepalikta",
+        "help": "Failai, kuriuos svetainė pateikia šalia modelio failų, bet šis importas jų nepaliko, ir kodėl: viršytas administratoriaus nustatytas svetainės failų limitas, tokie failai iš svetainių nepaliekami arba svetainė failo neatsiuntė. Importavimo vadove nurodyta, kurios svetainės palieka kitus failus.",
+        "loadFailed": "Nepavyko įkelti nepaliktų failų.",
+        "reason": {
+          "kind": "Tokie failai iš svetainių nepaliekami",
+          "off": "Svetainės failai išjungti",
+          "limit": "Viršytas limitas modeliui",
+          "sameName": "Tokiu pavadinimu failas buvo pirmesnis",
+          "gallery": "Galerijos nuotraukos kopija",
+          "fetch": "Svetainė jo neatsiuntė"
+        }
+      },
       "itemStatus": {
         "PENDING": "laukia",
         "RUNNING": "importuojama",

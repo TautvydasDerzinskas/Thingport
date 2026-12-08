@@ -830,6 +830,21 @@
         "empty": "No hay enlaces en esta cola.",
         "loadFailed": "No se pudieron cargar los enlaces."
       },
+      "skipped": {
+        "count_one": "{{count}} archivo no guardado",
+        "count_many": "{{count}} archivos no guardados",
+        "count_other": "{{count}} archivos no guardados",
+        "help": "Archivos que el sitio ofrece junto a los del modelo y que esta importación dejó fuera, y por qué: por encima del límite que un administrador fijó para los archivos de un sitio, un tipo que no se guarda de los sitios o un archivo que el sitio no envió. La guía de importación indica qué sitios guardan sus demás archivos.",
+        "loadFailed": "No se pudieron cargar los archivos no guardados.",
+        "reason": {
+          "kind": "Un tipo que no se guarda de los sitios",
+          "off": "Los archivos del sitio están desactivados",
+          "limit": "Por encima del límite por modelo",
+          "sameName": "Antes llegó un archivo con ese nombre",
+          "gallery": "Copia de una imagen de la galería",
+          "fetch": "El sitio no lo envió"
+        }
+      },
       "itemStatus": {
         "PENDING": "en espera",
         "RUNNING": "importando",

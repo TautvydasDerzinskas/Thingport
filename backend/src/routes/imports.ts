@@ -35,6 +35,7 @@ import { notifyImportRun } from "../services/modelNotifications";
 import { maskQueued, toImportJobItemOut, toImportJobOut } from "../dto";
 import type { Prisma } from "@prisma/client";
 import { importAndDescribe, prepareSingleImport } from "../services/singleImport";
+import { listSkippedFiles } from "../services/importSkipped";
 import { previewSourceLink } from "../services/modelLinkService";
 import {
   isProviderId,
@@ -505,6 +506,16 @@ router.get(
     const job = await getJob(req.params.id, req.userId!);
     if (!job) throw new HttpError(404, "Import job not found");
     res.json((await listJobItems(job.id)).map(toImportJobItemOut));
+  }),
+);
+
+// The site files a job's models left out, and why, which its card lists when opened.
+router.get(
+  "/import/jobs/:id/skipped",
+  asyncHandler(async (req, res) => {
+    const job = await getJob(req.params.id, req.userId!);
+    if (!job) throw new HttpError(404, "Import job not found");
+    res.json(await listSkippedFiles(job.id));
   }),
 );
 

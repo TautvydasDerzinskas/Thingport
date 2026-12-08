@@ -156,8 +156,16 @@ export async function importProfileUrlsSequentially(
   userId: string,
   profileUrls: string[],
   body: ImportRequestBody,
-  onProgress?: (totals: ProfileImportTotals) => void,
-  shouldStop?: () => Promise<boolean>,
+  {
+    onProgress,
+    shouldStop,
+    jobId,
+  }: {
+    onProgress?: (totals: ProfileImportTotals) => void;
+    shouldStop?: () => Promise<boolean>;
+    /** The job it runs in, whose list each model's left-out files join. */
+    jobId?: string;
+  } = {},
 ): Promise<ProfileImportTotals> {
   const totals: ProfileImportTotals = {
     processed: 0,
@@ -178,11 +186,12 @@ export async function importProfileUrlsSequentially(
       totals.failed++;
     } else {
       try {
-        const result = await importPrintFromUrl(userId, profileUrl, {
-          ...body,
-          url: profileUrl,
-          makerworldPaceMs: IMPORT_MAKERWORLD_CALL_DELAY_MS,
-        });
+        const result = await importPrintFromUrl(
+          userId,
+          profileUrl,
+          { ...body, url: profileUrl, makerworldPaceMs: IMPORT_MAKERWORLD_CALL_DELAY_MS },
+          { jobId },
+        );
         totals.printId = result.print.id;
         if (result.alreadyImported) totals.alreadyInLibrary++;
         else totals.imported++;
@@ -214,19 +223,17 @@ async function runProfilesImportJob(
     await updateJob(jobId, { total: urls.length, sourceLabel: title });
     log.info(`${provider} profiles job started`, { job: jobId, url: body.url, profiles: urls.length });
     const progress = jobProgress(jobId);
-    const totals = await importProfileUrlsSequentially(
-      userId,
-      urls,
-      body,
-      (t) =>
+    const totals = await importProfileUrlsSequentially(userId, urls, body, {
+      onProgress: (t) =>
         progress.write({
           processed: t.processed,
           imported: t.imported,
           alreadyInLibrary: t.alreadyInLibrary,
           failedCount: t.failed,
         }),
-      () => jobTakenFromRunner(jobId),
-    );
+      shouldStop: () => jobTakenFromRunner(jobId),
+      jobId,
+    });
     await progress.settled();
     if (totals.stopped) {
       log.info(`${provider} profiles job stopped`, { job: jobId, processed: totals.processed });
@@ -325,7 +332,7 @@ export async function runListImportJob(
         category_id: body.category_id ?? null,
       };
       try {
-        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody);
+        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody, { jobId });
         successPrintIds.push(print.id);
         if (alreadyImported) alreadyInLibrary++;
         else imported++;
@@ -589,6 +596,7 @@ async function importOneLink(
   userId: string,
   url: string,
   body: LinksImportJobBody,
+  jobId: string,
 ): Promise<ProfileImportTotals & { profiles: boolean; outcome: ImportOutcome }> {
   const provider = detectProvider(url);
   const profileUrls = provider && profileUrlsOf(provider);
@@ -596,11 +604,11 @@ async function importOneLink(
     const { urls } = await profileUrls(url, body.scope, body);
     // None for a model without profiles, which imports as a plain link: its own files.
     if (urls.length) {
-      const totals = await importProfileUrlsSequentially(userId, urls, { ...body, url });
+      const totals = await importProfileUrlsSequentially(userId, urls, { ...body, url }, { jobId });
       return { ...totals, profiles: true, outcome: totals.imported ? "created" : "already_imported" };
     }
   }
-  const result = await importPrintFromUrl(userId, url, { ...body, url });
+  const result = await importPrintFromUrl(userId, url, { ...body, url }, { jobId });
   return {
     processed: 1,
     imported: result.alreadyImported ? 0 : 1,
@@ -777,7 +785,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
         }
         try {
           // Under the link's key: a restart after its model was saved finds it saved (Journal 6).
-          const result = await withImportKey(`item:${item.id}`, () => importOneLink(userId, item.url, itemBody));
+          const result = await withImportKey(`item:${item.id}`, () => importOneLink(userId, item.url, itemBody, jobId));
           outcome = result.outcome;
           // A link is one model however many of its profiles came in.
           if (result.imported && result.printId) newPrintIds.push(result.printId);

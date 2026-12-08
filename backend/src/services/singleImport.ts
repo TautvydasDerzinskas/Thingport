@@ -6,6 +6,7 @@ import { createLog } from "./auditLog";
 import { assertCanImportUrl, importPrintFromUrl, type ImportRequestBody } from "./importService";
 import { withLinkAuth } from "../providers/registry";
 import { notifySingleImport } from "./modelNotifications";
+import { listedSize } from "./importSkipped";
 
 // One link imported into one model, with the activity log and notification that go with it. Shared
 // by POST /import and the MCP import_model tool, so both run the same checks and leave the same trail.
@@ -65,5 +66,12 @@ export async function importAndDescribe(
   return {
     ...toPrintOut(print, plates, files, preparedFile, author, previewImages),
     import_outcome: importOutcome,
+    // The site's other files it left out, and why: over the limit, a kind not kept, or one that didn't come.
+    // A size by the same rule as a job's stored list, so the two never disagree.
+    skipped_files: (result.skippedFiles ?? []).map(({ name, reason, size }) => ({
+      name,
+      reason,
+      size: listedSize(size),
+    })),
   };
 }

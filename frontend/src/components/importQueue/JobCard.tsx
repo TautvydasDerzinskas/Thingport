@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { keyframes } from "@emotion/react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import ButtonBase from "@mui/material/ButtonBase";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import LinearProgress from "@mui/material/LinearProgress";
@@ -20,11 +19,9 @@ import { alpha, type Theme } from "@mui/material/styles";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import AutorenewIcon from "@mui/icons-material/Autorenew";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ErrorIcon from "@mui/icons-material/Error";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import FolderZipOutlinedIcon from "@mui/icons-material/FolderZipOutlined";
 import LinkIcon from "@mui/icons-material/Link";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
@@ -43,9 +40,11 @@ import { ListRowSkeletons } from "../ListSkeleton";
 import { dialogIconButtonSx } from "../SectionedDialog";
 import { useImportQueue } from "./ImportQueueContext";
 import { cardMark, focusingCardAfter, keepingFocus, primaryMark } from "./queueFocus";
+import SkippedFiles from "./SkippedFiles";
 import {
   focusRingSx,
   InitialsAvatar,
+  ListToggle,
   PlacePill,
   quietButtonSx,
   REDUCED_MOTION,
@@ -685,33 +684,15 @@ export default function JobCard({ job }: { job: QueueJob }) {
 
       {hasLinkList(job) && (
         <>
-          <ButtonBase
-            aria-expanded={linksOpen}
-            onClick={() => setLinksOpen((open) => !open)}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 0.5,
-              mt: 0.75,
-              pr: 0.5,
-              py: 0.25,
-              ...tapTargetSx,
-              borderRadius: "4px",
-              fontSize: "0.6875rem",
-              fontWeight: 600,
-              color: "text.secondary",
-              transition: "color 150ms",
-              "&:hover": { color: "text.primary" },
-              "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 1 },
-              [REDUCED_MOTION]: { transition: "none" },
-            }}
-          >
-            {linksOpen ? <ExpandMoreIcon sx={{ fontSize: 16 }} /> : <ChevronRightIcon sx={{ fontSize: 16 }} />}
-            {t(linksOpen ? "importQueue.links.hide" : "importQueue.links.show", { count: job.total })}
-          </ButtonBase>
+          <ListToggle
+            open={linksOpen}
+            onToggle={() => setLinksOpen((open) => !open)}
+            label={t(linksOpen ? "importQueue.links.hide" : "importQueue.links.show", { count: job.total })}
+          />
           {linksOpen && <JobLinks job={job} />}
         </>
       )}
+      {job.skipped_count > 0 && <SkippedFiles job={job} />}
     </Box>
   );
 }
