@@ -595,7 +595,8 @@ describe("an operation abandoned after a failure", () => {
     faults.at("remove:journal.undo", 1, "EIO");
     const answer = await abandoned(model.print.id, dest, new Error("the step after it failed"));
     expect(answer).toBeInstanceOf(OperationUnsettledError);
-    expect(answer).toMatchObject({ status: 503, code: "still_settling" });
+    // Transient, so a queued import that ends so is tried again, as the failure under it would have been.
+    expect(answer).toMatchObject({ status: 503, code: "still_settling", transient: true });
     expect(fs.existsSync(dest)).toBe(true);
     await withModel(model.print.id, "look", async () => undefined);
     expect(fs.existsSync(dest)).toBe(false);

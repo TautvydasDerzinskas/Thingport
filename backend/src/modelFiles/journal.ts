@@ -89,10 +89,11 @@ export class OperationBusyError extends HttpError {
   }
 }
 
-/** An earlier change to the model whose outcome couldn't be read yet (Journal 4, Lane 8). */
+/** An earlier change to the model whose outcome couldn't be read yet (Journal 4, Lane 8). Transient: a queued import
+ *  tries again, and its next try settles it first. */
 export class OperationUnsettledError extends HttpError {
   constructor() {
-    super(503, "An earlier change to this model is still settling; try again in a moment", "still_settling");
+    super(503, "An earlier change to this model is still settling; try again in a moment", "still_settling", true);
   }
 }
 
