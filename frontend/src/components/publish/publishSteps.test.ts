@@ -424,9 +424,13 @@ describe("a print profile's status", () => {
     expect(profileStatus(check, null)).toBe("ready");
   });
 
-  it("has a note when a fix loses something, or only the slicer can fix it", () => {
+  it("has a note when a fix loses something", () => {
     expect(profileStatus({ ...ready, issues: [issue("several-filaments", "one-filament")] }, null)).toBe("note");
-    expect(profileStatus({ ...ready, issues: [issue("off-bed", null)] }, null)).toBe("note");
+  });
+
+  it("can't go with what only the slicer can fix, as the sites refuse it", () => {
+    const check = { ...ready, issues: [issue("off-bed", null), issue("several-filaments", "one-filament")] };
+    expect(profileStatus(check, null)).toBe("cannot");
   });
 
   it("can't go with a sliced 3MF, whatever else it has", () => {

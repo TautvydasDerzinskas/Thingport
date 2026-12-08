@@ -74,10 +74,10 @@ function useBrandPrinters(form: Pick<PublishForm, "printer_brand" | "printer_ids
 
 const printerKey = (printer: PublishPrinter | null) => (printer ? `${printer.id}|${printer.nozzle}` : "");
 
-/** A fix that only changes the copy is grey; one that loses something, or what only the slicer can fix, is amber; what
- *  stops the 3MF going at all is red. */
+/** A fix that only changes the copy is grey; one that loses something is amber; what stops the 3MF going, or only the
+ *  slicer can fix, is red. */
 const issueTone = (issue: PublishIssue, blocked: string | null): NoteTone =>
-  blocked === issue.problem ? "error" : issue.fix && !isLossyFix(issue.fix) ? "neutral" : "warning";
+  blocked === issue.problem || !issue.fix ? "error" : isLossyFix(issue.fix) ? "warning" : "neutral";
 
 const issueIcon = (issue: PublishIssue, blocked: string | null) =>
   blocked === issue.problem ? (
