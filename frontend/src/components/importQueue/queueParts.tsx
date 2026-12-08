@@ -195,6 +195,9 @@ export function ListToggle({
         onClick={onToggle}
         sx={{
           display: "flex",
+          // Alone, it spans the card, as wide to press as it's always been; a ? beside it sits right after its words.
+          flex: after ? "0 1 auto" : 1,
+          justifyContent: "flex-start",
           alignItems: "center",
           gap: 0.5,
           pr: 0.5,
