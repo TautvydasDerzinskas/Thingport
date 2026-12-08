@@ -6360,7 +6360,7 @@
       "title": "Publish to {{site}}",
       "help": "Sends the model to {{site}}: its details, pictures and print profiles, each 3MF as the site needs it. The model here doesn't change.",
       "loadFailed": "Couldn't load what publishing needs. Please try again.",
-      "connect": "Connect",
+      "connect": "Connect {{site}}",
       "back": "Back",
       "next": "Next",
       "publish": "Publish",
@@ -6407,6 +6407,7 @@
       },
       "pictures": {
         "count": "{{count}} picked: {{min}} to {{max}}, the first is the cover",
+        "realPhotos": "To publish it publicly, add real photos of a print: most sites rarely approve a model shown only in renders.",
         "render": "Thingport render",
         "photo": "Picture",
         "picked": "{{label}}, picked {{n}}",
@@ -6421,11 +6422,13 @@
         "title": "Profile title",
         "checking": "Checking…",
         "ready": "Ready",
+        "readyNote": "Ready, with a note",
+        "cannotGo": "Can't be published",
         "fixed": "Fixed in the copy: {{fix}}",
         "slicer": "Fix in {{slicer}}: {{problem}}",
         "cannot": "Can't be published: {{problem}}",
         "printer": "Printer",
-        "pickPrinter": "Pick the printer to publish it for",
+        "needsPrinter": "Needs a printer",
         "printersFailed": "Couldn't load the printers",
         "printerNozzle": "{{model}} · {{nozzle}} mm nozzle"
       },
@@ -6468,6 +6471,7 @@
         "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
         "measuring": "Checking the description for {{site}}…",
+        "before": "Before it can go",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",
         "profiles_other": "{{count}} print profiles",
@@ -6552,7 +6556,7 @@
         "description-long": "The description is too long for {{site}} as plain text, with each link's address written out: shorten it.",
         "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
-        "siteSaid": "{{site}} said: {{message}}"
+        "siteSaid": "{{site}} said"
       },
       "actionMany": "Publish to…",
       "multi": {

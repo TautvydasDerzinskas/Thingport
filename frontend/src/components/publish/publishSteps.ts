@@ -207,6 +207,28 @@ export function blockingIssue(check: PublishCheck | undefined): string | null {
   return check?.issues.find((issue) => UNPUBLISHABLE.has(issue.problem))?.problem ?? null;
 }
 
+/** Fixes whose copy loses something the 3MF had: its colours, material settings or height range settings. */
+const LOSSY_FIXES = new Set(["one-filament", "nearest-preset", "drop-height-ranges"]);
+
+export const isLossyFix = (fix: string | null): boolean => fix !== null && LOSSY_FIXES.has(fix);
+
+/** Where a print profile stands: still being checked, unable to go (a 3MF the site can't take, or something only the
+ *  slicer can fix, which the sites refuse), waiting for a printer, able to go with a fix that loses something, or simply
+ *  ready. */
+export type ProfileStatus = "checking" | "cannot" | "printer" | "note" | "ready";
+
+/** Null for one with no result once the site's check failed: it isn't being checked any more. */
+export function profileStatus(
+  check: PublishCheck | undefined,
+  printer: PublishPrinter | null,
+  checkFailed = false,
+): ProfileStatus | null {
+  if (!check) return checkFailed ? null : "checking";
+  if (blockingIssue(check) || check.issues.some((issue) => !issue.fix)) return "cannot";
+  if (check.needs_printer && !printer) return "printer";
+  return check.issues.some((issue) => isLossyFix(issue.fix)) ? "note" : "ready";
+}
+
 export function isWebLink(text: string | null): boolean {
   try {
     const url = new URL(text ?? "");

@@ -6597,7 +6597,7 @@
       "title": "Publicar en {{site}}",
       "help": "Envía el modelo a {{site}}: sus datos, imágenes y perfiles de impresión, cada 3MF como lo necesita el sitio. El modelo aquí no cambia.",
       "loadFailed": "No se pudo cargar lo que necesita la publicación. Inténtalo de nuevo.",
-      "connect": "Conectar",
+      "connect": "Conectar {{site}}",
       "back": "Atrás",
       "next": "Siguiente",
       "publish": "Publicar",
@@ -6644,6 +6644,7 @@
       },
       "pictures": {
         "count": "{{count}} elegidas: de {{min}} a {{max}}, la primera es la portada",
+        "realPhotos": "Para publicarlo en público, añade fotos reales de una impresión: la mayoría de los sitios rara vez aprueban un modelo que solo muestra renders.",
         "render": "Render de Thingport",
         "photo": "Imagen",
         "picked": "{{label}}, elegida {{n}}",
@@ -6658,11 +6659,13 @@
         "title": "Título del perfil",
         "checking": "Comprobando…",
         "ready": "Listo",
+        "readyNote": "Listo, con una nota",
+        "cannotGo": "No se puede publicar",
         "fixed": "Corregido en la copia: {{fix}}",
         "slicer": "Corrígelo en {{slicer}}: {{problem}}",
         "cannot": "No se puede publicar: {{problem}}",
         "printer": "Impresora",
-        "pickPrinter": "Elige la impresora para la que publicarlo",
+        "needsPrinter": "Necesita una impresora",
         "printersFailed": "No se pudieron cargar las impresoras",
         "printerNozzle": "{{model}} · boquilla de {{nozzle}} mm"
       },
@@ -6705,6 +6708,7 @@
         "privateHelp": "Publicado solo para ti, cuando {{site}} lo haya comprobado. Hazlo público allí cuando quieras.",
         "publicHelp": "{{site}} revisa los modelos públicos antes de que nadie los vea: tarda más y pide fotos reales de cada impresión.",
         "measuring": "Comprobando la descripción para {{site}}…",
+        "before": "Antes de enviarlo",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} perfil de impresión",
         "profiles_other": "{{count}} perfiles de impresión",
@@ -6791,7 +6795,7 @@
         "description-long": "La descripción es demasiado larga para {{site}} como texto sin formato, con la dirección de cada enlace escrita: acórtala.",
         "other-account": "Has iniciado sesión en otra cuenta de {{site}} distinta de aquella en la que se empezó: publícalo de nuevo para enviarlo allí.",
         "link-failed": "Está en {{site}}, pero su página no se pudo añadir a los enlaces del modelo.",
-        "siteSaid": "{{site}} respondió: {{message}}"
+        "siteSaid": "{{site}} respondió"
       },
       "actionMany": "Publicar en…",
       "multi": {
