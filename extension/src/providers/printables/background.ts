@@ -20,9 +20,14 @@ export async function getPrintablesToken(): Promise<string | null> {
 export const PRINTABLES_ALARM = "printables-publish-sign-in";
 const RENEWAL_CHECK_MINUTES = 10;
 
-/** While the browser runs: whether a Printables run of the instance's waits for a fresh sign-in, which only the browser
- *  can renew. If one does, it's renewed as printables.com renews it, and the new cookie goes on to the instance. */
+/** While the browser runs: the browser's sign-in goes on to the instance once it changed, as the site renews it while
+ *  it's open. Then whether the instance wants a fresh one (a publish run waiting, or an import that just failed
+ *  without one), which only the browser can renew. If it does, it's renewed as printables.com renews it, and the new
+ *  cookie goes on too. */
 export async function renewPrintablesIfWanted(): Promise<void> {
+  // Loaded here: the session sync reaches this module through the sign-in sources.
+  const { syncSession } = await import("../../background/sessionSync");
+  await syncSession(printables.id);
   let wanted = false;
   try {
     const state = await apiCall<{ wanted?: boolean }>("GET", "/providers/printables/connection/publish");
@@ -38,8 +43,6 @@ export async function renewPrintablesIfWanted(): Promise<void> {
     cache: "no-cache",
   }).catch(() => null);
   if (!renewed?.ok) return;
-  // Loaded here: the session sync reaches this module through the sign-in sources.
-  const { syncSession } = await import("../../background/sessionSync");
   await syncSession(printables.id);
 }
 

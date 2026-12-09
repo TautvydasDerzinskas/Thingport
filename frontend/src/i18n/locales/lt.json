@@ -3931,7 +3931,6 @@
       "subtitle": "Svetainės, iš kurių importuojate modelius. Spustelėkite dešiniuoju pelės mygtuku, kad prijungtumėte, atjungtumėte ar sužinotumėte daugiau.",
       "connected": "Prijungta",
       "publishOn": "Skelbti galima",
-      "publishGrab": "Skelbimas: atidarykite {{site}} prisijungę su Thingport Grab arba pridėkite prisijungimą per šį meniu",
       "publishConnect": "Skelbimas: prijunkite savo {{site}} paskyrą",
       "connectedSites": "Prijungta · {{sites}}",
       "notConnected": "Neprijungta",
@@ -8581,7 +8580,6 @@
       "connect": {
         "publish": {
           "title": "Įklijuokite Printables prisijungimą",
-          "paste": "Įklijuoti prisijungimą skelbimui",
           "save": "Išsaugoti",
           "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
           "steps": [
@@ -8592,15 +8590,19 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables prijungta iš karto: nereikia paskyros ar rakto."
+        "notConnected": "Jos failams reikia jūsų prisijungimo: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir jį įklijuokite.",
+        "expired": "Jūsų prisijungimas nebegalioja: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir įklijuokite naują.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Printables: atverkite printables.com prisijungę su Thingport Grab arba įklijuokite prisijungimą skiltyje Konfigūracija → Šaltiniai"
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",
-        "signIn": "Importavimui nieko jungti nereikia. Skelbimui naudojamas jūsų prisijungimas, kurį nusiunčia Thingport Grab.",
-        "grab": "Reikia tik jūsų privačioms kolekcijoms ir pamėgtiems modeliams, kuriuos Printables rodo tik jums.",
+        "signIn": "Failams ir skelbimui reikia jūsų prisijungimo, kurį Thingport Grab nusiunčia, kai naršote Printables. Jis galioja apie dvi valandas.",
+        "grab": "Nusiunčia prisijungimą, kurio reikia failams, ir skaito jūsų privačias kolekcijas bei pamėgtus modelius, kuriuos Printables rodo tik jums.",
         "setup": [
-          "Nieko nustatyti nereikia: įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Thingport Grab.",
-          "Privačioms kolekcijoms ir pamėgtiems modeliams atverkite Printables prisijungę, su Thingport Grab."
+          "Atverkite Printables prisijungę, su Thingport Grab: jis nusiųs jūsų prisijungimą, kuris galioja apie dvi valandas.",
+          "Tada įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Grab.",
+          "Be Grab: spustelėkite Printables dešiniuoju mygtuku skiltyje Konfigūracija → Šaltiniai ir įklijuokite prisijungimą."
         ]
       },
       "admin": {

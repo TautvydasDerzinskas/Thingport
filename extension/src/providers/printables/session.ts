@@ -1,6 +1,7 @@
-// The user's Printables sign-in, which only publishing needs: the auth.access_token cookie (a token of about two hours,
-// sent as a Bearer token), sent on whenever the browser's changes. Only the browser can renew it, as printables.com
-// does: while a run of the instance's waits for a fresh one, background.ts renews it here.
+// The user's Printables sign-in, which a model's files and publishing need: the auth.access_token cookie (a token of
+// about two hours, sent as a Bearer token), sent on from a signed-in page (content.ts) and whenever the browser's
+// changes (background.ts checks every ten minutes). Only the browser can renew it, as printables.com does: while the
+// instance wants a fresh one, background.ts renews it here.
 
 import type { SessionSource } from "../../background/sessionSync";
 import { MANIFESTS } from "../index.generated";

@@ -49,8 +49,9 @@ async function checkToken(token: string): Promise<"ok" | "rejected" | "unreachab
   }
 }
 
-/** The sign-in publishing to Printables needs: the access token Thingport Grab sends whenever the browser's changes,
- *  and renews in the browser while a run waits for one (`wanted`). A fresh one lets a waiting run go on at once. */
+/** The sign-in a model's files and publishing to Printables need: the access token Thingport Grab sends whenever the
+ *  browser's changes, and renews in the browser while Thingport wants one (`wanted`). A fresh one lets a waiting run go
+ *  on at once. */
 export const printablesConnection: ConnectionSlot = {
   status: async (userId) => ({
     status: await printablesConnectionState(userId),
