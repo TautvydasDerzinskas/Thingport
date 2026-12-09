@@ -603,12 +603,17 @@ function isUnreadableZip(err: unknown): boolean {
 /** The files wanted from the zips a zip holds, for an archive that wraps the model's own instead of its files. Each
  *  nested zip's files go in a folder named after it, where it sat ("Base/32mm.zip" gives "Base/32mm"), less what all of
  *  them share: one zip wrapped in another adds no folder, two side by side keep theirs apart. */
+/** Each file a zip's read wrote, by its temp file: the entry it came out of, through the zips within ("a.zip/b.scad"). */
+type ZipOrigins = Map<string, string>;
+
 async function filesFromNestedZips(
   zipPath: string,
   exts: ReadonlySet<string>,
   depth: number,
   budget: NestedZipBudget,
   opened?: Set<string>,
+  origins?: ZipOrigins,
+  within = "",
 ): Promise<NewPlateInput[]> {
   const nested = (await listArchiveEntries(zipPath)).filter(
     (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entryBaseName(entry.name)),
@@ -632,7 +637,15 @@ async function filesFromNestedZips(
         // Named by where it sat, its own name as Thingport reads it less its extension; read by its name as stored.
         const where = entry.name.replace(/\\/g, "/").split("/").slice(0, -1);
         const folder = normalizeFolder([...where, withoutArchiveExtension(entryBaseName(entry.name))].join("/"));
-        const found = await filesFromZip(tempZipPath, exts, depth + 1, budget);
+        const found = await filesFromZip(
+          tempZipPath,
+          exts,
+          depth + 1,
+          budget,
+          undefined,
+          origins,
+          `${within}${entry.name}/`,
+        );
         // Named as the zip it was read from stores it, so the site's other files leave it out.
         if (found.length) opened?.add(entry.name);
         for (const input of found) inputs.push({ ...input, folder: joinFolders(folder, input.folder) });
@@ -674,10 +687,11 @@ export async function parametricSourcesFromZip(zipPath: string): Promise<NewPlat
 async function platesAndSourcesFromZip(
   zipPath: string,
   opened?: Set<string>,
+  origins?: ZipOrigins,
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
-  const plates = await filesFromZip(zipPath, MULTI_FILE_PLATE_EXTS, 0, undefined, opened);
+  const plates = await filesFromZip(zipPath, MULTI_FILE_PLATE_EXTS, 0, undefined, opened, origins);
   try {
-    return { plates, sources: await filesFromZip(zipPath, PARAMETRIC_SOURCE_EXTS, 0, undefined, opened) };
+    return { plates, sources: await filesFromZip(zipPath, PARAMETRIC_SOURCE_EXTS, 0, undefined, opened, origins) };
   } catch (err) {
     await Promise.all(plates.map((plate) => fs.rm(plate.tempFilePath!, { force: true }).catch(() => undefined)));
     throw err;
@@ -701,7 +715,9 @@ async function siteZipFiles(
 ): Promise<{ files: NewPlateInput[]; held: boolean }> {
   // The zips inside it that gave up files: the design's, never offered again as files of their own.
   const opened = new Set<string>();
-  const { plates, sources } = await platesAndSourcesFromZip(zipPath, session ? opened : undefined);
+  // Which entry each file came out of, so a file read twice over is known for the same one.
+  const origins: ZipOrigins = new Map();
+  const { plates, sources } = await platesAndSourcesFromZip(zipPath, session ? opened : undefined, origins);
   if (!session) return { files: [...plates, ...sources], held: false };
   let files = [...plates, ...sources];
   const remove = (inputs: NewPlateInput[]) =>
@@ -711,21 +727,17 @@ async function siteZipFiles(
     try {
       // Read again over all a zip with no mesh's own files, so its scripts, CAD files and the rest share one folder
       // basis.
-      again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened)));
+      again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened, origins)));
       // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
       // script at the top, are looked for on their own too.
       if (again.every((input) => isGeneratorScript(input.filename))) {
-        again.push(...(await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened)));
+        again.push(...(await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened, origins)));
       }
-      // A script found again replaces the first read's of that name; one only the first read found, in a zip within
-      // past CAD files, stays.
-      const foundAgain = again.filter((input) => isGeneratorScript(input.filename)).map((input) => input.filename);
-      const replaced = sources.filter((input) => {
-        const at = foundAgain.indexOf(input.filename);
-        if (at < 0) return false;
-        foundAgain.splice(at, 1);
-        return true;
-      });
+      // A script found again replaces the first read's of the same entry; one only the first read found, in a zip
+      // within past CAD files, stays.
+      const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!) ?? input.tempFilePath!;
+      const foundAgain = new Set(again.filter((input) => isGeneratorScript(input.filename)).map(entryOf));
+      const replaced = sources.filter((input) => foundAgain.has(entryOf(input)));
       await remove(replaced);
       files = [...sources.filter((input) => !replaced.includes(input)), ...again];
     } catch (err) {
@@ -872,6 +884,8 @@ async function filesFromZip(
   depth = 0,
   budget: NestedZipBudget = { archives: NESTED_ZIP_BUDGET, bytes: IMPORT_MAX_BYTES },
   opened?: Set<string>,
+  origins?: ZipOrigins,
+  within = "",
 ): Promise<NewPlateInput[]> {
   const inputs: NewPlateInput[] = [];
   try {
@@ -902,15 +916,21 @@ async function filesFromZip(
       throw err;
     });
     for (const [at, input] of planned.entries()) {
-      if (written[at] === null) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
-      else inputs.push(input);
+      if (written[at] === null) {
+        await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
+        continue;
+      }
+      inputs.push(input);
+      origins?.set(input.tempFilePath, `${within}${entries[at].entry.name}`);
     }
   } catch (err) {
     await Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
     throw err;
   }
   // None of what was wanted here, so it is in an archive this one only wraps.
-  if (!inputs.length && depth < NESTED_ZIP_DEPTH) return filesFromNestedZips(zipPath, exts, depth, budget, opened);
+  if (!inputs.length && depth < NESTED_ZIP_DEPTH) {
+    return filesFromNestedZips(zipPath, exts, depth, budget, opened, origins, within);
+  }
   return inputs;
 }
 

@@ -17,6 +17,7 @@ vi.mock("node:dns/promises", () => ({
 }));
 
 import { createApp } from "../src/app";
+import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { STAGING } from "../src/modelFiles/staging";
 import { downloadLinkedModelFiles } from "../src/services/importService";
@@ -221,6 +222,16 @@ describe("a site's zip", () => {
       "b.scad",
       "design.f3d",
     ]);
+  }, 120000);
+
+  it("with no mesh in it, keeps each of two same-named scripts, whichever zip is listed first", async () => {
+    const a = await zipOf({ "design.f3d": "fusion design", "inner.zip": await zipOf({ "model.scad": "cube(1);\n" }) });
+    const b = await zipOf({ "model.scad": "cube(2);\n" });
+    const { printId } = await importDesign(serveRawZip(await zipOf({ "a.zip": a, "b.zip": b })));
+    const scripts = await prisma.printFile.findMany({ where: { printId, filename: { endsWith: ".scad" } } });
+    expect(
+      (await Promise.all(scripts.map((row) => fs.readFile(path.join(STORAGE, row.storagePath), "utf8")))).toSorted(),
+    ).toEqual(["cube(1);\n", "cube(2);\n"]);
   }, 120000);
 
   it("repairs a model with no plates from its scripts, never making the zip a plate it didn't have", async () => {
