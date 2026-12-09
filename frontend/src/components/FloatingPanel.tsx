@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { keyframes } from "@mui/material/styles";
+import { alpha, keyframes } from "@mui/material/styles";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
@@ -26,6 +26,10 @@ const STEP = 16;
 const BIG_STEP = 64;
 
 const appear = keyframes`from { opacity: 0; transform: translateY(-6px); }`;
+const fade = keyframes`from { opacity: 1; } to { opacity: 0; }`;
+
+/** Where in its header a point it's put at lands: on the grip, a little in from its left edge, half way down. */
+const GRIP_AT = { x: 24, y: 18 };
 
 /** The rect kept inside a box this big: none of it outside, and no smaller than the least it can be unless the box
  *  itself is smaller than that. */
@@ -70,6 +74,19 @@ export function movedRect(
   return { ...asked, right: at.right, top: at.top };
 }
 
+/** Where it goes to sit with its grip under a point in the page, over `area`, its box's place in the page. */
+export function placedRect(
+  rect: FloatingRect,
+  at: { x: number; y: number },
+  area: { right: number; top: number },
+): FloatingRect {
+  return {
+    ...rect,
+    right: Math.round(area.right - (at.x - GRIP_AT.x) - rect.width),
+    top: Math.round(at.y - area.top - GRIP_AT.y),
+  };
+}
+
 /** Where an arrow key moves it, or null for a key that doesn't. */
 export function keyedMove(key: string, shift: boolean, rect: FloatingRect): FloatingRect | null {
   const step = shift ? BIG_STEP : STEP;
@@ -105,6 +122,8 @@ function storedRect(key: string, fallback: FloatingRect): FloatingRect {
 
 type Props = {
   title: string;
+  /** Before the title. */
+  icon?: React.ReactNode;
   /** Beside the title, such as a HelpTip. */
   titleExtra?: React.ReactNode;
   /** Buttons in the header, before Close. */
@@ -114,6 +133,21 @@ type Props = {
   storageKey: string;
   /** Where it starts, and where a double-click on its corner puts its size back. */
   defaultRect: FloatingRect;
+  /** Told where the pointer is as the header drags it, in page coordinates, and asked as it's let go whether that's
+   *  somewhere that takes it, such as a rail it docks on: it then goes back where it was before the drag. A drag that
+   *  stops any other way is cancelled. */
+  dropTarget?: { over: (x: number, y: number) => void; drop: (x: number, y: number) => boolean; cancel: () => void };
+  /** The grip's hint, for one that's dragged somewhere else as well as moved. */
+  moveHint?: string;
+  /** Above others floating beside it with a lower one. */
+  layer?: number;
+  /** Told when it's pressed anywhere, or the focus goes into it, as to come above the others. */
+  onRaise?: () => void;
+  /** Put with its grip under this point in the page, once for each new one, as where it's dropped onto its box. It's
+   *  measured once the change it came with is on screen, so a panel beside its box that went with it has gone. */
+  placeAt?: { x: number; y: number };
+  /** Its header flashes once in this colour each time a new one is given, to show where it is. */
+  flash?: { count: number; color: string };
   children: React.ReactNode;
 };
 
@@ -123,11 +157,18 @@ type Props = {
  */
 export default function FloatingPanel({
   title,
+  icon,
   titleExtra,
   actions,
   onClose,
   storageKey,
   defaultRect,
+  dropTarget,
+  moveHint,
+  layer = 0,
+  onRaise,
+  placeAt,
+  flash,
   children,
 }: Props) {
   const { t } = useTranslation("app");
@@ -202,6 +243,7 @@ export default function FloatingPanel({
     if (from?.pointer !== event.pointerId) return;
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
+    if (from.kind === "move") dropTarget?.over(event.clientX, event.clientY);
     dragged.current =
       from.kind === "move"
         ? movedRect(from.asked, { ...from.rect, right: from.rect.right - dx, top: from.rect.top + dy }, box)
@@ -213,9 +255,26 @@ export default function FloatingPanel({
     if (from?.pointer !== event.pointerId) return;
     document.body.style.userSelect = from.userSelect;
     drag.current = null;
-    if (dragged.current) keep(dragged.current);
+    // Taken elsewhere, it's back where it was when it floats again.
+    let taken = false;
+    if (from.kind === "move" && dropTarget) {
+      if (event.type === "pointerup") taken = dropTarget.drop(event.clientX, event.clientY);
+      else dropTarget.cancel();
+    }
+    // A field still being typed in goes with it, and the drag kept the focus there: Firefox sends no blur for a field
+    // taken away, so it's left now, while it's still here, which keeps what was typed.
+    const focused = document.activeElement;
+    if (taken && focused instanceof HTMLElement && self.current?.contains(focused)) focused.blur();
+    if (taken) setAsked(from.asked);
+    else if (dragged.current) keep(dragged.current);
     dragged.current = null;
   };
+  useLayoutEffect(() => {
+    const area = placeAt && self.current?.parentElement?.getBoundingClientRect();
+    if (placeAt && area) keep(placedRect(asked, placeAt, area));
+    // Only a new place moves it; the size it has then is the one it keeps.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeAt]);
   // Its first size again, fitting what it holds where that had no height of its own.
   const toDefaultSize = () => keep({ ...rect, width: defaultRect.width, height: defaultRect.height });
   const dragHandlers = { onPointerMove: follow, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end };
@@ -230,9 +289,12 @@ export default function FloatingPanel({
       aria-label={title}
       // Enter in it is its own, as on Close: a window listener behind it, such as a view finishing a sketch, stays out.
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => event.key === "Enter" && event.stopPropagation()}
+      onPointerDownCapture={onRaise}
+      // Reached by the keyboard too, it comes up over the windows covering what has the focus.
+      onFocusCapture={onRaise}
       sx={{
         position: "absolute",
-        zIndex: 2,
+        zIndex: 2 + layer,
         right: rect.right,
         top: rect.top,
         width: rect.width,
@@ -253,12 +315,15 @@ export default function FloatingPanel({
         alignItems="center"
         spacing={0.25}
         onPointerDown={(event) => {
+          // A menu opened from the header is elsewhere in the page, though its events come through here.
+          if (!event.currentTarget.contains(event.target as Node)) return;
           // What takes a click or the focus in the header keeps it; the grip, there for the keyboard, drags too.
           if ((event.target as HTMLElement).closest(":is(button, a, input, [tabindex]):not([data-grip])")) return;
           start("move", event);
         }}
         {...dragHandlers}
         sx={{
+          position: "relative",
           pl: 0.25,
           pr: 0.5,
           minHeight: 38,
@@ -269,7 +334,22 @@ export default function FloatingPanel({
           "&:active": { cursor: "grabbing" },
         }}
       >
-        <Tooltip title={t("floatingPanel.moveHint")}>
+        {flash && (
+          <Box
+            key={flash.count}
+            aria-hidden
+            sx={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              bgcolor: alpha(flash.color, 0.24),
+              opacity: 0,
+              animation: `${fade} 700ms ease-out`,
+              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            }}
+          />
+        )}
+        <Tooltip title={moveHint ?? t("floatingPanel.moveHint")}>
           <IconButton
             data-grip
             size="small"
@@ -286,6 +366,7 @@ export default function FloatingPanel({
           </IconButton>
         </Tooltip>
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
+          {icon}
           <Typography
             variant="caption"
             component="h2"

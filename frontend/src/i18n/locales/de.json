@@ -4610,14 +4610,38 @@
       },
       "panels": {
         "label": "Panels",
-        "features": "Objekte / Platten",
         "properties": "Eigenschaften",
         "hide": "{{panel}} ausblenden",
         "show": "{{panel}} einblenden",
         "resize": "Breite von {{panel}} ändern",
         "resizeHint": "Zum Ändern der Breite ziehen. Doppelklick stellt die Standardbreite her.",
         "print": "Druck",
-        "rightPanel": "Eigenschaften / Druck"
+        "resizeHeight": "Höhe von {{panel}} ändern",
+        "resizeHeightHint": "Zum Ändern der Höhe ziehen. Doppelklick stellt die Standardhöhe her.",
+        "split": "Größe von {{above}} und {{below}} ändern",
+        "rails": {
+          "left": "Linke Panels",
+          "right": "Rechte Panels",
+          "bottom": "Untere Panels"
+        },
+        "dragHint": "Auf eine andere Leiste ziehen, oder auf die Ansicht, um es schweben zu lassen",
+        "windowHint": "Zum Verschieben ziehen, oder auf eine Leiste, um es anzudocken",
+        "pin": "Neben der Leiste anheften",
+        "unpin": "Lösen: über der Ansicht öffnen",
+        "options": "Optionen für {{panel}}",
+        "modes": {
+          "docked": "Neben der Leiste angeheftet",
+          "peek": "Über der Ansicht öffnen",
+          "floating": "Schwebend"
+        },
+        "moveTo": {
+          "left": "Linke Leiste",
+          "right": "Rechte Leiste",
+          "bottom": "Untere Leiste"
+        },
+        "reset": "Anordnung zurücksetzen",
+        "dropHere": "Hier ablegen",
+        "dropFloat": "Ablegen, um es hier schweben zu lassen"
       },
       "viewCube": {
         "label": "Ansichtswürfel: Klicke auf eine Fläche, Kante oder Ecke, um von dort zu schauen, ziehe ihn, um die Ansicht zu drehen",
@@ -4960,8 +4984,6 @@
         "noUnit": "Keine",
         "unit": "Einheit",
         "unitOf": "Einheit von {{name}}",
-        "pin": "Neben Eigenschaften anheften",
-        "unpin": "Über der Ansicht schweben lassen",
         "more": "Mehr zu {{name}}"
       },
       "check": {

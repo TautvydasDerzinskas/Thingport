@@ -126,6 +126,22 @@ the one command it makes (`commandOf`). Its panel (`OperationPanel.tsx`) edits i
 An assistant reads `studio_guide` (`backend/src/services/studioGuide.ts`) first: the world, how faces and edges are
 named, and recipes. Keep it in step when a command's behaviour changes.
 
+## Side panels
+
+Profiles, Properties, Print and Parameters each have an icon on a rail (left, right or bottom). In edit mode on a wide
+screen a panel can be pinned beside its rail, open over the view until a click elsewhere, or float as a window; icons
+and headers drag between rails and onto the view. `StudioPage/panelLayout.ts` is the layout as pure functions (tested
+in `panelLayout.test.ts`), `useStudioPanels.ts` keeps it in this browser (`thingport_studio_layout`), and
+`usePanelDrag.ts` finds what a drag is over from `data-dock-*` attributes. It's page state, not a command: no AI
+arranges panels. A panel component renders `<SidePanel>`, which reads where it is from `DockFrameContext` and draws the
+same header docked, as a flyout or as a `FloatingPanel` (each keeps its window's place under its own key, `FLOATING`
+in `index.tsx`). The sides beside the view share its row (`dockWidths`): the view keeps `VIEW_LEAST` as long as each
+side can keep its least, and dragging one side never moves the other (`resizeSide`). The view sits in the same tree at
+every width, so crossing md doesn't remount it. Out of edit mode and on a phone the panels are fixed where they are, as
+before. To add a panel, add its id to `STUDIO_PANELS` and `DEFAULT_LAYOUT`, its window's storage key and first place to
+`FLOATING` in `index.tsx`, an icon and colour in `panelIcons.tsx` (`theme.thingport.studioPanels`) and its content in
+the page's `panelContent`.
+
 ## Studio's own assistant
 
 The page's **Ask AI** box runs an assistant on the server (`backend/src/services/studioAssistant.ts`), behind the

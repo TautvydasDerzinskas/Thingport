@@ -29,7 +29,7 @@ import {
 } from "../../studio/expressions";
 import { NumberField } from "./fields";
 import type { ParameterQueue } from "./parameterQueue";
-import { EMPTY_PARAMETER_DRAFT, type ParameterDraft } from "./parametersPlace";
+import { EMPTY_PARAMETER_DRAFT, type ParameterDraft } from "./parameterDraft";
 import { featureLabel } from "./labels";
 import type { RunCommand } from "./useStudioDesign";
 import { useDesignUnits } from "./units";

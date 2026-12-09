@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
@@ -13,24 +14,20 @@ import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import IconButton from "@mui/material/IconButton";
-import Tooltip from "@mui/material/Tooltip";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { keyframes, useTheme, type Theme } from "@mui/material/styles";
+import { useTheme } from "@mui/material/styles";
 import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DriveFileRenameOutlineOutlinedIcon from "@mui/icons-material/DriveFileRenameOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import PushPinIcon from "@mui/icons-material/PushPin";
-import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import { UnauthorizedError } from "../../api/client";
 import { studioApi, type StudioAiModels, type StudioExport } from "../../api/studio";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { usePageHeader } from "../../components/Layout/PageHeaderContext";
-import FloatingPanel, { type FloatingRect } from "../../components/FloatingPanel";
+import type { FloatingRect } from "../../components/FloatingPanel";
 import HelpTip from "../../components/HelpTip";
 import PanelTab from "../../components/PanelTab";
 import { useToast } from "../../components/ToastProvider";
@@ -72,8 +69,28 @@ import { AssistantPanel } from "./AssistantThread";
 import PromptOverlay from "./PromptOverlay";
 import PropertiesPanel from "./PropertiesPanel";
 import RenameDialog from "../../components/RenameDialog";
-import SidePanel from "./SidePanel";
-import ResizeHandle, { useResizableWidth } from "../../components/ResizeHandle";
+import SidePanel, { DockFrameContext, type DockFrame } from "./SidePanel";
+import { widthLimit } from "../../components/ResizeHandle";
+import { DockColumn, DragGhost, FloatHint, PanelRail, PeekFlyout, RAIL_WIDTH } from "./PanelDock";
+import {
+  closePeeks,
+  DEFAULT_LAYOUT,
+  dockedOpen,
+  dockWidths,
+  movePanel,
+  PANEL_SIZES,
+  railOf,
+  setPanelMode,
+  setPanelOpen,
+  resizeSide,
+  setWeights,
+  STUDIO_PANELS,
+  type PanelMode,
+  type RailSide,
+  type StudioPanelId,
+} from "./panelLayout";
+import { usePanelDrag, type PanelDrag, type DropTarget } from "./usePanelDrag";
+import { useStudioPanels } from "./useStudioPanels";
 import PrintProfilePanel from "./PrintProfilePanel";
 import StudioSaveDialog, { type StudioSaveDraft, type StudioSaveRequest } from "./StudioSaveDialog";
 import { addScenePictures } from "../../utils/scenePictures/addToModel";
@@ -82,7 +99,7 @@ import type { Shot } from "../../utils/scenePictures/scenes";
 import { profileAiPrompt } from "./printProfileUi";
 import { useSlicerSettings } from "../../hooks/useSlicerPreference";
 import { useUserPrinters } from "../../hooks/useUserPrinters";
-import StudioToolbar, { type BooleanKind, type Primitive, type StudioPanel } from "./StudioToolbar";
+import StudioToolbar, { type BooleanKind, type Primitive } from "./StudioToolbar";
 import StudioViewport, {
   type BodyStats,
   type Picked,
@@ -108,7 +125,7 @@ import {
   type ParameterChange,
   type ParameterQueue,
 } from "./parameterQueue";
-import { parametersAcross, type ParameterDraft, type RightTab } from "./parametersPlace";
+import type { ParameterDraft } from "./parameterDraft";
 import { typing } from "./typing";
 import StudioSettingsDialog from "./StudioSettingsDialog";
 import PathDialog from "./PathDialog";
@@ -145,67 +162,21 @@ type Props = {
   onUnauthorized?: () => void;
 };
 
+/** The assistant's column beside the view, in the account's side panel layout, in px. */
+const ASSISTANT_WIDTH = 300;
+
 // How far a copy lands from the original, so it isn't hidden inside it.
 const COPY_OFFSET: [number, number, number] = [10, 10, 0];
-const PANELS_KEY = "thingport_studio_panels";
-// Which of the right panel's tabs the browser last showed.
-const RIGHT_TAB_KEY = "thingport_studio_right_tab";
-/** Whether the Parameters panel is pinned to the right panel, as a tab, or floats over the view; and where it floats. */
-const PARAMETERS_PINNED_KEY = "thingport_studio_parameters_pinned";
-const PARAMETERS_RECT_KEY = "thingport_studio_parameters_rect";
-/** Clear of the view cube in the view's top-right corner. */
-const PARAMETERS_RECT: FloatingRect = { right: 120, top: 12, width: 300, height: null };
-const BOTH_PANELS: Record<StudioPanel, boolean> = { features: true, properties: true };
+/** Where each panel floats when it's floating, kept by this browser, and where it first floats: clear of the view cube
+ *  in the view's top-right corner. Parameters keeps the place it floated at before the other panels could. */
+const FLOATING: Record<StudioPanelId, { key: string; rect: FloatingRect }> = {
+  profiles: { key: "thingport_studio_profiles_rect", rect: { right: 120, top: 12, width: 260, height: null } },
+  properties: { key: "thingport_studio_properties_rect", rect: { right: 120, top: 12, width: 290, height: null } },
+  print: { key: "thingport_studio_print_rect", rect: { right: 120, top: 12, width: 300, height: null } },
+  parameters: { key: "thingport_studio_parameters_rect", rect: { right: 120, top: 12, width: 300, height: null } },
+};
 
-// A panel slides in from its side as it's shown again.
-const fromLeft = keyframes`from { opacity: 0; transform: translateX(-12px); }`;
-const fromRight = keyframes`from { opacity: 0; transform: translateX(12px); }`;
-
-/** Which side panels this browser last showed. */
 const SKETCH_KEYS: Record<string, SketchTool> = { l: "line", a: "arc", r: "rectangle", c: "circle", p: "polygon" };
-
-function storedPanels(): Record<StudioPanel, boolean> {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(PANELS_KEY) ?? "null");
-    if (value && typeof value === "object") {
-      const { features, properties } = value as Record<string, unknown>;
-      if (typeof features === "boolean" && typeof properties === "boolean") return { features, properties };
-    }
-  } catch {}
-  return BOTH_PANELS;
-}
-
-/**
- * A side panel: beside the view on a wide screen, stacked under it on a narrow one, in `order`. Its wide-screen styles
- * all go in one breakpoint block: a responsive border shorthand would land after borderColor and reset it to the text
- * colour, and a responsive `order` beside an explicit block for the same breakpoint loses its value there.
- */
-function panelSx(theme: Theme, side: "left" | "right", order: number) {
-  const line = `1px solid ${theme.palette.divider}`;
-  return {
-    order,
-    minHeight: 0,
-    maxHeight: side === "right" ? 320 : "none",
-    borderTop: line,
-    [theme.breakpoints.up("md")]: {
-      order: 0,
-      maxHeight: "none",
-      borderTop: 0,
-      [side === "left" ? "borderLeft" : "borderRight"]: line,
-    },
-  };
-}
-
-/** The Objects / Plates panel's width in px, and the most of the window it takes so the view keeps the rest. A changed
- *  width lasts while Studio stays open. */
-const OBJECTS_WIDTH = { default: 220, min: 180, max: 480, share: 0.4 };
-
-function slideIn(frames: ReturnType<typeof keyframes>) {
-  return {
-    animation: `${frames} 200ms ease-out`,
-    "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-  };
-}
 
 export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const { t, i18n } = useTranslation("app");
@@ -294,34 +265,56 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
     onUnauthorized,
   });
   const [mode, setMode] = useState<StudioMode>("select");
-  const [panels, setPanels] = useState(storedPanels);
-  const objectsWidth = useResizableWidth(OBJECTS_WIDTH.default, OBJECTS_WIDTH);
-  const togglePanel = (panel: StudioPanel) =>
-    setPanels((prev) => {
-      const next = { ...prev, [panel]: !prev[panel] };
+  // Where the side panels are and which are open; in edit mode on a wide screen they can be moved about.
+  const [layout, changeLayout] = useStudioPanels();
+  const wide = useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
+  const canArrange = editing && wide;
+  const openPanel = (id: StudioPanelId, open?: boolean) => {
+    // One opening comes above the panels floating already, as one pressed does.
+    if (open ?? !layout.panels[id].open) raisePanel(id);
+    changeLayout((prev) => setPanelOpen(prev, id, open));
+  };
+  // The floating panels, the one pressed last on top.
+  const [floatOrder, setFloatOrder] = useState<StudioPanelId[]>([]);
+  const raisePanel = (id: StudioPanelId) =>
+    setFloatOrder((prev) => (prev.at(-1) === id ? prev : [...prev.filter((each) => each !== id), id]));
+  /** Every panel back where it starts, its window's place and size included. */
+  const resetLayout = () => {
+    for (const id of STUDIO_PANELS) {
       try {
-        window.localStorage.setItem(PANELS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+        window.localStorage.removeItem(FLOATING[id].key);
+      } catch {
+        // Not kept anyway.
+      }
+    }
+    setFloatOrder([]);
+    changeLayout(() => DEFAULT_LAYOUT);
+  };
+  // A panel opened on purpose, by a double-click in the tree or a menu: on top if it floats, its header flashing once to
+  // show where it is, which matters most when it was open already.
+  const [flash, setFlash] = useState<{ id: StudioPanelId; count: number } | null>(null);
+  const revealPanel = (id: StudioPanelId) => {
+    openPanel(id, true);
+    raisePanel(id);
+    setFlash((prev) => ({ id, count: (prev?.count ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 800);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
+  // Where a panel was just dropped onto the view, for its window to go to as it's drawn; let go once it has, so it
+  // isn't put back there the next time it opens.
+  const [droppedAt, setDroppedAt] = useState<{ id: StudioPanelId; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (droppedAt) setDroppedAt(null);
+  }, [droppedAt]);
   const [sketch, setSketch] = useState<{ id: string; tool: SketchTool } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [menu, setMenu] = useState<{ id: string; at: { top: number; left: number } } | null>(null);
   const [designsOpen, setDesignsOpen] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [pathing, setPathing] = useState(false);
-  // The Parameters panel: floating over the view, or pinned as a tab beside Properties and Print. A phone's view is too
-  // small to float it over, so there it's always a tab.
-  const [parametersOpen, setParametersOpen] = useState(false);
-  const [parametersPinned, setParametersPinnedState] = useState(() => {
-    try {
-      return window.localStorage.getItem(PARAMETERS_PINNED_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
-  const canFloat = useMediaQuery(useTheme().breakpoints.up("md"), { noSsr: true });
-  const parametersDocked = parametersPinned || !canFloat;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The design's units, which every size on the page reads and is typed in; and each body's size and volume as the view
   // has them.
@@ -345,48 +338,6 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   const [renaming, setRenaming] = useState<{ kind: "design" } | { kind: "feature"; id: string } | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveDraft, setSaveDraft] = useState<StudioSaveDraft | null>(null);
-  const [rightTab, setRightTabState] = useState<RightTab>(() => {
-    try {
-      const stored = window.localStorage.getItem(RIGHT_TAB_KEY);
-      return stored === "print" || stored === "parameters" ? stored : "properties";
-    } catch {
-      return "properties";
-    }
-  });
-  const setRightTab = (tab: RightTab) => {
-    setRightTabState(tab);
-    try {
-      window.localStorage.setItem(RIGHT_TAB_KEY, tab);
-    } catch {}
-  };
-  // Parameters is a tab only while it's pinned there.
-  const shownRightTab: RightTab = rightTab === "parameters" && !parametersDocked ? "properties" : rightTab;
-  const parametersShown = parametersDocked ? panels.properties && shownRightTab === "parameters" : parametersOpen;
-  // The pin that moved the panel is there again where it went, and the focus goes back to it when the move took it away,
-  // so the keyboard carries on from the panel rather than the page's start.
-  const floatPin = useRef<HTMLButtonElement>(null);
-  const dockPin = useRef<HTMLButtonElement>(null);
-  const movedByPin = useRef(false);
-  useEffect(() => {
-    if (!movedByPin.current) return;
-    movedByPin.current = false;
-    // What the panel shows can take it first, such as a parameter being added.
-    if (document.activeElement && document.activeElement !== document.body) return;
-    (parametersPinned ? dockPin : floatPin).current?.focus();
-  }, [parametersPinned]);
-  const setParametersPinned = (pinned: boolean) => {
-    movedByPin.current = true;
-    setParametersPinnedState(pinned);
-    try {
-      window.localStorage.setItem(PARAMETERS_PINNED_KEY, String(pinned));
-    } catch {}
-    // It goes where it was asked to, and stays open there.
-    setParametersOpen(!pinned);
-    if (pinned) {
-      if (!panels.properties) togglePanel("properties");
-      setRightTab("parameters");
-    } else if (rightTab === "parameters") setRightTab("properties");
-  };
   // Parameter values on their way to the server, kept here rather than in the panel so one waiting outlasts the panel
   // moving between floating and docked. `run` is made again for another design, and so is this.
   const parameterChanges = useMemo(
@@ -410,23 +361,8 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   // The parameter being added, for the same reason; another design starts without one.
   const [parameterDraft, setParameterDraft] = useState<ParameterDraft | null>(null);
   useEffect(() => setParameterDraft(null), [designId]);
-  const toggleParameters = () => {
-    if (!parametersDocked) return setParametersOpen((open) => !open);
-    if (parametersShown) return setRightTab("properties");
-    if (!panels.properties) togglePanel("properties");
-    setRightTab("parameters");
-  };
-  // Crossing the width it floats from takes an open panel between floating and its tab, as pinning does.
-  const floatedBefore = useRef(canFloat);
-  useEffect(() => {
-    if (floatedBefore.current === canFloat) return;
-    floatedBefore.current = canFloat;
-    if (parametersPinned) return;
-    const next = parametersAcross(canFloat, { open: parametersOpen, rightTab, panelOpen: panels.properties });
-    setParametersOpen(next.open);
-    if (next.rightTab !== rightTab) setRightTab(next.rightTab);
-    if (next.panelOpen !== panels.properties) togglePanel("properties");
-  }, [canFloat, parametersPinned, parametersOpen, rightTab, panels.properties]);
+  const parametersShown = layout.panels.parameters.open;
+  const toggleParameters = () => openPanel("parameters");
   // A tool that takes more than a click, while its panel is open, and what making its preview said.
   const [operation, setOperation] = useState<Operation | null>(null);
   const handModeSuspended = Boolean(operation || sketch || measureTool);
@@ -1089,6 +1025,9 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       if (operation) return setOperation(null);
       if (measureTool) return setMeasureTool(null);
       if (viewport.current?.cancelDrawing()) return;
+      // Only a flyout that shows: out of edit mode, or on a phone, one left open isn't drawn, and Escape lets go.
+      if (canArrange && STUDIO_PANELS.some((id) => layout.panels[id].mode === "peek" && layout.panels[id].open))
+        return changeLayout(closePeeks);
       if (sketch) setSketch(null);
       else setSelected([]);
     } else if (!editing) {
@@ -1121,10 +1060,17 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   // --- Fills the window below the top bar ---
   const root = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | null>(null);
+  // The most a docked side may take of the window, so the view keeps the rest.
+  const [windowSize, setWindowSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   useLayoutEffect(() => {
     const update = () => {
       const top = root.current?.getBoundingClientRect().top ?? 0;
       setHeight(Math.max(480, window.innerHeight - top - 16));
+      setWindowSize((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight },
+      );
     };
     update();
     window.addEventListener("resize", update);
@@ -1134,6 +1080,19 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
       stopListening();
     };
   }, []);
+
+  // The row the view and its docked sides share on a wide screen, which their widths are fitted into.
+  const studioRow = useRef<HTMLDivElement>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  useEffect(() => {
+    const row = studioRow.current;
+    if (!row) return;
+    const measure = () => setRowWidth(row.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [wide]);
 
   const menuFeature = menu && doc ? featureById(doc, menu.id) : undefined;
   const closeMenu = () => setMenu(null);
@@ -1165,7 +1124,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   };
   // A profile an AI chose or changed marks the Print tab until it's looked at; nothing opens by itself.
   const [printBadge, setPrintBadge] = useState(false);
-  const printShown = editing && panels.properties && shownRightTab === "print";
+  const printShown = editing && layout.panels.print.open;
   const printSettings = doc && profileSettings(doc, printGroup?.id).print_profile;
   const profileKey = `${design?.id ?? ""}:${printGroup?.id ?? ""}`;
   const profileStamp = JSON.stringify(printSettings);
@@ -1187,8 +1146,7 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   }, [printShown]);
   const openPrintTab = () => {
     setEditing(true);
-    if (!panels.properties) togglePanel("properties");
-    setRightTab("print");
+    revealPanel("print");
   };
 
   const viewportArea = (() => {
@@ -1361,7 +1319,338 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
   })();
 
   const showObjectsPanel = editing || (doc !== null && (studioPlates(doc).length > 1 || Boolean(doc.profiles)));
-  const objectsLabel = t("studio.profiles.title");
+  const panelLabel = (id: StudioPanelId) =>
+    id === "profiles"
+      ? t("studio.profiles.title")
+      : id === "parameters"
+        ? t("studio.parameters.title")
+        : t(`studio.panels.${id}`);
+
+  // --- Side panels: what each shows, and where the layout puts it ---
+  const panelContent = (panel: StudioPanelId): React.ReactNode => {
+    switch (panel) {
+      case "profiles":
+        return (
+          <ObjectsPanel
+            key={designId}
+            document={doc}
+            activePlate={activePlate}
+            editing={editing}
+            exporting={exporting}
+            selected={selected}
+            errors={errors}
+            onChangePlate={changePlate}
+            onEditProfile={(profileId, plateId) => {
+              if (plateId) changePlate(plateId);
+              setPrintTarget(profileId);
+              openPrintTab();
+            }}
+            onShowProfile={setPrintTarget}
+            printProfile={printGroup?.id}
+            onOpenProperties={() => revealPanel("properties")}
+            onExportPlate={(plate) => void downloadDesign({ format: "stl", plate })}
+            onArrange={(plate) => {
+              if (!design) return;
+              changePlate(plate);
+              setArranging({ designId: design.id, plate });
+            }}
+            onSelect={(plate, id, additive) => {
+              changePlate(plate);
+              select(id, plate === activePlate && additive);
+            }}
+            onMenu={(plate, id, at) => {
+              changePlate(plate);
+              setMenu({ id, at });
+            }}
+            run={run}
+          />
+        );
+      case "properties":
+        return (
+          <SidePanel title={panelLabel("properties")}>
+            {doc && design && (
+              <PropertiesPanel
+                designId={design.id}
+                document={doc}
+                selected={selected}
+                errors={errors}
+                run={run}
+                onSelect={(id) => setSelected([id])}
+                onSeparate={separateBody}
+                onFitTest={(id) => setFitTest({ designId: design.id, id })}
+                onEditSketch={(id) => {
+                  setSelected([id]);
+                  setSketch({ id, tool: "rectangle" });
+                }}
+              />
+            )}
+          </SidePanel>
+        );
+      case "print":
+        return (
+          <SidePanel title={panelLabel("print")}>
+            {doc && design && printGroup && (
+              <Box sx={{ height: "100%", overflowY: "auto" }}>
+                <PrintProfilePanel
+                  key={printGroup.id}
+                  design={design}
+                  group={printGroup}
+                  run={run}
+                  canAskAi={canAskAi}
+                  aiBusy={aiBusy}
+                  onSuggestAi={suggestProfile}
+                  about={aboutDesign}
+                />
+              </Box>
+            )}
+          </SidePanel>
+        );
+      case "parameters":
+        return (
+          <SidePanel title={panelLabel("parameters")} titleExtra={<HelpTip text={t("studio.parameters.help")} />}>
+            {doc && design && (
+              <Box sx={{ height: "100%", overflowY: "auto" }}>
+                <ParametersPanel
+                  key={design.id}
+                  doc={doc}
+                  run={run}
+                  queue={parameterChanges}
+                  draft={parameterDraft}
+                  onDraft={setParameterDraft}
+                />
+              </Box>
+            )}
+          </SidePanel>
+        );
+    }
+  };
+  const panelDrag = usePanelDrag({
+    layout,
+    onDrop: ({ id, source, target, x, y }: PanelDrag & { target: DropTarget }) => {
+      if (target.kind === "view") {
+        setDroppedAt({ id, x, y });
+        raisePanel(id);
+        return changeLayout((prev) => setPanelMode(prev, id, "floating"));
+      }
+      // An icon moves along the rails as it is; a panel dragged by its header docks where it's dropped.
+      changeLayout((prev) => movePanel(prev, id, target.side, target.index, source === "icon" ? undefined : "docked"));
+    },
+  });
+  const frameFor = (id: StudioPanelId, placement: DockFrame["mode"], side: RailSide): DockFrame => ({
+    id,
+    side,
+    mode: placement,
+    flash: flash?.id === id ? flash.count : 0,
+    onClose: () => openPanel(id, false),
+    arrange: canArrange
+      ? {
+          onMode: (next: PanelMode) => {
+            if (next === "floating") raisePanel(id);
+            changeLayout((prev) => setPanelMode(prev, id, next));
+          },
+          // A floating panel moved to a rail docks there; one opening over the view does so from the new rail.
+          onMove: (to: RailSide) =>
+            changeLayout((prev) =>
+              movePanel(
+                prev,
+                id,
+                to,
+                prev.rails[to].length,
+                prev.panels[id].mode === "floating" ? "docked" : prev.panels[id].mode,
+              ),
+            ),
+          onReset: resetLayout,
+          onGrip: (event: React.PointerEvent<HTMLElement>) => panelDrag.begin(id, "header", event),
+          floating: {
+            storageKey: FLOATING[id].key,
+            defaultRect: FLOATING[id].rect,
+            dropTarget: panelDrag.windowTarget(id),
+            layer: floatOrder.indexOf(id) + 1,
+            onRaise: () => raisePanel(id),
+            placeAt: droppedAt?.id === id ? droppedAt : undefined,
+          },
+        }
+      : undefined,
+  });
+  const framed = (id: StudioPanelId, placement: DockFrame["mode"], side: RailSide) => (
+    // The panel renders with the page anyway, so a value made fresh each time costs nothing.
+    // oxlint-disable-next-line react/jsx-no-constructed-context-values
+    <DockFrameContext.Provider key={id} value={frameFor(id, placement, side)}>
+      {panelContent(id)}
+    </DockFrameContext.Provider>
+  );
+  // How wide each docked side shows and how far its handle goes: the bottom one by the window's height, the two beside
+  // the view worked out together from the row they share with it, once the rails and the assistant are kept.
+  const bottomLimit = Math.max(
+    PANEL_SIZES.bottom.min,
+    Math.min(PANEL_SIZES.bottom.max, Math.floor(windowSize.height * 0.45)),
+  );
+  const sideAsk = (side: "left" | "right") => {
+    const docked = canArrange
+      ? dockedOpen(layout, side).length > 0
+      : !editing &&
+        showObjectsPanel &&
+        layout.panels.profiles.open &&
+        (railOf(layout, "profiles") === "right" ? "right" : "left") === side;
+    const { min, max } = PANEL_SIZES[side];
+    return docked
+      ? { want: layout.sizes[side], min, cap: widthLimit(windowSize.width, { min, max, share: 0.35 }) }
+      : undefined;
+  };
+  const railsBeside = canArrange
+    ? (["left", "right"] as const).filter((each) => layout.rails[each].length > 0 || panelDrag.drag).length
+    : 0;
+  const sideWidths = dockWidths({
+    row: rowWidth,
+    reserved: railsBeside * RAIL_WIDTH + (assistantPanel ? ASSISTANT_WIDTH : 0),
+    left: sideAsk("left"),
+    right: sideAsk("right"),
+  });
+  /** These panels docked beside a rail, one after another. */
+  const dockColumn = (side: RailSide, ids: StudioPanelId[], placement: DockFrame["mode"]) => {
+    if (!ids.length) return null;
+    const width =
+      side === "bottom"
+        ? { shown: Math.min(layout.sizes.bottom, bottomLimit), limit: bottomLimit }
+        : (sideWidths[side] ?? { shown: layout.sizes[side], limit: PANEL_SIZES[side].max });
+    return (
+      <DockColumn
+        side={side}
+        size={width.shown}
+        min={PANEL_SIZES[side].min}
+        max={width.limit}
+        defaultSize={PANEL_SIZES[side].default}
+        onSize={(size) =>
+          changeLayout((prev) =>
+            resizeSide(
+              prev,
+              side,
+              size,
+              side === "bottom" ? undefined : sideWidths[side === "left" ? "right" : "left"]?.shown,
+            ),
+          )
+        }
+        onWeights={(pair, weights) => changeLayout((prev) => setWeights(prev, pair, weights))}
+        panels={ids.map((id) => ({
+          id,
+          label: panelLabel(id),
+          weight: layout.panels[id].weight,
+          node: framed(id, placement, side),
+        }))}
+      />
+    );
+  };
+  const railFor = (side: RailSide) =>
+    (layout.rails[side].length > 0 || panelDrag.drag) && (
+      <PanelRail
+        side={side}
+        drag={panelDrag.drag}
+        items={layout.rails[side].map((id) => ({
+          id,
+          label: panelLabel(id),
+          open: layout.panels[id].open,
+          badge: id === "print" && printBadge,
+        }))}
+        onToggle={(id) => !panelDrag.isDragClick() && openPanel(id)}
+        onPress={(id, event) => panelDrag.begin(id, "icon", event)}
+      />
+    );
+  // Out of edit mode only the tree shows, on its rail's side, folding to a tab there.
+  const viewSide: "left" | "right" = railOf(layout, "profiles") === "right" ? "right" : "left";
+  const viewModeTree = (side: "left" | "right") =>
+    !editing &&
+    showObjectsPanel &&
+    viewSide === side &&
+    (layout.panels.profiles.open ? (
+      dockColumn(side, ["profiles"], "fixed")
+    ) : (
+      <Box
+        sx={{ width: 36, flexShrink: 0, borderColor: "divider", [side === "left" ? "borderRight" : "borderLeft"]: 1 }}
+      >
+        <PanelTab
+          side={side}
+          label={panelLabel("profiles")}
+          ariaLabel={t("studio.panels.show", { panel: panelLabel("profiles") })}
+          onOpen={() => openPanel("profiles", true)}
+        />
+      </Box>
+    ));
+  const peeks = canArrange
+    ? STUDIO_PANELS.filter((id) => layout.panels[id].mode === "peek" && layout.panels[id].open)
+    : [];
+  const floating = canArrange
+    ? STUDIO_PANELS.filter((id) => layout.panels[id].mode === "floating" && layout.panels[id].open)
+    : [];
+  // On a phone the panels follow the view down the page, each folding to a row.
+  const stackedPanels = () =>
+    (editing ? (["left", "right", "bottom"] as const).flatMap((side) => layout.rails[side]) : (["profiles"] as const))
+      .filter((id) => id !== "profiles" || showObjectsPanel)
+      .map((id) =>
+        layout.panels[id].open ? (
+          <Box
+            key={id}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              maxHeight: id === "profiles" ? "none" : 360,
+              borderTop: 1,
+              borderColor: "divider",
+            }}
+          >
+            {framed(id, "fixed", "bottom")}
+          </Box>
+        ) : (
+          <Box key={id} sx={{ borderTop: 1, borderColor: "divider" }}>
+            <PanelTab
+              side="left"
+              label={panelLabel(id)}
+              badge={id === "print" && printBadge}
+              ariaLabel={t("studio.panels.show", { panel: panelLabel(id) })}
+              onOpen={() => openPanel(id, true)}
+            />
+          </Box>
+        ),
+      );
+  const viewArea = (
+    <Box
+      data-dock-view
+      sx={(theme) => ({
+        position: "relative",
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+        overflow: "hidden",
+        bgcolor: theme.thingport.pageBackground,
+        [theme.breakpoints.down("md")]: { flex: "none", height: "60vh", minHeight: 360 },
+      })}
+    >
+      {viewportArea}
+      {peeks.map((id) => {
+        const side = railOf(layout, id);
+        return (
+          <PeekFlyout
+            key={id}
+            id={id}
+            side={side}
+            // Over the view, it shares the row with nothing: only the window limits it.
+            size={Math.min(
+              layout.sizes[side],
+              side === "bottom"
+                ? bottomLimit
+                : widthLimit(windowSize.width, { min: PANEL_SIZES[side].min, max: PANEL_SIZES[side].max, share: 0.35 }),
+            )}
+            onAway={() =>
+              changeLayout((prev) => (prev.panels[id].mode === "peek" ? setPanelOpen(prev, id, false) : prev))
+            }
+          >
+            {framed(id, "peek", side)}
+          </PeekFlyout>
+        );
+      })}
+      {floating.map((id) => framed(id, "floating", railOf(layout, id)))}
+      {panelDrag.drag?.target?.kind === "view" && <FloatHint />}
+    </Box>
+  );
 
   return (
     <StudioUnitsContext.Provider value={units}>
@@ -1428,261 +1717,48 @@ export default function StudioPage({ isAdmin, onUnauthorized }: Props) {
           onView={(view) => viewport.current?.view(view)}
           onFit={() => viewport.current?.fit()}
         />
+        {/* One tree at every width, only laid out differently: the view stays mounted when the window crosses md, so
+            an outline being drawn, the camera and the rest of its state carry over. */}
         <Box
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "minmax(0, 1fr)",
-              // A hidden panel leaves a strip with its tab.
-              md: [
-                showObjectsPanel && (panels.features ? `${objectsWidth.width}px` : "36px"),
-                "minmax(0, 1fr)",
-                editing && (panels.properties ? "270px" : "36px"),
-                assistantPanel && "300px",
-              ]
-                .filter(Boolean)
-                .join(" "),
-            },
-            gridTemplateRows: { xs: "minmax(360px, 60vh) auto auto auto", md: "minmax(0, 1fr)" },
-          }}
+          ref={studioRow}
+          sx={wide ? { flex: 1, minHeight: 0, display: "flex" } : { display: "flex", flexDirection: "column" }}
         >
-          {showObjectsPanel && (
-            <Box
-              sx={(theme) => ({
-                ...panelSx(theme, "right", 2),
-                ...slideIn(fromLeft),
-                // Above the view, which the resize handle reaches over.
-                position: "relative",
-                zIndex: 1,
-              })}
-            >
-              {panels.features && (
-                <Box sx={{ display: { xs: "none", md: "block" } }}>
-                  <ResizeHandle
-                    edge="right"
-                    width={objectsWidth.width}
-                    min={OBJECTS_WIDTH.min}
-                    max={objectsWidth.max}
-                    defaultWidth={OBJECTS_WIDTH.default}
-                    onChange={objectsWidth.setWidth}
-                    label={t("studio.panels.resize", { panel: objectsLabel })}
-                    hint={t("studio.panels.resizeHint")}
-                  />
-                </Box>
-              )}
-              {panels.features ? (
-                <ObjectsPanel
-                  key={designId}
-                  document={doc}
-                  activePlate={activePlate}
-                  editing={editing}
-                  exporting={exporting}
-                  selected={selected}
-                  errors={errors}
-                  onHide={() => togglePanel("features")}
-                  onChangePlate={changePlate}
-                  onEditProfile={(profileId, plateId) => {
-                    if (plateId) changePlate(plateId);
-                    setPrintTarget(profileId);
-                    openPrintTab();
-                  }}
-                  onExportPlate={(plate) => void downloadDesign({ format: "stl", plate })}
-                  onArrange={(plate) => {
-                    if (!design) return;
-                    changePlate(plate);
-                    setArranging({ designId: design.id, plate });
-                  }}
-                  onSelect={(plate, id, additive) => {
-                    changePlate(plate);
-                    select(id, plate === activePlate && additive);
-                  }}
-                  onMenu={(plate, id, at) => {
-                    changePlate(plate);
-                    setMenu({ id, at });
-                  }}
-                  run={run}
-                />
-              ) : (
-                <PanelTab
-                  side="left"
-                  label={objectsLabel}
-                  ariaLabel={t("studio.panels.show", { panel: objectsLabel })}
-                  onOpen={() => togglePanel("features")}
-                />
-              )}
-            </Box>
-          )}
-          <Box
-            sx={{
-              order: { xs: 1, md: 0 },
-              position: "relative",
-              minHeight: 0,
-              overflow: "hidden",
-              bgcolor: (theme) => theme.thingport.pageBackground,
-            }}
-          >
-            {viewportArea}
-            {editing && doc && design && parametersOpen && !parametersDocked && (
-              <FloatingPanel
-                title={t("studio.parameters.title")}
-                titleExtra={<HelpTip text={t("studio.parameters.help")} />}
-                storageKey={PARAMETERS_RECT_KEY}
-                defaultRect={PARAMETERS_RECT}
-                onClose={() => setParametersOpen(false)}
-                actions={
-                  <Tooltip title={t("studio.parameters.pin")}>
-                    <IconButton
-                      ref={floatPin}
-                      size="small"
-                      aria-label={t("studio.parameters.pin")}
-                      onClick={() => setParametersPinned(true)}
-                      sx={{ p: 0.25, mr: 0.25 }}
-                    >
-                      <PushPinOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                }
-              >
-                <ParametersPanel
-                  key={design.id}
-                  doc={doc}
-                  run={run}
-                  queue={parameterChanges}
-                  draft={parameterDraft}
-                  onDraft={setParameterDraft}
-                />
-              </FloatingPanel>
-            )}
+          {canArrange && railFor("left")}
+          {wide && (canArrange ? dockColumn("left", dockedOpen(layout, "left"), "docked") : viewModeTree("left"))}
+          <Box sx={{ flex: wide ? 1 : "none", minWidth: 0, display: "flex", flexDirection: "column" }}>
+            {viewArea}
+            {canArrange && dockColumn("bottom", dockedOpen(layout, "bottom"), "docked")}
+            {canArrange && railFor("bottom")}
           </Box>
-          {editing && (
-            <Box sx={(theme) => ({ ...panelSx(theme, "left", 3), ...slideIn(fromRight) })}>
-              {panels.properties ? (
-                <SidePanel
-                  title={t("studio.panels.rightPanel")}
-                  tabs={{
-                    items: [
-                      { id: "properties", label: t("studio.panels.properties") },
-                      { id: "print", label: t("studio.panels.print"), badge: printBadge },
-                      ...(parametersDocked ? [{ id: "parameters", label: t("studio.parameters.title") }] : []),
-                    ],
-                    value: shownRightTab,
-                    onChange: (tab) => setRightTab(tab as RightTab),
-                  }}
-                  side="right"
-                  hideLabel={t("studio.panels.hide", { panel: t("studio.panels.rightPanel") })}
-                  onHide={() => togglePanel("properties")}
-                  actions={
-                    shownRightTab === "parameters" &&
-                    canFloat && (
-                      <Tooltip title={t("studio.parameters.unpin")}>
-                        <IconButton
-                          ref={dockPin}
-                          size="small"
-                          aria-label={t("studio.parameters.unpin")}
-                          onClick={() => setParametersPinned(false)}
-                          sx={{ p: 0.25, mr: 0.25 }}
-                        >
-                          <PushPinIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    )
-                  }
-                >
-                  {doc && shownRightTab === "parameters" && (
-                    <Box sx={{ height: "100%", overflowY: "auto" }}>
-                      <ParametersPanel
-                        key={design!.id}
-                        doc={doc}
-                        run={run}
-                        queue={parameterChanges}
-                        draft={parameterDraft}
-                        onDraft={setParameterDraft}
-                      />
-                    </Box>
-                  )}
-                  {doc && shownRightTab === "properties" && (
-                    <PropertiesPanel
-                      designId={design!.id}
-                      document={doc}
-                      selected={selected}
-                      errors={errors}
-                      run={run}
-                      onSelect={(id) => setSelected([id])}
-                      onSeparate={separateBody}
-                      onFitTest={(id) => setFitTest({ designId: design!.id, id })}
-                      onEditSketch={(id) => {
-                        setSelected([id]);
-                        setSketch({ id, tool: "rectangle" });
-                      }}
-                    />
-                  )}
-                  {doc && design && printGroup && shownRightTab === "print" && (
-                    <Box sx={{ height: "100%", overflowY: "auto" }}>
-                      <PrintProfilePanel
-                        key={printGroup.id}
-                        design={design}
-                        group={printGroup}
-                        run={run}
-                        canAskAi={canAskAi}
-                        aiBusy={aiBusy}
-                        onSuggestAi={suggestProfile}
-                        about={aboutDesign}
-                      />
-                    </Box>
-                  )}
-                </SidePanel>
-              ) : (
-                <Box
-                  sx={{ display: "flex", flexDirection: { xs: "row", md: "column" }, gap: { md: 1 }, height: "100%" }}
-                >
-                  {(parametersDocked
-                    ? (["properties", "print", "parameters"] as const)
-                    : (["properties", "print"] as const)
-                  ).map((tab) => {
-                    const label = tab === "parameters" ? t("studio.parameters.title") : t(`studio.panels.${tab}`);
-                    return (
-                      <PanelTab
-                        key={tab}
-                        side="right"
-                        stacked
-                        label={label}
-                        badge={tab === "print" && printBadge}
-                        ariaLabel={t("studio.panels.show", { panel: label })}
-                        onOpen={() => {
-                          setRightTab(tab);
-                          togglePanel("properties");
-                        }}
-                      />
-                    );
-                  })}
-                </Box>
-              )}
-            </Box>
-          )}
+          {wide
+            ? canArrange
+              ? dockColumn("right", dockedOpen(layout, "right"), "docked")
+              : viewModeTree("right")
+            : stackedPanels()}
+          {canArrange && railFor("right")}
           {assistantPanel && (
             <Box
-              sx={(theme) => ({
-                ...panelSx(theme, "left", 4),
-                ...slideIn(fromRight),
+              sx={{
                 display: "flex",
                 flexDirection: "column",
-                [theme.breakpoints.down("md")]: { maxHeight: 360 },
-              })}
+                borderColor: "divider",
+                ...(wide ? { width: ASSISTANT_WIDTH, flexShrink: 0, borderLeft: 1 } : { maxHeight: 360, borderTop: 1 }),
+              }}
             >
               <AssistantPanel assistant={assistant} />
             </Box>
           )}
         </Box>
+        {panelDrag.drag && <DragGhost drag={panelDrag.drag} label={panelLabel(panelDrag.drag.id)} />}
         {editing && doc && (
           <StatusBar
             stats={stats}
             selected={selected}
             format={format}
             onUnit={(next) => void run("set_units", { units: next })}
-            panels={panels}
-            onTogglePanel={togglePanel}
+            panels={STUDIO_PANELS.map((id) => ({ id, label: panelLabel(id), open: layout.panels[id].open }))}
+            onTogglePanel={(id) => openPanel(id)}
+            onResetLayout={resetLayout}
             onCheck={() => setChecking(true)}
             onSettings={() => setSettingsOpen(true)}
           />

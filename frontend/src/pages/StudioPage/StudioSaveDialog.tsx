@@ -19,7 +19,6 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DoNotDisturbAltOutlinedIcon from "@mui/icons-material/DoNotDisturbAltOutlined";
-import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import SearchIcon from "@mui/icons-material/Search";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import type { Print } from "../../api/prints";
@@ -50,6 +49,7 @@ import {
 import type { RunCommand } from "./useStudioDesign";
 import PlatePictureTiles from "./PlatePictureTiles";
 import { exportableProfiles, picturablePlates, profileSettings, studioPlates } from "../../studio/document";
+import { PrintPanelIcon } from "./panelIcons";
 import { profileLabel } from "./labels";
 
 // Save to Thingport: the design as a new model, or as one more print profile of a model the person already has, with
@@ -220,7 +220,7 @@ export default function StudioSaveDialog({
       ? [...shown.filter((entry) => entry.id === "ai"), ...shown.filter((entry) => entry.id !== "ai")]
       : shown;
   const preset = printPreset(profile?.preset);
-  const Icon = preset ? PRESET_ICONS[preset.id] : PrintOutlinedIcon;
+  const Icon = preset ? PRESET_ICONS[preset.id] : PrintPanelIcon;
 
   return (
     <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">

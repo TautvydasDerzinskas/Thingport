@@ -4919,14 +4919,38 @@
       },
       "panels": {
         "label": "Skydeliai",
-        "features": "Objektai / Plokštės",
         "properties": "Savybės",
         "hide": "Slėpti: {{panel}}",
         "show": "Rodyti: {{panel}}",
         "resize": "Keisti plotį: {{panel}}",
         "resizeHint": "Vilkite, kad pakeistumėte plotį. Dukart spustelėkite – numatytasis plotis.",
         "print": "Spausdinimas",
-        "rightPanel": "Savybės / Spausdinimas"
+        "resizeHeight": "Keisti aukštį: {{panel}}",
+        "resizeHeightHint": "Vilkite, kad pakeistumėte aukštį. Dukart spustelėkite – numatytasis aukštis.",
+        "split": "Keisti dydį: {{above}} ir {{below}}",
+        "rails": {
+          "left": "Kairės skydeliai",
+          "right": "Dešinės skydeliai",
+          "bottom": "Apačios skydeliai"
+        },
+        "dragHint": "Nuvilkite į kitą juostą arba ant vaizdo, kad plūduriuotų",
+        "windowHint": "Vilkite, kad perkeltumėte, arba ant juostos, kad prisegtumėte",
+        "pin": "Prisegti prie juostos",
+        "unpin": "Atsegti: atverti virš vaizdo",
+        "options": "{{panel}}: parinktys",
+        "modes": {
+          "docked": "Prisegtas prie juostos",
+          "peek": "Atverti virš vaizdo",
+          "floating": "Plūduriuojantis"
+        },
+        "moveTo": {
+          "left": "Kairė juosta",
+          "right": "Dešinė juosta",
+          "bottom": "Apatinė juosta"
+        },
+        "reset": "Atkurti išdėstymą",
+        "dropHere": "Paleiskite čia",
+        "dropFloat": "Paleiskite, kad plūduriuotų čia"
       },
       "viewCube": {
         "label": "Vaizdo kubas: spustelėkite sieną, briauną ar kampą, kad žiūrėtumėte iš ten, vilkite jį, kad pasuktumėte vaizdą",
@@ -5277,8 +5301,6 @@
         "noUnit": "Nėra",
         "unit": "Vienetas",
         "unitOf": "{{name}} vienetas",
-        "pin": "Prisegti prie Savybių",
-        "unpin": "Rodyti virš vaizdo",
         "more": "Daugiau: {{name}}"
       },
       "check": {

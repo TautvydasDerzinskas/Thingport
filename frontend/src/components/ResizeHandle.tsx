@@ -6,17 +6,26 @@ import Tooltip from "@mui/material/Tooltip";
 const STEP = 16;
 const BIG_STEP = 64;
 
-/** The width a key on the handle asks for, or null for a key it doesn't take. */
+/** The panel's edge a handle sits on: left or right sizes its width, top or bottom its height. */
+export type ResizeEdge = "left" | "right" | "top" | "bottom";
+
+const AWAY: Record<ResizeEdge, [string, string]> = {
+  right: ["ArrowRight", "ArrowLeft"],
+  left: ["ArrowLeft", "ArrowRight"],
+  bottom: ["ArrowDown", "ArrowUp"],
+  top: ["ArrowUp", "ArrowDown"],
+};
+
+/** The size a key on the handle asks for, or null for a key it doesn't take. */
 export function keyedWidth(
   key: string,
   shift: boolean,
   width: number,
-  { min, max, edge }: { min: number; max: number; edge: "left" | "right" },
+  { min, max, edge }: { min: number; max: number; edge: ResizeEdge },
 ): number | null {
   const step = shift ? BIG_STEP : STEP;
-  // The arrow pointing away from the panel widens it.
-  const wider = edge === "right" ? "ArrowRight" : "ArrowLeft";
-  const narrower = edge === "right" ? "ArrowLeft" : "ArrowRight";
+  // The arrow pointing away from the panel makes it bigger.
+  const [wider, narrower] = AWAY[edge];
   if (key === wider) return Math.min(max, width + step);
   if (key === narrower) return Math.max(min, width - step);
   if (key === "Home") return min;
@@ -52,7 +61,7 @@ export function useResizableWidth(initial: number, limits: WidthLimits) {
 
 type Props = {
   /** The panel's edge it sits on; the panel's box has to be positioned. */
-  edge: "left" | "right";
+  edge: ResizeEdge;
   width: number;
   min: number;
   max: number;
@@ -65,8 +74,10 @@ type Props = {
   hint: string;
 };
 
-/** A side panel's resizable edge: a pill to drag, or arrow keys once it has focus, as a window splitter. */
+/** A side panel's resizable edge: a pill to drag, or arrow keys once it has focus, as a window splitter. On the top or
+ *  bottom edge, `width` and its limits are the panel's height. */
 export default function ResizeHandle({ edge, width, min, max, defaultWidth, onChange, label, hint }: Props) {
+  const across = edge === "top" || edge === "bottom";
   // Where the drag started, and the page's own user-select to put back after it.
   const drag = useRef<{ x: number; width: number; userSelect: string } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -88,12 +99,12 @@ export default function ResizeHandle({ edge, width, min, max, defaultWidth, onCh
     [],
   );
   return (
-    <Tooltip title={hint} placement={edge === "right" ? "right" : "left"} open={hovered && !dragging}>
+    <Tooltip title={hint} placement={edge} open={hovered && !dragging}>
       <Box
         // A splitter is a separator that takes focus and moves, which an hr, being empty and inert, can't be.
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
         role="separator"
-        aria-orientation="vertical"
+        aria-orientation={across ? "horizontal" : "vertical"}
         aria-label={label}
         aria-valuenow={width}
         aria-valuemin={min}
@@ -106,20 +117,25 @@ export default function ResizeHandle({ edge, width, min, max, defaultWidth, onCh
           if (event.button !== 0) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { x: event.clientX, width, userSelect: document.body.style.userSelect };
+          drag.current = {
+            x: across ? event.clientY : event.clientX,
+            width,
+            userSelect: document.body.style.userSelect,
+          };
           setDragging(true);
           // Dragging across the tree shouldn't select its text.
           document.body.style.userSelect = "none";
         }}
         onPointerMove={(event) => {
           if (!drag.current) return;
-          const moved = event.clientX - drag.current.x;
-          onChange(clamp(drag.current.width + (edge === "right" ? moved : -moved)));
+          const moved = (across ? event.clientY : event.clientX) - drag.current.x;
+          onChange(clamp(drag.current.width + (edge === "right" || edge === "bottom" ? moved : -moved)));
         }}
         onPointerUp={end}
         onPointerCancel={end}
         onLostPointerCapture={end}
-        onDoubleClick={() => onChange(defaultWidth)}
+        // Within the limits it has now, as a drag or a key is: a default past them would push on what's beside it.
+        onDoubleClick={() => onChange(clamp(defaultWidth))}
         onKeyDown={(event) => {
           const next = keyedWidth(event.key, event.shiftKey, width, { min, max, edge });
           if (next === null) return;
@@ -128,20 +144,18 @@ export default function ResizeHandle({ edge, width, min, max, defaultWidth, onCh
         }}
         sx={{
           position: "absolute",
-          top: 0,
-          bottom: 0,
+          ...(across ? { left: 0, right: 0, height: 10 } : { top: 0, bottom: 0, width: 10 }),
           [edge]: -5,
-          width: 10,
           zIndex: 2,
-          cursor: "col-resize",
+          cursor: across ? "row-resize" : "col-resize",
           touchAction: "none",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           outline: "none",
           "& > span": {
-            width: 4,
-            height: 32,
+            width: across ? 32 : 4,
+            height: across ? 4 : 32,
             borderRadius: 2,
             bgcolor: "divider",
             border: 1,
@@ -154,7 +168,7 @@ export default function ResizeHandle({ edge, width, min, max, defaultWidth, onCh
             bgcolor: "primary.main",
             borderColor: "primary.main",
             opacity: 1,
-            transform: "scaleY(1.4)",
+            transform: across ? "scaleX(1.4)" : "scaleY(1.4)",
           },
           "&:focus-visible > span": {
             outline: 2,

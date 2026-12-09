@@ -33,6 +33,8 @@ declare module "@mui/material/styles" {
       support: SupportColors;
       /** What's new's top feature, framed in gold the same in both themes. */
       gold: GoldColors;
+      /** Studio's side panels' own colours: their rail icons, headers and the buttons that open them. */
+      studioPanels: StudioPanelColors;
     };
   }
   interface ThemeOptions {
@@ -49,9 +51,12 @@ declare module "@mui/material/styles" {
       chart: { series: string[]; other: string };
       support: SupportColors;
       gold: GoldColors;
+      studioPanels: StudioPanelColors;
     };
   }
 }
+
+type StudioPanelColors = { profiles: string; properties: string; print: string; parameters: string };
 
 type SupportColors = { heart: string; coffee: string; onCoffee: string; sponsors: string };
 
@@ -93,6 +98,7 @@ type ThemeDef = {
   selectedNavText: string;
   headingText: string;
   chart: { series: string[]; other: string };
+  studioPanels: StudioPanelColors;
 };
 
 type AccentKeys = "accent" | "accentLight" | "accentStrong" | "accentSoft" | "accentContrast" | "selectedNavText";
@@ -118,6 +124,7 @@ const THEME_DEFS: Record<ResolvedTheme, BaseThemeDef> = {
     headingText: "#1f1f1f",
     // Checked for colour-blind separation against the panel; labels carry the low-contrast ones.
     chart: { series: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"], other: "#b8bcc4" },
+    studioPanels: { profiles: "#2a78d6", properties: "#00a08a", print: "#eb6834", parameters: "#822ef5" },
   },
   dark: {
     mode: "dark",
@@ -139,6 +146,7 @@ const THEME_DEFS: Record<ResolvedTheme, BaseThemeDef> = {
     headingText: "#ffffff",
     // The same hues stepped for the dark panel.
     chart: { series: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"], other: "#5b6380" },
+    studioPanels: { profiles: "#4b95ec", properties: "#22bfa6", print: "#f2804f", parameters: "#a57cf8" },
   },
 };
 
@@ -303,6 +311,7 @@ export function buildTheme(id: ResolvedTheme, accent: AccentColor = DEFAULT_ACCE
       chart: d.chart,
       support: SUPPORT_COLORS,
       gold: GOLD_COLORS,
+      studioPanels: d.studioPanels,
     },
   };
   return createTheme(options);
