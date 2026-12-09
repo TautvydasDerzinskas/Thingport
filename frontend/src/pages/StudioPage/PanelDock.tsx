@@ -445,7 +445,10 @@ export function PeekFlyout({
           flexDirection: "column",
           overflow: "hidden",
           borderRadius: 0,
-          ...(across ? { left: 0, right: 0, bottom: 0, height: size } : { top: 0, bottom: 0, [side]: 0, width: size }),
+          // Never past the view it opens over, which clips what goes beyond it.
+          ...(across
+            ? { left: 0, right: 0, bottom: 0, height: size, maxHeight: "100%" }
+            : { top: 0, bottom: 0, [side]: 0, width: size, maxWidth: "100%" }),
           animation: `${slide[side]} 180ms ease-out`,
           [reduceMotion]: { animation: "none" },
         }}
