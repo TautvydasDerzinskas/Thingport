@@ -185,8 +185,8 @@ Restart the backend (`docker compose up -d backend`) after adding the line. Runn
 Open **Administration → Migrate** and click **Start** on **From another Thingport instance**. The steps:
 
 1. **Source.** Upload the dump, or pick **It's on this server** and give its path (`/app/migrate/thingport.dump` above).
-   An upload goes through the web server in front of Thingport, which takes up to 512 MB by default, so a bigger dump
-   goes on the server. Then give the storage folder's path (`/app/migrate/old-storage`).
+   An upload goes through the web server in front of Thingport, which takes up to 512 MB by default
+   ([`UPLOAD_MAX_MB`](upload-files.md#size-limit)), so a bigger dump goes on the server. Then give the storage folder's path (`/app/migrate/old-storage`).
 2. **Check.** The dump is restored into a working copy, the database changes since its release are applied to that
    copy, and its files are looked for in the folder. You see the old instance's release, what it holds and how many of
    its files are missing. A wrong folder can be changed here without restoring the dump again.

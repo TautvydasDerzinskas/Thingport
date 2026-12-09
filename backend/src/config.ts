@@ -110,8 +110,23 @@ export const IMPORT_BLOCKED_EXTS = new Set([
   ".eot",
 ]);
 export const IMPORT_TIMEOUT_SECONDS = envInt("IMPORT_TIMEOUT_SECONDS", 30);
-export const IMPORT_MAX_MB = envInt("IMPORT_MAX_MB", 512);
-export const IMPORT_MAX_BYTES = Math.max(1, IMPORT_MAX_MB) * 1024 * 1024;
+
+/** The biggest file Thingport takes, whether uploaded, imported from a site, dropped in the consume folder or copied
+ *  from a partner, in MB. UPLOAD_MAX_MB is the one setting: compose gives the same value to the web server in front
+ *  (frontend/nginx.conf), as its cap on one upload. IMPORT_MAX_MB, the backend's older name for it, wins when set.
+ *  A value that isn't a whole number from 1 up is ignored, as the web server ignores it. */
+export function importMaxMb(env: NodeJS.ProcessEnv): number {
+  for (const name of ["IMPORT_MAX_MB", "UPLOAD_MAX_MB"]) {
+    const raw = env[name]?.trim();
+    if (!raw) continue;
+    // Nine digits at most, so the size in bytes stays an exact number.
+    if (/^\d{1,9}$/.test(raw) && Number(raw) >= 1) return Number(raw);
+    console.warn(`${name}=${raw} isn't a whole number of megabytes, so it's ignored`);
+  }
+  return 512;
+}
+export const IMPORT_MAX_MB = importMaxMb(process.env);
+export const IMPORT_MAX_BYTES = IMPORT_MAX_MB * 1024 * 1024;
 // A site's other files are fetched only if they come in time: each within IMPORT_EXTRA_TIMEOUT_MS, all of one import's
 // within IMPORT_EXTRAS_TOTAL_MS. One that doesn't is left out, and the model imports without it.
 export const IMPORT_EXTRA_TIMEOUT_MS = envInt("IMPORT_EXTRA_TIMEOUT_MS", 60_000);

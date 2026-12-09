@@ -3076,7 +3076,7 @@
           "upload": "Hochladen",
           "onServer": "Er liegt auf diesem Server",
           "drop": "Leg den Datenbank-Dump der alten Instanz hier ab oder klicke, um ihn auszuwählen",
-          "dropHelp": "Erstellt mit pg_dump -Fc, nachdem das Backend der alten Instanz gestoppt wurde, damit sich danach nichts mehr ändert. Bis 512 MB gehen über den Webserver; leg einen größeren auf den Server.",
+          "dropHelp": "Erstellt mit pg_dump -Fc, nachdem das Backend der alten Instanz gestoppt wurde, damit sich danach nichts mehr ändert. Standardmäßig gehen bis 512 MB über den Webserver (UPLOAD_MAX_MB); leg einen größeren auf den Server.",
           "uploading": "Wird hochgeladen: {{percent}} %",
           "dumpPath": "Pfad des Dumps auf diesem Server",
           "folder": "Speicherordner der alten Instanz, wie dieser Server ihn sieht",

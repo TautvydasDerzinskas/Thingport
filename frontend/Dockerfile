@@ -26,7 +26,12 @@ RUN npm run build
 # container over the compose network (see nginx.conf). No build-time API URL needed.
 FROM nginx:1.30-alpine AS runtime
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# The most one upload may carry, in MB: compose passes the UPLOAD_MAX_MB in .env, which the backend reads too.
+ENV UPLOAD_MAX_MB=512
+COPY nginx.conf /etc/nginx/thingport/default.conf.template
+COPY upload-limit.sh /docker-entrypoint.d/40-thingport-upload-limit.sh
+# Written once here as well, so the config is whole where the script can't write it when the container starts.
+RUN chmod 755 /docker-entrypoint.d/40-thingport-upload-limit.sh && /docker-entrypoint.d/40-thingport-upload-limit.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

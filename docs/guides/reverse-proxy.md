@@ -13,7 +13,7 @@ Thingport Grab extension say that a proxy answered, with the HTTP status it gave
 
 | What                                                      | Why                                                                                                             | In nginx                                                                   |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Request bodies up to 512 MB                               | Uploading models and files. Thingport's own nginx takes up to 512 MB.                                           | `client_max_body_size 512m;`                                               |
+| Request bodies up to `UPLOAD_MAX_MB`, 512 MB by default   | Uploading models and files. Thingport's own nginx takes up to [`UPLOAD_MAX_MB`](upload-files.md#size-limit).    | `client_max_body_size 512m;`                                               |
 | Answers that take up to 5 minutes                         | A slow local AI model writing a description or sorting a model into a category                                  | `proxy_read_timeout 300s;`                                                 |
 | Uploads to `/api/ap/link/replies/` passed on as they come | [Connected instances](connected-instances.md): a partner behind its router answers through them, files included | `proxy_request_buffering off;` and `client_max_body_size 0;` for that path |
 
@@ -37,7 +37,8 @@ To fix both:
 
 3. Click **Save**.
 
-Its body size limit is 2000 MB already.
+Its body size limit is 2000 MB already. With `UPLOAD_MAX_MB` set higher, add a line for it too, such as
+`client_max_body_size 4096m;` for 4096.
 
 ## nginx
 
@@ -53,6 +54,7 @@ server {
     # ssl_certificate_key /etc/ssl/private/thingport.example.com.key;
     server_name thingport.example.com;
 
+    # At least UPLOAD_MAX_MB, Thingport's own limit (512 MB by default).
     client_max_body_size 512m;
 
     location / {
@@ -85,9 +87,10 @@ whether it holds an upload back until it's whole.
 
 ## What the errors mean
 
-| The message says                         | What happened                                                                        | Fix                                                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A proxy answered with HTTP 500, 400, 403 | The proxy turned the request down, or put its own error page in place of Thingport's | Its error log says why. In Nginx Proxy Manager, add the [lines above](#nginx-proxy-manager). Turn its own error pages off (`proxy_intercept_errors off;`). |
-| Too large (HTTP 413)                     | The request was bigger than the proxy's body size limit                              | Raise it to 512 MB (`client_max_body_size 512m;`).                                                                                                         |
-| Isn't answering (HTTP 502 or 503)        | Thingport is starting up or stopped, or the proxy points elsewhere                   | Check that Thingport's containers are running (`docker compose ps`) and the proxy's address and port.                                                      |
-| Took too long (HTTP 504)                 | The proxy stopped waiting before Thingport answered                                  | Raise its timeout to 5 minutes (`proxy_read_timeout 300s;`).                                                                                               |
+| The message says                                         | What happened                                                                        | Fix                                                                                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A proxy answered with HTTP 500, 400, 403                 | The proxy turned the request down, or put its own error page in place of Thingport's | Its error log says why. In Nginx Proxy Manager, add the [lines above](#nginx-proxy-manager). Turn its own error pages off (`proxy_intercept_errors off;`). |
+| Too large (HTTP 413)                                     | The request was bigger than the proxy's body size limit                              | Raise it to at least `UPLOAD_MAX_MB`, 512 MB by default (`client_max_body_size 512m;`).                                                                    |
+| Larger than … MB, the most this Thingport instance takes | The upload was over Thingport's own limit, not the proxy's                           | Raise [`UPLOAD_MAX_MB`](upload-files.md#size-limit), and the proxy's limit with it.                                                                        |
+| Isn't answering (HTTP 502 or 503)                        | Thingport is starting up or stopped, or the proxy points elsewhere                   | Check that Thingport's containers are running (`docker compose ps`) and the proxy's address and port.                                                      |
+| Took too long (HTTP 504)                                 | The proxy stopped waiting before Thingport answered                                  | Raise its timeout to 5 minutes (`proxy_read_timeout 300s;`).                                                                                               |
