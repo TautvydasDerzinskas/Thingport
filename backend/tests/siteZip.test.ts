@@ -19,7 +19,8 @@ vi.mock("node:dns/promises", () => ({
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
-import { STAGING } from "../src/modelFiles/staging";
+import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
+import { BOOT_ID, STAGING } from "../src/modelFiles/staging";
 import { downloadLinkedModelFiles } from "../src/services/importService";
 import { setSiteFilesLimit } from "../src/services/settingsService";
 import { keptSiteFiles } from "./providers/contract";
@@ -84,6 +85,19 @@ async function importDesign(designId: string) {
 async function stagedZips(): Promise<string[]> {
   const found = await fs.readdir(STAGING, { recursive: true }).catch(() => [] as string[]);
   return found.filter((name) => path.extname(String(name)) === ".zip").map(String);
+}
+
+/** Everything this run has staged, files and folders, by path within its folder: other test files stage beside it. */
+async function staged(): Promise<string[]> {
+  const mine = path.join(STAGING, BOOT_ID);
+  return (await fs.readdir(mine, { recursive: true }).catch(() => [] as string[])).map(String).toSorted();
+}
+
+/** Restores the model's missing site files as its owner, signed in to MakerWorld as a restore from the queue is. */
+async function restore(printId: string) {
+  const owner = await prisma.user.findFirstOrThrow({ where: { email: `site-zip-${stamp}@example.com` } });
+  await setUserMakerworldCookie(owner.id, "token=test-bearer");
+  return request(app).post(`/api/print/${printId}/files/missing/restore`).set(auth()).send({});
 }
 
 const platesOf = (printId: string) =>
@@ -245,6 +259,96 @@ describe("a site's zip", () => {
     expect(zipped.inputs.map((input) => path.extname(input.filename)).toSorted()).toEqual([".scad", ".zip"]);
     for (const input of [...plateless.inputs, ...zipped.inputs]) await fs.rm(input.tempFilePath!, { force: true });
     expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("gives back what it held, CAD files and all, by downloading it again", async () => {
+    const designId = serveRawZip(await zipOf({ "Hinge/hinge.f3d": "fusion design", "Hinge/README.md": "# Hinge\n" }));
+    const { printId } = await importDesign(designId);
+    const kept = await prisma.printFile.findMany({
+      where: { printId, role: "SUPPORTING" },
+      orderBy: { filename: "asc" },
+    });
+    expect(kept.map((row) => row.importedFrom)).toEqual(["README.md", "hinge.f3d"]);
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+
+    const res = await restore(printId);
+    expect(res.status).toBe(200);
+    expect({ restored: [...res.body.restored].toSorted(), left: res.body.left }).toEqual({
+      restored: kept.map((row) => row.id).toSorted(),
+      left: [],
+    });
+    const back = await prisma.printFile.findMany({
+      where: { printId, role: "SUPPORTING" },
+      orderBy: { filename: "asc" },
+    });
+    expect(
+      await Promise.all(back.map(async (row) => await fs.readFile(path.join(STORAGE, row.storagePath), "utf8"))),
+    ).toEqual(["# Hinge\n", "fusion design"]);
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("brings back the model's own CAD file whatever the limit, which doesn't count against the site's files", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Hinge/hinge.f3d": "fusion design", "Hinge/README.md": "# Hinge\n" })),
+    );
+    const rowOf = (name: string) => prisma.printFile.findFirstOrThrow({ where: { printId, filename: name } });
+    const [readme, cad] = [await rowOf("README.md"), await rowOf("hinge.f3d")];
+    // A design bigger than the limit: the import kept it, as the model's own.
+    await prisma.printFile.update({ where: { id: cad.id }, data: { size: 30 * 1024 * 1024 } });
+    await setSiteFilesLimit(25);
+    await fs.rm(path.join(STORAGE, readme.storagePath));
+    const first = await restore(printId);
+    expect({ restored: first.body.restored, left: first.body.left }).toEqual({ restored: [readme.id], left: [] });
+
+    await setSiteFilesLimit("off");
+    for (const row of [readme, cad]) await fs.rm(path.join(STORAGE, row.storagePath));
+    const second = await restore(printId);
+    expect({ restored: second.body.restored, left: second.body.left }).toEqual({
+      restored: [cad.id],
+      left: [{ name: "README.md", reason: "off", size: readme.size }],
+    });
+    expect(await fs.readFile(path.join(STORAGE, cad.storagePath), "utf8")).toBe("fusion design");
+  }, 120000);
+
+  it("leaves nothing it took out of the zip behind, its scripts included", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Box/box.scad": "cube(10);", "Box/README.md": "# Box\n" })),
+    );
+    const readme = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "README.md" } });
+    await fs.rm(path.join(STORAGE, readme.storagePath));
+    const before = await staged();
+    const res = await restore(printId);
+    expect(res.body.restored).toEqual([readme.id]);
+    // The script came out of the zip with the rest; what an earlier test lets go of may still be leaving.
+    expect((await staged()).filter((name) => !before.includes(name) && path.extname(name) === ".scad")).toEqual([]);
+  }, 120000);
+
+  it("restores one model at a time: asked again while it downloads, answers 409", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Hinge/hinge.f3d": "fusion design", "Hinge/README.md": "# Hinge\n" })),
+    );
+    const readme = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "README.md" } });
+    await fs.rm(path.join(STORAGE, readme.storagePath));
+    const serve = global.fetch;
+    let reached!: () => void;
+    let release!: () => void;
+    const asked = new Promise<void>((resolve) => (reached = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      reached();
+      await held;
+      return serve(input, init);
+    }) as typeof fetch;
+
+    const first = restore(printId).then((res) => res);
+    await asked;
+    const second = await restore(printId);
+    release();
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("site_files_restoring");
+    expect((await first).body.restored).toEqual([readme.id]);
+    // Done, it can be asked again.
+    expect((await restore(printId)).status).toBe(200);
   }, 120000);
 
   it("with no mesh in it, makes plates of its sliced files", async () => {

@@ -275,9 +275,11 @@ export class SiteFilesSession {
   /** The zips whose entries are offered, kept until the session is disposed. */
   private readonly held: string[] = [];
 
+  /** `only`: where on the site the files to keep were (PrintFile.importedFrom), for a restore of a model's missing ones;
+   *  any other file offered is passed over without a word. */
   constructor(
     readonly limitBytes: number,
-    private readonly options: { catalogue?: boolean } = {},
+    private readonly options: { catalogue?: boolean; only?: ReadonlySet<string> } = {},
   ) {}
 
   /** What the provider lists beside the model's files; the import decides what of it to keep. */
@@ -315,7 +317,9 @@ export class SiteFilesSession {
     const takenNames = new Set(
       taken.map((file) => `${normalizeFolder(file.folder) ?? ""}/${normalizeFileName(file.filename)}`.toLowerCase()),
     );
-    const { fetch, skipped } = planSiteFiles(this.offered, budget, { ...this.options, taken: takenNames });
+    const { only, catalogue } = this.options;
+    const offered = only ? this.offered.filter((file) => only.has(fromOf(file))) : this.offered;
+    const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames });
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;

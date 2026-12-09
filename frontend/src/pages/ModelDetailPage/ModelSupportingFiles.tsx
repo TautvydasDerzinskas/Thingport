@@ -10,10 +10,16 @@ import SupportingFileViewer from "../../components/supportingFiles/SupportingFil
 import SupportingFilesList, { type SupportingItem } from "../../components/supportingFiles/SupportingFilesList";
 import { supportingItems } from "../../components/supportingFiles/supportingItems";
 import { useDownloadPrint } from "./useDownloadPrint";
-import { canBePlate, useModelFileActions } from "./useModelFileActions";
+import MissingFilesBand from "../../components/supportingFiles/MissingFilesBand";
+import { canBePlate, missingActions, useModelFileActions } from "./useModelFileActions";
 import { useViewedFile } from "./useViewedFile";
 
 type Props = { print: Print; onUnauthorized?: () => void };
+
+/** The files the viewer shows: a missing one has nothing to show. */
+function useViewable(files: NonNullable<Print["supporting_files"]>) {
+  return useMemo(() => (files.some((file) => file.missing) ? files.filter((file) => !file.missing) : files), [files]);
+}
 
 const NO_FILES: NonNullable<Print["supporting_files"]> = [];
 const NAME_MAX = 255;
@@ -28,7 +34,7 @@ export default function ModelSupportingFiles({
   const { t } = useTranslation(["models"]);
   const files = print.supporting_files ?? NO_FILES;
   const { downloadSupportingFile } = useDownloadPrint(print, onUnauthorized);
-  const viewer = useViewedFile(files);
+  const viewer = useViewedFile(useViewable(files));
   const actions = useModelFileActions(print, onUpdated ?? (() => {}), onUnauthorized);
   const [renaming, setRenaming] = useState<SupportingItem | null>(null);
   const items = useMemo(
@@ -50,23 +56,41 @@ export default function ModelSupportingFiles({
       manage={
         onUpdated
           ? (item) =>
-              item.print
-                ? {
-                    onRename: () => setRenaming(item),
-                    onStopPrint: () => void actions.makeSupporting(target(item)),
-                    onRemove: () => void actions.remove(target(item)),
-                  }
-                : {
-                    onRename: () => setRenaming(item),
-                    onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-                    onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
-                    onRemove: () => void actions.remove(target(item)),
-                  }
+              item.missing
+                ? missingActions(actions, item)
+                : item.print
+                  ? {
+                      onRename: () => setRenaming(item),
+                      onStopPrint: () => void actions.makeSupporting(target(item)),
+                      onRemove: () => void actions.remove(target(item)),
+                    }
+                  : {
+                      onRename: () => setRenaming(item),
+                      onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
+                      onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
+                      onRemove: () => void actions.remove(target(item)),
+                    }
           : undefined
       }
     />
   );
-  if (!onUpdated) return list;
+  const band = (
+    <MissingFilesBand
+      items={items}
+      provider={print.source_provider}
+      busy={actions.missingBusy}
+      onRestore={onUpdated ? () => void actions.restoreMissing() : undefined}
+      onRemove={onUpdated ? () => void actions.removeMissing() : undefined}
+    />
+  );
+  if (!onUpdated) {
+    return (
+      <>
+        {band}
+        {list}
+      </>
+    );
+  }
 
   return (
     <FileDropZone
@@ -75,6 +99,7 @@ export default function ModelSupportingFiles({
       hint={t("models:supporting.dropHint")}
       disabled={actions.adding}
     >
+      {band}
       {items.length > 0 ? (
         list
       ) : (
@@ -103,7 +128,7 @@ export default function ModelSupportingFiles({
 
 /** The viewer, on the page itself rather than in the tab, so a link to a file opens it whichever tab is showing. */
 export function ModelSupportingFileViewer({ print, onUnauthorized }: Props) {
-  const files = print.supporting_files ?? NO_FILES;
+  const files = useViewable(print.supporting_files ?? NO_FILES);
   const { downloadSupportingFile } = useDownloadPrint(print, onUnauthorized);
   const viewer = useViewedFile(files);
   return (

@@ -592,7 +592,7 @@ export function printFilePathOrNull(row: Pick<PrintFile, "storagePath">): string
 
 /** Whether the row's file is there. Only a regular file is: a folder at its path, or a path out of storage, is gone.
  *  A disk that can't answer throws (Fs 1), since that says nothing about the file. */
-async function printFileThere(row: Pick<PrintFile, "storagePath">, site: StorageSite): Promise<boolean> {
+export async function printFileThere(row: Pick<PrintFile, "storagePath">, site: StorageSite): Promise<boolean> {
   const where = printFilePathOrNull(row);
   if (where === null) return false;
   return (await fileState(where, site)).state === "file";
@@ -616,11 +616,13 @@ export async function removeMissingPrintFiles(printId: string): Promise<void> {
 }
 
 /** removeMissingPrintFiles, in a turn of the model's lane. A row in `spare` stays even when its file is gone, and those
- *  are answered: what a model with no plates stands on, which a repair stores into rather than drops (P0 3). */
+ *  are answered: what a model with no plates stands on, which a repair stores into rather than drops (P0 3). Given
+ *  `strict`, a file the disk can't answer for throws before any row is dropped. */
 export async function removeMissingPrintFilesIn(
   lane: Lane,
   printId: string,
   spare: ReadonlySet<string> = new Set(),
+  { strict = false }: { strict?: boolean } = {},
 ): Promise<PrintFile[]> {
   assertLane(lane, printId);
   // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
@@ -632,6 +634,8 @@ export async function removeMissingPrintFilesIn(
     try {
       if (!(await printFileThere(row, "repair.sweep"))) gone.push(row);
     } catch (error) {
+      // A removal the owner asked for (`strict`) stops there, before it drops anything (Fs 1).
+      if (strict) throw error;
       log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
     }
   }

@@ -184,7 +184,17 @@ export type PrintFileOut = {
   /** As PlateOut's. */
   content_kind: Kind;
   caps: Caps;
+  /** A supporting file whose entry is there and its file isn't: it can't be opened or downloaded until it's restored
+   *  or its entry removed. Left out when it's there, and on lists that don't look. */
+  missing?: true;
+  /** For a missing file, how its site would give it again: "listed" fetches it alone, "zip" downloads the zip it was
+   *  in, which a site may count against the day's downloads. Left out when it can't come back. */
+  restore?: "listed" | "zip";
 };
+
+/** What a list of a model's supporting files knows of them beyond their rows: which are gone, and how its site would
+ *  give those back (services/siteFilesRestore.ts). */
+export type SupportingState = { missing: ReadonlySet<string>; restore: "listed" | "zip" | null };
 
 /** The file a model's main action is about (modelFiles/standAlone.ts). */
 export type PrimaryFileOut = {
@@ -445,10 +455,10 @@ export function toPreviewImageOut(image: PreviewImage, home: AssetHome): Preview
   return { id: image.id, position: image.position, url, generated: image.generated };
 }
 
-export function toPrintFileOut(printFile: PrintFile): PrintFileOut {
+export function toPrintFileOut(printFile: PrintFile, state?: SupportingState): PrintFileOut {
   const kind = kindOfStored(printFile.filename);
   const role: FileRole = printFile.role === "PREPARED" ? "prepared" : "supporting";
-  return {
+  const out: PrintFileOut = {
     id: printFile.id,
     filename: printFile.filename,
     folder: printFile.folder ?? null,
@@ -458,16 +468,20 @@ export function toPrintFileOut(printFile: PrintFile): PrintFileOut {
     content_kind: kind,
     caps: capsOf(kind, printFile.filename, role),
   };
+  if (!state?.missing.has(printFile.id)) return out;
+  // Only a file its site gave can be asked of it again.
+  const restore = printFile.importedFrom !== null ? state.restore : null;
+  return { ...out, missing: true, ...(restore ? { restore } : {}) };
 }
 
 /** The files kept beside a model's plates, as GET /print/:id/files lists them: by name, none still being saved. */
-export function supportingFilesOut(files: PrintFile[]): PrintFileOut[] {
+export function supportingFilesOut(files: PrintFile[], state?: SupportingState): PrintFileOut[] {
   const byName = (a: PrintFile, b: PrintFile) =>
     a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   return withPlace(files)
     .filter((file) => file.role === "SUPPORTING")
     .toSorted(byName)
-    .map(toPrintFileOut);
+    .map((file) => toPrintFileOut(file, state));
 }
 
 /** The folder of the model's first file that stands on its own. */

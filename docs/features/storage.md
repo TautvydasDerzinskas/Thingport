@@ -198,6 +198,10 @@ blocks it -- start it again later for the rest.
 The repair is also in **Models**, behind the cog on the panel on the left, under **Repair**, which checks on demand
 and says so when every model has its files.
 
+A model that still has its model files but lost some of its [supporting files](supporting-files.md#when-a-file-is-missing)
+isn't counted here: its page marks each missing one, and offers to fetch it again from the site that gave it, or to
+remove its entry.
+
 ## How much space it takes
 
 **Administration → Overview** shows the disk space Thingport uses, split into model files, pictures and previews, and

@@ -11,6 +11,7 @@ import {
   LastPlateError,
   UnauthorizedError,
 } from "./client";
+import type { SkipReason } from "./imports";
 import type { RemoteOrigin, UserCard } from "./social";
 
 /** What a file is, by the server's kind table (backend/src/files/kinds.ts). */
@@ -150,6 +151,11 @@ export type PrintFile = {
   /** As Plate's. */
   content_kind?: ContentKind;
   caps?: FileCaps;
+  /** Its entry is there and its file isn't, so it can't be opened or downloaded until it's restored or removed. */
+  missing?: boolean;
+  /** For a missing file its site gave, how the site gives it again: "listed" fetches it alone, "zip" downloads the zip
+   *  it was in once more. Absent when it can't come back. */
+  restore?: "listed" | "zip";
 };
 
 /** The file a model's main action is about. */
@@ -1175,6 +1181,38 @@ export const printsApi = {
       const { message, code } = await readCodedError(res, "Failed to change the file");
       throw new PrintApiError(message, res.status, code);
     }
+    return res.json();
+  },
+
+  /** Fetches the model's missing supporting files again from the site that gave them, each into its own entry: those
+   *  `fileIds` names, else all of them. `left` says which didn't come back, and why. */
+  restoreMissingFiles: async (
+    printId: string,
+    fileIds?: string[],
+  ): Promise<{
+    restored: string[];
+    left: { name: string; reason: SkipReason; size: number | null }[];
+    print: Print;
+  }> => {
+    const res = await fetch(`${apiBase()}/print/${printId}/files/missing/restore`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(fileIds ? { file_ids: fileIds } : {}),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to restore the missing files"));
+    return res.json();
+  },
+
+  /** Removes the entries of the model's supporting files that are missing: those `fileIds` names, else all of them. */
+  removeMissingFiles: async (printId: string, fileIds?: string[]): Promise<{ removed: string[]; print: Print }> => {
+    const res = await fetch(`${apiBase()}/print/${printId}/files/missing/remove`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(fileIds ? { file_ids: fileIds } : {}),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to remove the missing entries"));
     return res.json();
   },
 

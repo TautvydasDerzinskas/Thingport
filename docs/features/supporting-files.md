@@ -43,6 +43,18 @@ and the supporting files) and **Pictures** save each change as you make it.
   <img src="../../frontend/src/assets/screenshots/light/58_supporting_file_viewer.png" alt="A model's README open in the supporting files viewer, the model's other files beside it" width="100%">
 </picture>
 
+## When a file is missing
+
+A supporting file whose entry is there but whose file is gone from storage (a folder deleted, or storage restored
+without it) is shown greyed with an amber mark, **Missing from storage**, and can't be opened or downloaded; **Download
+all** leaves it out. A band over the list counts them. One that came with an import, from Thingiverse, MakerWorld,
+Cults3D, Toymakr3D, PIXUP or Fab365, can come back: **Restore from** the site fetches the missing files again and puts
+each back in its own place, under the name and folder it had, within the limit an admin set for a site's files.
+Thingiverse is asked for those files alone; the other sites hand them over in the model's zip, so a restore downloads
+the zip again, which the site may count against your downloads for the day. **Remove entries**, or **Remove** in a
+file's **⋮** menu, drops the entries instead. A model with no 3D files keeps its script or CAD file while every one it
+has is missing: that's for [the repair](storage.md#when-the-files-are-gone).
+
 ## Models you can generate again
 
 Some sites let a creator publish the script a model is built from rather than only the finished mesh —

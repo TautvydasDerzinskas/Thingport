@@ -228,6 +228,8 @@ export function useModelActions({
     recordUse,
     downloadSupportingFile,
   } = useDownloadPrint(print, onUnauthorized, onUpdated);
+  // A missing file has nothing to download.
+  const downloadable = useMemo(() => print.supporting_files?.filter((file) => !file.missing), [print.supporting_files]);
   const customize = useCustomize(print, onUnauthorized);
   const studio = useOpenInStudio(print);
   const library = useCopyToLibrary(print, onUnauthorized, onUpdated);
@@ -689,7 +691,7 @@ export function useModelActions({
         downloadAllZip={() => void downloadAllZip()}
         downloadFolderZip={(folder) => void downloadAllZip(folder)}
         downloadPlate={downloadPlate}
-        supportingFiles={print.supporting_files}
+        supportingFiles={downloadable}
         downloadSupporting={(file) => void downloadSupportingFile(file)}
       />
 

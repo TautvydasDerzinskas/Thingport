@@ -19,6 +19,13 @@ import {
 import { addModelFiles, changeModelFile, outcomeUnknown } from "../services/modelFileEdits";
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
+import { listedSize } from "../services/importSkipped";
+import {
+  missingSupportingIds,
+  removeMissingSupportingFiles,
+  restoreMissingSiteFiles,
+  siteFilesRestoreOf,
+} from "../services/siteFilesRestore";
 import { readablePrintWhere } from "../services/socialService";
 import { inlineTypeOf } from "../files/kinds";
 import { createLogger } from "../logger";
@@ -53,7 +60,8 @@ router.get(
     });
     if (!print) throw new HttpError(404, "Print not found");
     const files = await listSupportingFiles(print.id);
-    res.json(files.map(toPrintFileOut));
+    const state = { missing: await missingSupportingIds(files), restore: siteFilesRestoreOf(print.sourceProvider) };
+    res.json(files.map((file) => toPrintFileOut(file, state)));
   }),
 );
 
@@ -129,6 +137,36 @@ router.post(
           );
       }
     }
+  }),
+);
+
+const missingSchema = z.object({
+  // The entries to restore or remove; left out, every missing one.
+  file_ids: z.array(z.string().min(1).max(100)).min(1).max(1000).optional(),
+});
+
+/** Fetches the model's missing site files again from the site that gave them, into their entries
+ *  (siteFilesRestore.restoreMissingSiteFiles), and answers the model with what was restored and what was left. */
+router.post(
+  "/print/:id/files/missing/restore",
+  asyncHandler(async (req, res) => {
+    const { file_ids } = parseBody(missingSchema, req.body ?? {});
+    const { restored, left } = await restoreMissingSiteFiles(req.userId!, req.params.id, file_ids);
+    res.json({
+      restored,
+      left: left.map(({ name, reason, size }) => ({ name, reason, size: listedSize(size) })),
+      print: await printOutById(req.userId!, req.params.id),
+    });
+  }),
+);
+
+/** Removes the entries of the model's supporting files that are gone, and answers the model. */
+router.post(
+  "/print/:id/files/missing/remove",
+  asyncHandler(async (req, res) => {
+    const { file_ids } = parseBody(missingSchema, req.body ?? {});
+    const removed = await removeMissingSupportingFiles(req.userId!, req.params.id, file_ids);
+    res.json({ removed, print: await printOutById(req.userId!, req.params.id) });
   }),
 );
 

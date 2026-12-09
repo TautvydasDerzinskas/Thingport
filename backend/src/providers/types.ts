@@ -92,6 +92,10 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
     requestedProfileId: string | null,
     kit: ImportKit,
   ): Promise<NewPlateInput[]>;
+  /** The site's other files the model lists, read from `model` alone, without fetching anything: what a restore of its
+   *  missing supporting files asks for again (services/siteFilesRestore.ts), leaving the model's own files be. For a
+   *  provider that lists them one by one; one whose zip holds them is restored by downloading the zip again. */
+  listSiteFiles?(model: Model, kit: Pick<ImportKit, "isImportableFile">): readonly OfferedFile[];
   /** For a provider with print profiles. */
   profiles?: {
     /** One profile's file, tagged with it, for an existing print; null when the model has no such profile. `model`

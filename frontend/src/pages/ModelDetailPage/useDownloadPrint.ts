@@ -5,17 +5,20 @@ import { type Plate, type Print, printsApi, ZipTooLargeError } from "../../api/p
 import { useToast } from "../../components/ToastProvider";
 import { saveResponseToDisk } from "../../utils/downloadResponse";
 
-/** How many files "Download all" puts in a model's zip: its plates, supporting files and prepared print, and the
- *  LICENSE.txt written for its licence. None for a model with only one file of its own, as there's nothing to put with
- *  it. */
+/** How many files "Download all" puts in a model's zip: its plates, supporting files (not the missing ones, which it
+ *  leaves out) and prepared print, and the LICENSE.txt written for its licence. None for a model with only one file of
+ *  its own, as there's nothing to put with it. */
 export function zipFileCount(print: {
   plates: readonly unknown[];
   supporting_file_count?: number;
+  supporting_files?: readonly { missing?: boolean }[];
   prepared_print?: { removable: boolean } | null;
   license?: object | null;
 }): number {
+  const missing = print.supporting_files?.filter((file) => file.missing).length ?? 0;
+  const supporting = Math.max(0, (print.supporting_file_count ?? 0) - missing);
   // A prepared print that isn't removable is the first plate itself, sliced: already counted, and not in prepared/.
-  const own = print.plates.length + (print.supporting_file_count ?? 0) + (print.prepared_print?.removable ? 1 : 0);
+  const own = print.plates.length + supporting + (print.prepared_print?.removable ? 1 : 0);
   return own > 1 ? own + (print.license ? 1 : 0) : 0;
 }
 

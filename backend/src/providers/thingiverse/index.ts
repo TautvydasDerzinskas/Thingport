@@ -20,6 +20,7 @@ import { normalizeFileName } from "../../files/names";
 import type { NewPlateInput } from "../../services/printCreation";
 import type { ImportRequestBody } from "../../services/importService";
 import type {
+  ImportKit,
   ProviderLists,
   ResolvedModel,
   SourcedImport,
@@ -98,6 +99,12 @@ async function readThing(
   }
 }
 
+/** Every Thing File that isn't a model file or a script, an archive of the design included: a restore keeps only those
+ *  its model kept, by where each was. */
+function otherThingFiles(thing: Thing, kit: Pick<ImportKit, "isImportableFile">): ThingiversePlateFile[] {
+  return thing.plateFiles.filter((file) => !kit.isImportableFile(file.name));
+}
+
 /** Every model file bundled with the Thing becomes its own plate on one print. Read and downloaded with the
  *  instance's App Token, which an admin sets, else the user's own sign-in. */
 export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
@@ -124,11 +131,12 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
   missingMessage: "This Thingiverse Thing could not be found, or isn't accessible.",
   noFilesMessage: "None of this Thing's files could be downloaded.",
   nameHint: (thingId) => `thing-${thingId}`,
+  listSiteFiles: otherThingFiles,
   async downloadModel(_target, thing, _token, _requested, kit) {
     // Scripts too, not only what becomes a plate: a customizable Thing publishes its .scad as an ordinary
     // Thing File, and createPrint files it beside the model so it can be generated again.
     const modelFiles = thing.plateFiles.filter((file) => kit.isImportableFile(file.name));
-    const others = thing.plateFiles.filter((file) => !kit.isImportableFile(file.name));
+    const others = otherThingFiles(thing, kit);
     // An archive holds the design when no file beside it does (D4-H): opened for its model files, not kept whole.
     const wrapping = modelFiles.length
       ? []

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
-import { isProviderId, MANIFESTS, manifestOf, parseModelUrl } from "../providers/index.generated";
+import { isProviderId, MANIFESTS, manifestOf, parseModelUrl, type ProviderId } from "../providers/index.generated";
 import { identifySourceModel } from "../sources/sourceUrls";
-import { PROFILE_PROVIDERS, PROVIDERS } from "../providers/registry";
+import { PROFILE_PROVIDERS, PROVIDERS, withLinkAuth } from "../providers/registry";
 import type { PipelineKit, ResolvedModel, SourcedImport } from "../providers/types";
 import fsSync from "node:fs";
 import path from "node:path";
@@ -1487,6 +1487,87 @@ export async function downloadLinkedModelFiles(
     galleryImages: meta.galleryImages,
     profiles,
   };
+}
+
+/**
+ * A model's site files fetched again, for a restore of the ones that are gone (services/siteFilesRestore.ts): only
+ * those `wanted` names by where each was on the site (PrintFile.importedFrom), up to `limitBytes`, never the model's
+ * own files. A provider that lists them (SourcedImport.listSiteFiles) is asked for those files alone; for one whose
+ * zip held them the zip is downloaded again, which a site may count against the day's downloads, and the model files
+ * it brings are let go -- but for a CAD file a zip with no mesh brought, the model's own file kept beside it, which comes
+ * back with them. Each wanted file that isn't kept is in `skipped`, "fetch" when the site no longer has it. The caller
+ * removes the kept files' temp files.
+ */
+export async function fetchSiteFilesAgain(
+  userId: string,
+  model: { provider: ProviderId; externalId: string; url: string },
+  wanted: ReadonlySet<string>,
+  limitBytes: number,
+): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
+  const session = new SiteFilesSession(limitBytes, { only: wanted });
+  const impl = PROVIDERS[model.provider].sourcedImport;
+  let downloaded: NewPlateInput[] = [];
+  let tempPath: string | null = null;
+  const files: KeptSiteFile[] = [];
+  try {
+    if (impl) {
+      const auth = await impl.requireAuth(userId, model.externalId);
+      let resolved: ResolvedModel | null;
+      try {
+        resolved = await impl.resolveModel(model.externalId, auth);
+      } catch (err) {
+        throw await impl.mapError(userId, err, auth);
+      }
+      if (!resolved) throw new HttpError(404, impl.missingMessage);
+      if (impl.listSiteFiles) {
+        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT));
+      } else {
+        try {
+          downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {
+            ...IMPORT_KIT,
+            downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
+              downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? session : undefined, options),
+          });
+        } catch (err) {
+          throw await impl.mapError(userId, err, auth);
+        }
+      }
+      // As the import placed them, so a CAD file is found where it was.
+      downloaded = withoutSharedTop(downloaded);
+    } else {
+      const got = await downloadImportToTemp(
+        model.url,
+        await withLinkAuth<ImportRequestBody>(userId, { url: model.url }),
+      );
+      tempPath = got.tempPath;
+      const zip = await rawFilesZipContents(identifySourceModel(model.url), got.tempPath, got.filename, session);
+      // Its scripts as well, which came out of it too, so the clean-up below takes them.
+      downloaded = [...zip.plates, ...zip.sources];
+    }
+    for (const input of downloaded) {
+      if (kindOfStored(input.filename) !== "cad" || !input.tempFilePath) continue;
+      const beside = cadBeside(input);
+      if (!wanted.has(beside.importedFrom!) || files.some((file) => file.importedFrom === beside.importedFrom))
+        continue;
+      const { size } = await fs.stat(input.tempFilePath);
+      files.push({ ...beside, importedFrom: beside.importedFrom!, size });
+    }
+    const kept = await session.collect();
+    files.push(...kept.files);
+    const got = new Set(files.map((file) => file.importedFrom));
+    const said = new Set(kept.skipped.map((file) => file.name));
+    const gone = [...wanted].filter((name) => !got.has(name) && !said.has(name));
+    return { files, skipped: [...kept.skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };
+  } catch (err) {
+    await disposeSiteFiles(files);
+    throw err;
+  } finally {
+    await session.dispose();
+    const keptPaths = new Set(files.map((file) => file.tempFilePath));
+    for (const file of [tempPath, ...downloaded.map((input) => input.tempFilePath)]) {
+      if (file && !keptPaths.has(file)) await fs.rm(file, { force: true }).catch(() => undefined);
+    }
+  }
 }
 
 const log = createLogger("import-files");

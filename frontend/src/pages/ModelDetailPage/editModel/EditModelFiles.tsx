@@ -29,7 +29,8 @@ import TypeTile from "../../../components/supportingFiles/TypeTile";
 import { folderLabel } from "../../../utils/fileFolders";
 import { formatFileSize } from "../../../utils/fileSize";
 import { useDownloadPrint } from "../useDownloadPrint";
-import { canBePlate, canBeSupporting, useModelFileActions } from "../useModelFileActions";
+import MissingFilesBand from "../../../components/supportingFiles/MissingFilesBand";
+import { canBePlate, canBeSupporting, missingActions, useModelFileActions } from "../useModelFileActions";
 
 const NAME_MAX = 255;
 
@@ -175,6 +176,13 @@ export default function EditModelFiles({
             {t("models:supporting.title")}
             <HelpTip text={t("models:edit.supportingFilesHelp")} />
           </Typography>
+          <MissingFilesBand
+            items={supporting}
+            provider={print.source_provider}
+            busy={actions.missingBusy}
+            onRestore={() => void actions.restoreMissing()}
+            onRemove={() => void actions.removeMissing()}
+          />
           {supporting.length > 0 ? (
             <SupportingFilesList
               items={supporting}
@@ -182,18 +190,20 @@ export default function EditModelFiles({
                 if (item.url) void downloadSupportingFile({ url: item.url, filename: item.name });
               }}
               manage={(item) =>
-                item.print
-                  ? {
-                      onRename: () => setRenaming(target(item)),
-                      onStopPrint: () => void actions.makeSupporting(target(item)),
-                      onRemove: () => void actions.remove(target(item)),
-                    }
-                  : {
-                      onRename: () => setRenaming(target(item)),
-                      onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
-                      onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
-                      onRemove: () => void actions.remove(target(item)),
-                    }
+                item.missing
+                  ? missingActions(actions, item)
+                  : item.print
+                    ? {
+                        onRename: () => setRenaming(target(item)),
+                        onStopPrint: () => void actions.makeSupporting(target(item)),
+                        onRemove: () => void actions.remove(target(item)),
+                      }
+                    : {
+                        onRename: () => setRenaming(target(item)),
+                        onMakePrint: item.kind === "sliced" ? () => void actions.makePrint(target(item)) : undefined,
+                        onMakePlate: canBePlate(item) ? () => void actions.makePlate(target(item)) : undefined,
+                        onRemove: () => void actions.remove(target(item)),
+                      }
               }
             />
           ) : (

@@ -58,6 +58,19 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `tests/siteZip.test.ts`, `tests/providers/thingiverse.contract.test.ts` ("its other files"),
   `tests/importSkipped.test.ts` and
   `tests/storageCleanup.test.ts` ("counts every file from before it as added by someone").
+- **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
+  file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
+  (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
+  where they were, from the site that gave them, each stored into its own entry (`refillFileRowIn`), which keeps its
+  id, name and folder: a site that lists its files is asked for those alone (`SourcedImport.listSiteFiles`), and a zip
+  site's zip is downloaded again, the model files it brings let go (`SITE_FILES_RESTORE` says which), within the admin's
+  limit less what the model keeps of its site's files. A CAD file a zip with no mesh brought is the model's own: it
+  comes back whatever the limit and doesn't count against it, as at its import. One restore of a model runs at a time
+  (a second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries,
+  stops before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on
+  when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts`,
+  `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD file", "leaves nothing", "one model at a
+  time") and each zip or listing site's contract test (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
@@ -69,7 +82,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's
   `get_model_file`, partners' downloads, Migrate's export, publishing to a site, free paths, moves, a rename's look at the files it will move, the
-  storage browser, the missing-files scan and the repair. A plate with a `sourcePath` is read there only. It doesn't hold yet for pictures and the files made
+  storage browser, the missing-files scan, removing missing entries and the repair. A plate with a `sourcePath` is read there only. It doesn't hold yet for pictures and the files made
   from a model's files, an upload's temporary files, the prune, a profile plate's size before it's matched and a new
   plate's recorded size: `tests/modelFiles/door.test.ts` lists every `existsSync` left with the step that removes it, and
   fails on a new one, and on a door call site no test fails. Pinned by `tests/modelFiles/door.*.test.ts`,

@@ -12,6 +12,7 @@ import {
   type ModelFileRole,
   type Print,
 } from "../../api/prints";
+import type { SkipReason } from "../../api/imports";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { newLocalId } from "../../utils/localId";
@@ -52,6 +53,39 @@ export function addedToastText(
     severity: failed.length === 0 ? "success" : added.length ? "warning" : "error",
     // Undo only where it can't be mistaken for one of several, and not for the model's only plate, which stays one.
     undoPlate: results.length === 1 && platesAfter > 1 ? undoPlate : null,
+  };
+}
+
+const REASON_KEY: Record<SkipReason, string> = {
+  kind: "kind",
+  off: "off",
+  limit: "limit",
+  "same-name": "sameName",
+  gallery: "gallery",
+  fetch: "fetch",
+};
+
+/** The toast after a restore of missing files: how many came back, and which didn't, grouped by why. */
+export function restoredToastText(
+  answer: { restored: readonly string[]; left: readonly { name: string; reason: SkipReason }[] },
+  t: (key: string, options?: Record<string, unknown>) => string,
+): { message: string; severity: "success" | "warning" | "error" } {
+  const parts: string[] = [];
+  if (answer.restored.length) parts.push(t("models:supporting.restored", { count: answer.restored.length }));
+  const byReason = new Map<SkipReason, string[]>();
+  for (const file of answer.left) byReason.set(file.reason, [...(byReason.get(file.reason) ?? []), file.name]);
+  for (const [reason, names] of byReason) {
+    parts.push(
+      t("models:supporting.notRestored", {
+        names: names.join(", "),
+        reason: t(`app:importQueue.skipped.reason.${REASON_KEY[reason]}`),
+      }),
+    );
+  }
+  if (!parts.length) return { message: t("models:supporting.nothingToRestore"), severity: "success" };
+  return {
+    message: parts.join(". "),
+    severity: answer.left.length === 0 ? "success" : answer.restored.length ? "warning" : "error",
   };
 }
 
@@ -277,14 +311,26 @@ export function eachOutcomeKnown(results: readonly AddedFileResult[]): boolean {
   return !results.some((one) => !one.ok && outcomeUnknown(one));
 }
 
+/** A missing file's menu, for its owner: fetching it again where its site can give it, or removing its entry. */
+export function missingActions(
+  actions: Pick<ReturnType<typeof useModelFileActions>, "restoreMissing" | "removeMissing">,
+  item: { key: string; name: string; restore?: "listed" | "zip" },
+): { onRestore?: () => void; onRemove: () => void } {
+  return {
+    onRestore: item.restore ? () => void actions.restoreMissing([item.key]) : undefined,
+    onRemove: () => void actions.removeMissing([item.key], item.name),
+  };
+}
+
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
  *  or as supporting files), rename one, make it the print, a model file or a supporting file, remove it, or put the
  *  plates in order. Each saves at once and hands the server's model to `onUpdated`. */
 export function useModelFileActions(print: Print, onUpdated: (print: Print) => void, onUnauthorized?: () => void) {
-  const { t } = useTranslation(["models", "common"]);
+  const { t } = useTranslation(["models", "common", "app"]);
   const showToast = useToast();
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
+  const [missingBusy, setMissingBusy] = useState<"restore" | "remove" | null>(null);
   const view = useRef({});
   useEffect(() => {
     const mine = view.current;
@@ -417,6 +463,55 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     [confirm, print.id, onUpdated, showToast, t, failed],
   );
 
+  /** Fetches the missing files `fileIds` names, else every one the model's site gave, again from that site. */
+  const restoreMissing = useCallback(
+    async (fileIds?: string[]) => {
+      if (missingBusy) return;
+      setMissingBusy("restore");
+      try {
+        const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
+        onUpdated(answer.print);
+        showToast(restoredToastText(answer, t));
+      } catch (error) {
+        // A restore the gateway gave up waiting for goes on, so what's back already is shown.
+        if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);
+        failed(error);
+      } finally {
+        setMissingBusy(null);
+      }
+    },
+    [missingBusy, print.id, onUpdated, showToast, t, failed],
+  );
+
+  /** Removes the entries of the missing files `fileIds` names (one is `name`), else of every missing one, once the
+   *  owner confirms. */
+  const removeMissing = useCallback(
+    async (fileIds?: string[], name?: string) => {
+      if (missingBusy) return;
+      const count = fileIds?.length ?? (print.supporting_files ?? []).filter((file) => file.missing).length;
+      const ok = await confirm({
+        title: t("models:supporting.removeMissingTitle"),
+        message: name
+          ? t("models:supporting.removeMissingOne", { name })
+          : t("models:supporting.removeMissingConfirm", { count }),
+        confirmLabel: t("models:supporting.remove"),
+        destructive: true,
+      });
+      if (!ok) return;
+      setMissingBusy("remove");
+      try {
+        const answer = await printsApi.removeMissingFiles(print.id, fileIds);
+        onUpdated(answer.print);
+        showToast({ message: t("models:supporting.removedMissing", { count: answer.removed.length }) });
+      } catch (error) {
+        failed(error);
+      } finally {
+        setMissingBusy(null);
+      }
+    },
+    [missingBusy, print.id, print.supporting_files, confirm, onUpdated, showToast, t, failed],
+  );
+
   const reorderPlates = useCallback(
     async (plateIds: string[]) => {
       try {
@@ -431,6 +526,9 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   return {
     adding,
     add,
+    missingBusy,
+    restoreMissing,
+    removeMissing,
     rename,
     remove,
     removePlate,

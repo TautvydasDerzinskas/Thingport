@@ -39,3 +39,15 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
     none: "OwlCAD lists no attachments: a library part is one GLB, and a CAD project only a script its own editor reads.",
   },
 };
+
+/** How a model's site files come back once they're gone (services/siteFilesRestore.ts), for each provider that offers
+ *  them: "listed" asks the site for those files alone (SourcedImport.listSiteFiles); "zip" downloads the zip that held
+ *  them again, which a site may count against the day's downloads, so it's done for one model at a time. */
+export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> = {
+  thingiverse: "listed",
+  makerworld: "zip",
+  cults3d: "zip",
+  toymakr3d: "zip",
+  pixup3d: "zip",
+  fab365: "zip",
+};

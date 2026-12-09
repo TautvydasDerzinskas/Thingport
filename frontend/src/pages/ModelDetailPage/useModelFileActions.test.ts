@@ -20,12 +20,19 @@ import {
   maybeSaved,
   modelAfter,
   orderOnto,
+  restoredToastText,
   sendPlateOrder,
   setViewClosed,
 } from "./useModelFileActions";
 
 const i18n = i18next.createInstance();
-await i18n.init({ lng: "en", defaultNS: "models", resources: { en: { models: en.models } } });
+await i18n.init({
+  lng: "en",
+  defaultNS: "models",
+  resources: { en: { models: en.models, app: en.app } },
+  // As the app's (src/i18n/index.ts): React escapes what it shows.
+  interpolation: { escapeValue: false },
+});
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
 
 const ok = (filename: string, kind: "plate" | "supporting" | "prepared"): AddedFileResult => ({
@@ -76,6 +83,39 @@ describe("the toast after files are added", () => {
       message: "Not added (2): a.zip, b.zip",
       severity: "error",
       undoPlate: null,
+    });
+  });
+});
+
+describe("the toast after missing files are restored", () => {
+  it("counts what came back", () => {
+    expect(restoredToastText({ restored: ["a", "b"], left: [] }, t)).toEqual({
+      message: "Files restored: 2",
+      severity: "success",
+    });
+  });
+
+  it("names what didn't come back, grouped by why, and warns", () => {
+    const answer = {
+      restored: ["a"],
+      left: [
+        { name: "guide.pdf", reason: "fetch" as const },
+        { name: "big.zip", reason: "limit" as const },
+        { name: "notes.txt", reason: "fetch" as const },
+      ],
+    };
+    expect(restoredToastText(answer, t)).toEqual({
+      message:
+        "Files restored: 1. Not restored (The site didn't send it): guide.pdf, notes.txt. Not restored (Over the limit per model): big.zip",
+      severity: "warning",
+    });
+  });
+
+  it("is an error when none came back, and says so when there was nothing left to fetch", () => {
+    expect(restoredToastText({ restored: [], left: [{ name: "a.pdf", reason: "off" }] }, t).severity).toBe("error");
+    expect(restoredToastText({ restored: [], left: [] }, t)).toEqual({
+      message: "Nothing left to restore",
+      severity: "success",
     });
   });
 });
