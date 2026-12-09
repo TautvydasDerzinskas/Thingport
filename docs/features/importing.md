@@ -69,8 +69,9 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   these come from **Thingiverse**, and from what the zip of **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP** and
   **Fab365** holds beside the design. Where a site hands over a model's files in one archive (a `.zip`, `.tar`,
   `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file. A zip from one of
-  those five with no model or laser file in it still imports: its sliced files are plates, and its CAD files and scripts
-  make a model with no plates. PIXUP still leaves out a variant of nothing but sliced files before downloading it.
+  those five with no model or laser file in it still imports when it holds a CAD, sliced or script file: its sliced
+  files are plates, and its CAD files and scripts make a model with no plates. One with none of those, only a PDF say,
+  doesn't import from the zip sites, and from MakerWorld it's the model's file itself. PIXUP still leaves out a variant of nothing but sliced files before downloading it.
 - The OpenSCAD script it was generated from, where its creator shared one, whichever site it came from, so it can be
   [customised and generated again](supporting-files.md#models-you-can-generate-again). MakerWorld also says when a
   creator kept the script back, and the model is marked **Script not shared**. On a MakerWorld page, Thingport Grab

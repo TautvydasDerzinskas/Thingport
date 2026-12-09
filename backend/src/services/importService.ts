@@ -606,6 +606,10 @@ function isUnreadableZip(err: unknown): boolean {
 /** Each file a zip's read wrote, by its temp file: the entry it came out of, through the zips within ("a.zip/b.scad"). */
 type ZipOrigins = Map<string, string>;
 
+/** Set by a read that found nothing at a zip's top level and went into the zips within: how many top levels it took
+ *  off, counted over the zip's own folders and those the zips within give their files. */
+type ZipDescent = { shared?: number };
+
 async function filesFromNestedZips(
   zipPath: string,
   exts: ReadonlySet<string>,
@@ -614,6 +618,7 @@ async function filesFromNestedZips(
   opened?: Set<string>,
   origins?: ZipOrigins,
   within = "",
+  descent?: ZipDescent,
 ): Promise<NewPlateInput[]> {
   const nested = (await listArchiveEntries(zipPath)).filter(
     (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entryBaseName(entry.name)),
@@ -664,6 +669,7 @@ async function filesFromNestedZips(
     throw err;
   }
   const shared = sharedTopLevels(everyFolder);
+  if (descent) descent.shared = shared;
   return inputs.map((input) => ({ ...input, folder: withoutTopLevels(input.folder, shared) }));
 }
 
@@ -698,57 +704,38 @@ async function platesAndSourcesFromZip(
   }
 }
 
-/** Where a provider puts what a zip gives it: in `folder`, under the names `names` gives the ones the zip has. */
-type SiteZipPlacing = { folder?: string | null; names?: (names: string[]) => string[] };
+/** Where a provider puts what a zip gives it: in `folder`, under the names `names` gives the ones the zip has. `noMesh`:
+ *  a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own (SITE_FILES_COVERAGE says
+ *  which providers ask), and its scripts the folders that gives them. */
+type SiteZipPlacing = { folder?: string | null; names?: (names: string[]) => string[]; noMesh?: boolean };
 
 /**
- * A site's zip, opened (the import's zip path): its plates and scripts as the model's files. Given a session, a zip with
- * no mesh or laser file in it brings its CAD and sliced files as the model's own too, and everything else in it is
- * offered there as the site's other files, placed as the provider places the zip's files (`folder`, `names`), the
- * session taking the zip (`held`) when it has any. The caller removes a zip that isn't held. Without a session (a
- * repair), only the plates and scripts come, as before.
+ * A site's zip, opened (the import's zip path): its plates and scripts as the model's files. With `noMesh`, a zip with
+ * no mesh or laser file in it brings its CAD and sliced files too. Given a session, everything else in it is offered
+ * there as the site's other files, placed as the provider places the zip's files (`folder`, `names`), the session
+ * taking the zip (`held`) when it has any. The caller removes a zip that isn't held. Without a session (a repair), only
+ * what a model's rows take back comes: its plates, and its scripts in the folders the import gave them.
  */
 async function siteZipFiles(
   zipPath: string,
   session?: SiteFilesSession,
-  { folder = null, names = (each) => each }: SiteZipPlacing = {},
+  { folder = null, names = (each) => each, noMesh = session !== undefined }: SiteZipPlacing = {},
 ): Promise<{ files: NewPlateInput[]; held: boolean }> {
   // The zips inside it that gave up files: the design's, never offered again as files of their own.
   const opened = new Set<string>();
   // Which entry each file came out of, so a file read twice over is known for the same one.
   const origins: ZipOrigins = new Map();
-  const { plates, sources } = await platesAndSourcesFromZip(zipPath, session ? opened : undefined, origins);
-  if (!session) return { files: [...plates, ...sources], held: false };
-  let files = [...plates, ...sources];
+  const { plates, sources } = await platesAndSourcesFromZip(zipPath, opened, origins);
   const remove = (inputs: NewPlateInput[]) =>
     Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
-  if (!plates.length) {
-    const again: NewPlateInput[] = [];
-    try {
-      // Read again over all a zip with no mesh's own files, so its scripts, CAD files and the rest share one folder
-      // basis.
-      again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened, origins)));
-      // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
-      // script at the top, are looked for on their own too.
-      if (again.every((input) => isGeneratorScript(input.filename))) {
-        again.push(...(await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened, origins)));
-      }
-      // A script found again replaces the first read's of the same entry; one only the first read found, in a zip
-      // within past CAD files, stays.
-      const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!) ?? input.tempFilePath!;
-      const foundAgain = new Set(again.filter((input) => isGeneratorScript(input.filename)).map(entryOf));
-      const replaced = sources.filter((input) => foundAgain.has(entryOf(input)));
-      await remove(replaced);
-      files = [...sources.filter((input) => !replaced.includes(input)), ...again];
-    } catch (err) {
-      await remove(again);
-      // One entry that can't be read leaves the zip what it gave up before this rule.
-      if (!isUnreadableZip(err)) {
-        await remove(files);
-        throw err;
-      }
-      log.warn("couldn't read a site zip's CAD or sliced files", { err });
-    }
+  let files = [...plates, ...sources];
+  if (!plates.length && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
+  if (!session) {
+    // A repair stores scripts into their rows and plates in place of the old; a no-mesh zip's CAD files come back
+    // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here.
+    const taken = files.filter((input) => plates.includes(input) || isGeneratorScript(input.filename));
+    await remove(files.filter((input) => !taken.includes(input)));
+    return { files: taken, held: false };
   }
   // A zip that gave up nothing is the caller's to judge, and a zip that can't be listed again offers nothing more.
   if (!files.length) return { files, held: false };
@@ -764,6 +751,58 @@ async function siteZipFiles(
     others.map((offer, at) => ({ ...offer, name: named[at] ?? offer.name, folder: joinFolders(folder, offer.folder) })),
   );
   return { files, held: true };
+}
+
+/**
+ * A zip with no mesh's own files, its scripts, CAD files and sliced files, read again over all of them in one folder
+ * basis; `sources`, the scripts a first read found, which it replaces. One entry that can't be read leaves the zip
+ * what that first read gave up.
+ */
+async function noMeshZipFiles(
+  zipPath: string,
+  sources: NewPlateInput[],
+  opened: Set<string>,
+  origins: ZipOrigins,
+): Promise<NewPlateInput[]> {
+  const remove = (inputs: NewPlateInput[]) =>
+    Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  const again: NewPlateInput[] = [];
+  try {
+    const mixed: ZipDescent = {};
+    again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened, origins, "", mixed)));
+    // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
+    // script at the top, are looked for on their own too.
+    if (again.every((input) => isGeneratorScript(input.filename))) {
+      const within: ZipDescent = {};
+      const found = await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened, origins, "", within);
+      // Found in the zips within, whose folders the scripts at the top didn't count: those take the folders of the
+      // read that did, so they lose no level the zips within keep.
+      if (found.length && within.shared !== undefined && mixed.shared === undefined) {
+        for (const [at, input] of again.entries()) {
+          const entry = origins.get(input.tempFilePath!);
+          if (!entry) continue;
+          const where = normalizeFolder(entry.replace(/\\/g, "/").split("/").slice(0, -1));
+          again[at] = { ...input, folder: withoutTopLevels(where, within.shared) };
+        }
+      }
+      again.push(...found);
+    }
+    // A script found again replaces the first read's of the same entry; one only the first read found, in a zip
+    // within past CAD files, stays.
+    const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!) ?? input.tempFilePath!;
+    const foundAgain = new Set(again.filter((input) => isGeneratorScript(input.filename)).map(entryOf));
+    const replaced = sources.filter((input) => foundAgain.has(entryOf(input)));
+    await remove(replaced);
+    return [...sources.filter((input) => !replaced.includes(input)), ...again];
+  } catch (err) {
+    await remove(again);
+    if (!isUnreadableZip(err)) {
+      await remove(sources);
+      throw err;
+    }
+    log.warn("couldn't read a site zip's CAD or sliced files", { err });
+    return sources;
+  }
 }
 
 /**
@@ -790,7 +829,8 @@ async function otherZipEntries(
   for (const entry of entries) {
     const parts = partsOf(entry.name);
     if (!parts.length || own.has(entryExtension(parts.at(-1)!)) || opened.has(entry.name)) continue;
-    const levels = parts.slice(0, -1);
+    // As kept, so a folder named with two spaces in a row matches the one the model's files lost.
+    const levels = parts.slice(0, -1).flatMap((level) => folderLevels(normalizeFolder(level)));
     let lost = 0;
     while (lost < top.length && levels[lost] === top[lost]) lost++;
     offers.push({
@@ -886,6 +926,7 @@ async function filesFromZip(
   opened?: Set<string>,
   origins?: ZipOrigins,
   within = "",
+  descent?: ZipDescent,
 ): Promise<NewPlateInput[]> {
   const inputs: NewPlateInput[] = [];
   try {
@@ -929,7 +970,7 @@ async function filesFromZip(
   }
   // None of what was wanted here, so it is in an archive this one only wraps.
   if (!inputs.length && depth < NESTED_ZIP_DEPTH) {
-    return filesFromNestedZips(zipPath, exts, depth, budget, opened, origins, within);
+    return filesFromNestedZips(zipPath, exts, depth, budget, opened, origins, within, descent);
   }
   return inputs;
 }
@@ -1064,8 +1105,9 @@ async function createSourcedPrint(
 }
 
 const IMPORT_KIT: PipelineKit = {
-  // Without a session, as for a repair: the plates and scripts only.
-  downloadSignedFile: (file, isFileHost, blockedMessage) => downloadSignedFile(file, isFileHost, blockedMessage),
+  // Without a session, as for a repair: the plates and scripts only, read as the provider's import reads them.
+  downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
+    downloadSignedFile(file, isFileHost, blockedMessage, undefined, { noMesh: options?.others }),
   downloadFile: downloadPlainFileToTemp,
   // By the name as it will be kept, so "part.STL " is an STL.
   isModelFile: (name) => MULTI_FILE_PLATE_EXTS.has(path.extname(normalizeFileName(name)).toLowerCase()),
@@ -1403,7 +1445,7 @@ async function rawFilesZipContents(
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
   const zipOfFiles = source && isProviderId(source.provider) && manifestOf(source.provider).capabilities.rawFilesZip;
   if (!zipOfFiles || !isOpenedArchiveName(filename)) return { plates: [], sources: [] };
-  const { files, held } = await siteZipFiles(tempPath, session);
+  const { files, held } = await siteZipFiles(tempPath, session, { noMesh: true });
   const plates = files.filter((input) => !isGeneratorScript(input.filename));
   const sources = files.filter((input) => isGeneratorScript(input.filename));
   // Only once it has given up something the model stands on. Without a session (a repair), scripts alone aren't: the
