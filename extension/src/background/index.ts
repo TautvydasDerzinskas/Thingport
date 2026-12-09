@@ -28,7 +28,14 @@ import { getRecentImports } from "./recentImports";
 import { seasonalIcon } from "../shared/seasonalIcon";
 import { clearRecentlyViewed, getRecentlyViewed, recordViewedModel } from "./recentlyViewed";
 import { syncSession } from "./sessionSync";
-import { onPairingStorageChanged, onPairingTabClosed, onPairingTabUrl, resumePairingIntent } from "./pairing";
+import {
+  PAIRING_ALARM,
+  onPairingStorageChanged,
+  onPairingTabClosed,
+  onPairingTabUrl,
+  resumePairingIntent,
+  watchPendingPairing,
+} from "./pairing";
 import { openSetup } from "./setup";
 import {
   forgetProviderTab,
@@ -128,7 +135,12 @@ chrome.permissions.onRemoved.addListener(() => {
 });
 
 onProvidersWake();
-chrome.alarms.onAlarm.addListener((alarm) => onProviderAlarm(alarm.name));
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === PAIRING_ALARM) void watchPendingPairing().catch(() => undefined);
+  else onProviderAlarm(alarm.name);
+});
+// A pairing still waiting when the background wakes (Safari stops it while the user approves): look at its tab again.
+void watchPendingPairing().catch(() => undefined);
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   onProviderTabClosed(tabId);

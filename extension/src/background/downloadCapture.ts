@@ -10,7 +10,8 @@ const DOWNLOAD_CAPTURE_TIMEOUT_MS = 8000;
 let pending: { resolve: (url: string | null) => void; timeoutId: ReturnType<typeof setTimeout> } | null = null;
 let currentCapture: Promise<string | null> | null = null;
 
-chrome.downloads.onCreated.addListener((item) => {
+// Safari has no downloads API: there the capture is never answered, times out to null, and the API fallback runs.
+chrome.downloads?.onCreated.addListener((item) => {
   if (!pending) return;
   const { resolve, timeoutId } = pending;
   pending = null;

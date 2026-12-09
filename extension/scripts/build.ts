@@ -113,9 +113,10 @@ async function buildTarget(target: Target, watch: boolean): Promise<void> {
     },
     outdir,
     bundle: true,
-    // Content scripts can't be modules, and one format keeps Chrome's and Firefox's background identical.
+    // Content scripts can't be modules, and one format keeps Chrome's and Firefox's background identical. Safari
+    // loads the Chrome build (CONTRIBUTING.md), so it's a target too: today that only adds -webkit-user-select.
     format: "iife",
-    target: ["chrome110", "firefox115"],
+    target: ["chrome110", "firefox115", "safari18"],
     // Store reviewers (AMO in particular) read the submitted code.
     minify: false,
     sourcemap: watch ? "inline" : false,

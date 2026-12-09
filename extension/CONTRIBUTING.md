@@ -23,6 +23,22 @@ Load the build output as an unpacked extension, and reload it (the circular arro
   (or `dist/edge`).
 - **Firefox**: `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on** ->
   `dist/firefox/manifest.json`.
+- **Safari** (macOS, Safari 18 or newer, Xcode): Safari runs the Chrome build, but only from inside a Mac app. Make
+  the app once with Xcode's converter, which references the files in `dist/chrome` instead of copying them (it
+  warns that Safari has no `downloads`, which Grab does without):
+
+  ```bash
+  xcrun safari-web-extension-converter dist/chrome --project-location ../../thingport-grab-safari \
+    --app-name "Thingport Grab" --bundle-identifier net.thingport.ThingportGrab --macos-only --swift --no-open --no-prompt
+  ```
+
+  Check that the app's bundle identifier is a prefix of the extension's (the converter can write them
+  differently), build and run the app in Xcode (Sign to Run Locally is enough), then in Safari: **Settings ->
+  Advanced -> Show features for web developers**, **Settings -> Developer -> Allow unsigned extensions** (Safari turns
+  it off again when it quits), and tick Thingport Grab under **Settings -> Extensions**. Safari runs content scripts
+  only on sites the user allows, so choose **Always Allow on This Website** on the provider sites and the instance.
+  After a rebuild, build the app again and reload the pages already open. The converter's project isn't part of
+  this repository: keep it outside the checkout, as above.
 
 ### Layout
 
@@ -147,8 +163,11 @@ rejects notes of 2,000 characters or more (`npm run check:edge-notes`).
 
 The only difference between the browser builds is `manifest.json` (see `scripts/manifest.ts`):
 Chrome and Edge run the background as a service worker, Firefox as an event page
-(`background.scripts`) with its `browser_specific_settings.gecko` block. The version comes from
-`package.json`.
+(`background.scripts`) with its `browser_specific_settings.gecko` block. Safari runs the Chrome build as it is: it
+has no downloads API (`background/downloadCapture.ts` does without it), and doesn't report the approval tab's
+`#fragment` through `tabs.onUpdated`, so pairing also watches that tab itself (`watchPendingPairing` in
+`background/pairing.ts`). Safari 18 is the first whose cookies API returns the HttpOnly cookies the sign-ins Grab
+sends on need. The version comes from `package.json`.
 
 ## Store submission
 
