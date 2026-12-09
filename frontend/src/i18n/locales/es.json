@@ -3852,7 +3852,6 @@
       "subtitle": "Los sitios desde los que importas modelos. Haz clic derecho en uno para conectarlo o desconectarlo.",
       "connected": "Conectado",
       "publishOn": "Publicar funciona",
-      "publishGrab": "Publicar: abre {{site}} con la sesión iniciada y Thingport Grab, o añade el inicio de sesión desde este menú",
       "publishConnect": "Publicar: conecta tu cuenta de {{site}}",
       "connectedSites": "Conectado · {{sites}}",
       "notConnected": "No conectado",
@@ -8433,7 +8432,6 @@
       "connect": {
         "publish": {
           "title": "Pega el inicio de sesión de Printables",
-          "paste": "Pegar inicio de sesión para publicar",
           "save": "Guardar",
           "placeholder": "La cabecera Cookie de una petición a printables.com con la sesión iniciada",
           "steps": [
@@ -8444,15 +8442,19 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables está conectado por defecto: no necesita cuenta ni clave."
+        "notConnected": "Sus archivos necesitan tu inicio de sesión: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegarlo.",
+        "expired": "Tu inicio de sesión ha caducado: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegar uno nuevo.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "Printables: abre printables.com con la sesión iniciada y Thingport Grab, o pega tu inicio de sesión en Configuración → Proveedores"
       },
       "about": {
         "summary": "El repositorio gratuito de modelos de Prusa Research, antes PrusaPrinters, con concursos y recompensas Prusameters. Sus archivos funcionan en cualquier impresora.",
-        "signIn": "No hay nada que conectar para importar. Publicar usa tu inicio de sesión, que envía Thingport Grab.",
-        "grab": "Solo hace falta para tus colecciones privadas y me gusta, que Printables solo te muestra a ti.",
+        "signIn": "Sus archivos y publicar necesitan tu inicio de sesión, que Thingport Grab envía mientras navegas por Printables. Dura unas dos horas.",
+        "grab": "Envía el inicio de sesión que necesitan sus archivos y lee tus colecciones privadas y me gusta, que Printables solo te muestra a ti.",
         "setup": [
-          "Nada que configurar: pega un enlace de Printables o importa desde su página con Thingport Grab.",
-          "Para tus colecciones privadas y me gusta, visita Printables con la sesión iniciada y Thingport Grab."
+          "Visita Printables con la sesión iniciada y Thingport Grab: envía tu inicio de sesión, que dura unas dos horas.",
+          "Después pega un enlace de Printables o importa desde su página con Grab.",
+          "Sin Grab: haz clic derecho en Printables en Configuración → Proveedores y pega el inicio de sesión."
         ]
       },
       "admin": {

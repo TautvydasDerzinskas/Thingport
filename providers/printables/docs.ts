@@ -1,19 +1,18 @@
 import type { ProviderDocs } from "../_lib/types";
 
 export default {
-  summary: "works out of the box.",
+  summary: "your own sign-in, for the files, which Thingport Grab sends; its models read without one.",
   about:
     "Prusa Research's repository, called PrusaPrinters until the 2022 rename. It runs several design contests a month and pays contributors in prusameters, points that turn into vouchers for Prusa's own shop.",
   description:
-    "Import Printables models and collections with no setup; your likes and private collections through Thingport Grab.",
-  signIn: "None",
+    "Import Printables models and collections with your sign-in for the files, which Thingport Grab sends; your likes and private collections through Grab too.",
+  signIn: "Yours, for the files",
   note: {
-    text: "Your private Printables collections and your likes are read by Grab, while you're on Printables.",
+    text: "Printables hands a model's files to signed-in users only, and Grab sends your two-hour sign-in as you browse it. It also reads your private collections and likes there.",
     on: ["grab", "likes"],
   },
   highlight: {
-    title: "Your likes and private collections need Grab",
-    text: "Printables shows your likes and private collections to you alone, so Thingport Grab reads them while you're there, signed in. Synced ones get new models after your next visit, not on a schedule.",
-    link: "guides/synced-collections#private-printables-collections-and-your-printables-likes",
+    title: "Its files need your sign-in, from Grab",
+    text: "Printables hands a model's files to signed-in users only. Your sign-in lasts about two hours and only your browser renews it, so visit Printables signed in, with Thingport Grab, before importing.",
   },
 } satisfies ProviderDocs;

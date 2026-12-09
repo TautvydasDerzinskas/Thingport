@@ -33,6 +33,7 @@ import {
   missingOf as missingFor,
   signInStatus,
   sitesOnInstance,
+  tileSlot,
 } from "../../../providers/overrides";
 import { useProviderAbout } from "../../providerAbout/ProviderAboutProvider";
 import { ACCOUNT_DIALOGS } from "../../../providers/accountDialogs";
@@ -44,8 +45,9 @@ const PROVIDERS: { id: ProviderId; name: string }[] = [
 ];
 const isComingSoon = (id: ProviderId) => COMING_SOON_PROVIDERS.some((provider) => provider.id === id);
 const authOf = (id: ProviderId) => MANIFESTS[id].auth as readonly AuthSlot[];
-/** The credential its tile connects; none for a provider that needs none (Printables). */
-const defaultAuth = (id: ProviderId) => authOf(id).find((auth) => auth.slot === "default");
+/** The credential its tile connects: its "default" one, or Printables' own sign-in; none for one that needs none
+ *  (OwlCAD). */
+const defaultAuth = (id: ProviderId) => authOf(id).find((auth) => auth.slot === tileSlot(id));
 /** One credential for the whole instance, which only an admin sets. */
 const isShared = (id: ProviderId) => defaultAuth(id)?.scope === "instance";
 /** Its other sites with accounts of their own (VoxelShare's China one), each signed in to in the slot named after it. */
@@ -53,7 +55,7 @@ const regionsOf = (id: ProviderId) => manifestOf(id).regions ?? [];
 const isRegionSlot = (id: ProviderId, slot: string) => regionsOf(id).some((region) => region.id === slot);
 /** The sign-ins the tile connects, one per site, its connect form switching between them: its own and its regions'. */
 const siteAuths = (id: ProviderId) =>
-  authOf(id).filter((auth) => auth.slot === "default" || isRegionSlot(id, auth.slot));
+  authOf(id).filter((auth) => auth.slot === tileSlot(id) || isRegionSlot(id, auth.slot));
 /** Whether models can be published to the site (its manifest's `capabilities.publish`). */
 const takesModels = (id: ProviderId) => "publish" in MANIFESTS[id].capabilities;
 /** The sign-in publishing to it uses: its own publish one where it has that (Printables'), else its main one. */
@@ -65,7 +67,7 @@ const ownSlot = (id: ProviderId) => ACCOUNT_DIALOGS[id]?.slot;
 const extraAuths = (id: ProviderId) =>
   authOf(id).filter(
     (auth) =>
-      auth.slot !== "default" && auth.scope === "user" && !isRegionSlot(id, auth.slot) && auth.slot !== ownSlot(id),
+      auth.slot !== tileSlot(id) && auth.scope === "user" && !isRegionSlot(id, auth.slot) && auth.slot !== ownSlot(id),
   );
 const forget = (auth: AuthSlot) => Object.fromEntries(auth.fields.map((field) => [field.name, null]));
 
@@ -255,17 +257,7 @@ export default function ProvidersPanel({ isAdmin, onUnauthorized }: Props) {
           const publishReady = takesModels(id) && stateOf(id)?.slots[publishSlot(id)]?.status === "connected";
           const publishing = !takesModels(id)
             ? null
-            : publishReady
-              ? t("providers.publishOn")
-              : // A sign-in Grab sends (Printables'), unless the user connects their own account in a dialog (Thingiverse).
-                t(
-                  publishSlot(id) === "publish" && !ACCOUNT_DIALOGS[id]
-                    ? "providers.publishGrab"
-                    : "providers.publishConnect",
-                  {
-                    site: name,
-                  },
-                );
+            : t(publishReady ? "providers.publishOn" : "providers.publishConnect", { site: name });
           const tileExpired = isExpired(id);
           const missing = missingOf(id);
           const status = connected === null ? null : connected && !tileExpired && !missing;

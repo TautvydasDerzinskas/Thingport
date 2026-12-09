@@ -17,19 +17,47 @@ import {
   fetchPrintablesCollectionEntries,
   fetchPrintablesCollectionTitle,
   parsePrintablesCollectionUrl,
+  PrintablesTokenRejectedError,
   resolvePrintablesDownloadLinks,
   resolvePrintablesModel,
   type PrintablesPlateFile,
   fetchPrintablesTrending,
 } from "./api";
+import { notePrintablesImportWanted, printablesImportToken, rejectPrintablesSession } from "./session";
+import manifest from "./manifest.generated";
 import { detailsOf } from "../details";
 
 type Model = ResolvedModel & { plateFiles: PrintablesPlateFile[] };
 
-/** Read from Printables' public API, so no sign-in; each model file a plate of its own, from the download links the
- *  API hands out. */
-export const printablesImport: SourcedImport<null, Model> = {
-  requireAuth: async () => null,
+/** The files' links, asked with the user's sign-in where there's a fresh one. One Printables turns down is remembered,
+ *  and the links asked for without it, which works only while Printables lets signed-out requests have files. When it
+ *  wants a sign-in, Grab is asked to renew the browser's, for a retry. */
+async function downloadLinks(
+  userId: string,
+  modelId: string,
+  fileIds: string[],
+  token: string | null,
+): Promise<Map<string, string>> {
+  if (token) {
+    try {
+      return await resolvePrintablesDownloadLinks(modelId, fileIds, token);
+    } catch (err) {
+      if (!(err instanceof PrintablesTokenRejectedError)) throw err;
+      await rejectPrintablesSession(userId, token);
+    }
+  }
+  try {
+    return await resolvePrintablesDownloadLinks(modelId, fileIds, null);
+  } catch (err) {
+    if (err instanceof HttpError && err.code === manifest.errorCodes.session) notePrintablesImportWanted(userId);
+    throw err;
+  }
+}
+
+/** Its details read from Printables' public API; each model file a plate of its own, from the download links the API
+ *  hands out to signed-in users, with the sign-in Thingport Grab sends. Without one, the import fails asking for it. */
+export const printablesImport: SourcedImport<string | null, Model> = {
+  requireAuth: (userId) => printablesImportToken(userId),
   async resolveModel(modelId) {
     const resolved = await resolvePrintablesModel(modelId);
     return (
@@ -43,7 +71,7 @@ export const printablesImport: SourcedImport<null, Model> = {
   mapError: async (_userId, err) => err,
   missingMessage: "This Printables model could not be found, or isn't public.",
   noFilesMessage: "None of this model's files could be downloaded.",
-  async downloadModel({ externalId }, model, _auth, _requested, kit) {
+  async downloadModel({ userId, externalId }, model, token, _requested, kit) {
     // Scripts too: a model may publish the .scad it was generated from beside its meshes.
     const modelFiles = model.plateFiles.filter((file) => kit.isImportableFile(file.name));
     if (!modelFiles.length) {
@@ -52,9 +80,11 @@ export const printablesImport: SourcedImport<null, Model> = {
         "This Printables model has no downloadable model files (only sliced/print-ready files, if any).",
       );
     }
-    const links = await resolvePrintablesDownloadLinks(
+    const links = await downloadLinks(
+      userId,
       externalId,
       modelFiles.map((file) => file.id),
+      token,
     );
     const results = await Promise.all(
       modelFiles.flatMap((file) => {

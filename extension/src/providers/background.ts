@@ -25,8 +25,8 @@ export const PROVIDER_HANDLERS: Partial<Handlers<BackgroundMessages>> = {
 };
 
 /** On every wake of the background, and whenever site access changes. Snapmaker's sign-in lasts a day: renewed on a
- *  timer too, so syncs keep working on days Snapmaker isn't visited, on each of its sites. Printables' is renewed only
- *  while a run of the instance's waits for it. */
+ *  timer too, so syncs keep working on days Snapmaker isn't visited, on each of its sites. Printables' is checked on a
+ *  timer, sent on once it changed and renewed only while the instance wants one. */
 export function onProvidersWake(): void {
   void scheduleSnapmakerRenewal();
   void schedulePrintablesRenewal();

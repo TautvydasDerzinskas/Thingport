@@ -1,6 +1,6 @@
 # Thingport Grab privacy policy
 
-_Effective 4 December 2026._
+_Effective 9 December 2026._
 
 Thingport Grab is a browser extension that imports 3D-printing models from MakerWorld, Printables,
 Thingiverse and, once you allow them, MyMiniFactory, Snapmaker Space, MakerOnline, Creality Cloud, NexPrint, Thangs, Cults3D, eufyMake, Pinshape, Toymakr3D, Makerables, CGTrader, GrabCAD, Meshy, PIXUP, Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine, Redpah and OwlCAD into **your own self-hosted Thingport instance**, and converts MakerWorld files for
@@ -53,7 +53,7 @@ instance or account, so the new one has to be told.
   only sent again when they change, and when it last read your Printables collections and likes.
 - **Your MakerWorld sign-in (its `token` cookie),** as last saved to your Thingport account's MakerWorld setting, so
   it's only saved there again when it changes.
-- **Your Printables sign-in for publishing (its `auth.access_token` cookie),** as last sent to your Thingport
+- **Your Printables sign-in (its `auth.access_token` cookie),** as last sent to your Thingport
   instance, so it's only sent again when it changes.
 - **Your MyMiniFactory sign-in (its `PHPSESSID` cookie),** as last sent to your Thingport instance, so it's only sent
   again when it changes.
@@ -114,9 +114,9 @@ instance or account, so the new one has to be told.
 The extension only communicates with **your Thingport instance** (the address you entered) and with
 the **provider site you're on**. The one exception: once you've allowed Snapmaker Space, it also renews your
 Snapmaker sign-in at id.snapmaker.com, and your China site sign-in at id.snapmaker.cn, every few hours while the
-browser is open, even with no Snapmaker page open (see below); and while your Thingport instance is waiting to publish
-one of your models to Printables, it renews your Printables sign-in at printables.com, even with no Printables page
-open (see below). And when you open the popup's **History** tab, the pictures of your recently viewed models load straight
+browser is open, even with no Snapmaker page open (see below); and while your Thingport instance is waiting for a fresh
+Printables sign-in, to publish one of your models there or to import one, it renews your Printables sign-in at
+printables.com, even with no Printables page open (see below). And when you open the popup's **History** tab, the pictures of your recently viewed models load straight
 from the image servers of the sites you viewed them on, without saying which page asked for them.
 
 **To your Thingport instance:**
@@ -163,10 +163,11 @@ from the image servers of the sites you viewed them on, without saying which pag
   open the extension's panel on one of its model pages. MakerWorld requires it to download files. The extension also
   saves it to your Thingport account's MakerWorld setting, so imports made from Thingport's own web app work too.
 - If you're logged into Printables in this browser: your Printables access token (its `auth.access_token` cookie),
-  whenever it changed since last sent. Your Thingport instance uses it only to publish your models to Printables when
-  you ask it to. Every 10 minutes while the browser is open, the extension asks your instance whether a publish run is
-  waiting for a fresh Printables sign-in (the token lasts about two hours); only then does it renew it (see below) and
-  send the new one.
+  whenever it changed since last sent. Your Thingport instance uses it only to download the files of the Printables
+  models you import, which Printables gives only to signed-in users, and to publish your models to Printables when you
+  ask it to. Every 10 minutes while the browser is open, the extension asks your instance whether it's waiting for a
+  fresh Printables sign-in (the token lasts about two hours): while a publish run waits for one, or for half an hour
+  after an import needed one. Only then does it renew it (see below) and send the new one.
 - If you're logged into MyMiniFactory in this browser, and have allowed the extension there: your MyMiniFactory
   session cookie (`PHPSESSID`), when you open a MyMiniFactory page and it changed since last sent. Your Thingport
   instance uses it to download the models in your MyMiniFactory library, such as ones you bought.
@@ -331,9 +332,10 @@ from the image servers of the sites you viewed them on, without saying which pag
   isn't reported to your account there.
 - On a MakerWorld collection import, the extension moves your tab from one model page to the next,
   just as if you were clicking through them.
-- While your Thingport instance has a Printables publish run waiting for a fresh sign-in: one request to
-  printables.com's own sign-in renewal (`/auth/refresh`), with your existing Printables session, as the site renews it
-  itself, even with no Printables page open. Nothing is sent when no run is waiting.
+- While your Thingport instance is waiting for a fresh Printables sign-in, for a publish run or for half an hour after
+  an import needed one: one request to printables.com's own sign-in renewal (`/auth/refresh`), with your existing
+  Printables session, as the site renews it itself, even with no Printables page open. Nothing is sent when it isn't
+  waiting.
 - On Printables, once per open tab, the extension asks Printables' own API which account you're
   logged in as, the same way the page does, using your existing Printables session. At most once an
   hour it also asks it, the same way, for your collections, your liked models and the models in

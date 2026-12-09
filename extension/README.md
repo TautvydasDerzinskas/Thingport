@@ -268,6 +268,15 @@ comes with it: **SCAD!** where its creator shared it, so Thingport can generate 
 or **No SCAD** where they kept it back, which still imports the model, only without the script. The panel says the same
 in a card above it.
 
+### Printables: a two-hour sign-in for the files
+
+Printables gives its files only to signed-in users. Opening printables.com while signed in sends your sign-in to
+Thingport, so imports get the files, those from the plain web app too, and so does publishing your models there. It
+lasts about two hours, and only the browser can renew it: while your Thingport instance is waiting for a fresh one, for
+a publish run or for half an hour after an import needed one, Grab renews it within 10 minutes, even with no Printables
+page open. Signed in, Grab also reads your private collections and likes, which Printables shows to you alone, so
+Thingport can [sync them](../docs/guides/synced-collections.md#private-printables-collections-and-your-printables-likes).
+
 ### MyMiniFactory and newer sites: allow them once
 
 Sites added after MakerWorld, Printables and Thingiverse, starting with MyMiniFactory, need one click first. The

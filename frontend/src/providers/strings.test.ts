@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LOCALES } from "../constants/languages";
 import { type AuthSlot, MANIFESTS, PROVIDER_IDS, type ProviderId, manifestOf } from "./index.generated";
 import { ACCOUNT_DIALOGS } from "./accountDialogs";
+import { tileSlot } from "./overrides";
 
 const camelCase = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
 
@@ -9,17 +10,20 @@ const camelCase = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.t
 function requiredKeys(id: ProviderId): string[] {
   const manifest = MANIFESTS[id];
   const auth = manifest.auth as readonly AuthSlot[];
-  const own = auth.find((a) => a.slot === "default");
+  // The sign-in its tile connects: "default", or one named otherwise (Printables'), whose form keeps its own words.
+  const own = auth.find((a) => a.slot === tileSlot(id));
   const keys = ["about.summary", "about.signIn", "about.grab", "about.setup", "admin.description", "sync.notConnected"];
   if (!own) keys.push("status.alwaysConnected");
   else {
-    keys.push("connect.steps", "connect.placeholder", "status.disabledReason");
+    const form = own.slot === "default" ? "connect" : `connect.${own.slot}`;
+    keys.push(`${form}.steps`, `${form}.placeholder`, "status.disabledReason");
+    if (own.slot !== "default") keys.push(`${form}.title`, `${form}.save`, "status.notConnected");
     if (own.fields.length > 1) keys.push(...own.fields.map((f) => `connect.${camelCase(f.name)}Label`));
     if (own.scope === "instance") keys.push("connect.shared", "status.adminOnly");
     else keys.push("status.expired", "status.expiredStatus");
   }
   const regions = new Set<string>(manifestOf(id).regions?.map((region) => region.id));
-  for (const extra of auth.filter((a) => a.slot !== "default")) {
+  for (const extra of auth.filter((a) => a.slot !== "default" && a !== own)) {
     if (extra.scope === "instance") keys.push("admin.key.heading", "admin.keyStatus.set", "admin.keyStatus.missing");
     // Another site's sign-in, the tile's own on its connect form's toggle: its steps, and its words for running out.
     else if (regions.has(extra.slot)) {

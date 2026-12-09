@@ -1,11 +1,11 @@
 // Printables' API, asked as the signed-in user from a printables.com page, the way the site itself
 // does: its CORS rules allow this page's origin, and the token is the user's own session. Reads
 // what Printables shows its owner only: private collections and likes (see background/
-// providerAccounts.ts for where it goes).
+// providerAccounts.ts for where it goes). A visit also sends the sign-in on, as a model's files need it.
 
 import { providerCredentialRequest } from "../../shared/providerCredentialRequest";
 import type { PrintablesPush, PrintablesPushPlan } from "../../shared/messages";
-import { request } from "../../shared/messages";
+import { request, send } from "../../shared/messages";
 import { sleep } from "../../content/runtime";
 import { MANIFESTS } from "../index.generated";
 import { t } from "../../shared/i18n";
@@ -223,15 +223,18 @@ export async function pushPrintablesNow(collectionId: string, modelIds: string[]
   if (token && me) await pushPrintables(token, me, { now: true, listings: { [collectionId]: modelIds } });
 }
 
-/** At most hourly, what only the signed-in user sees on Printables: private collections and likes,
- *  for syncing them (above). The push names the account too: reported on its own, it
- *  would link an account the user forgot in the app again. */
+/** The sign-in, which a model's files need, once Printables takes it; then, at most hourly, what only the signed-in
+ *  user sees on Printables: private collections and likes, for syncing them (above). The push names the account too:
+ *  reported on its own, it would link an account the user forgot in the app again. */
 export async function syncPrintables(): Promise<void> {
   // The token lasts minutes; the site renews an expired one only after it loads, so keep asking.
   for (let waited = 0; waited < TOKEN_WAIT_MS; waited += TOKEN_POLL_MS) {
     const token = await printablesToken();
     const me = token ? await readMe(token).catch(() => null) : null;
-    if (token && me) return pushPrintables(token, me);
+    if (token && me) {
+      send("SYNC_PROVIDER_SESSION", { provider: MANIFESTS.printables.id });
+      return pushPrintables(token, me);
+    }
     await sleep(TOKEN_POLL_MS);
   }
 }
