@@ -103,8 +103,8 @@ with **Each folder is one model** instead. Unzipping in the browser always makes
 ## Size limit
 
 An upload can carry up to 512 MB: one file, or all the files of one model together, since a model's files go up as one
-upload. Every other way in has the same limit for each file: imports from sites, the
-[consume folder](consume-folder.md) and copies from a [connected instance](connected-instances.md).
+upload. Imports from sites and the [consume folder](consume-folder.md) have the same limit for each file. A copy from a
+[connected instance](connected-instances.md) has it for all of the model's files together.
 
 To change it, the server admin sets `UPLOAD_MAX_MB` in `.env`, in megabytes, then runs `docker compose up -d`. Both of
 Thingport's containers read it: the web server, which takes in uploads, and the backend, which checks each file. A value
@@ -112,6 +112,14 @@ that isn't a whole number from 1 up is ignored, and 512 is used.
 
 ```env
 UPLOAD_MAX_MB=2048
+```
+
+A compose file from before this setting doesn't pass it to the containers, and `docker compose pull` doesn't update the
+compose file. Add it to the `environment:` list of both the `backend` and the `frontend` service, as the current
+[docker-compose.deploy.yml](../../docker-compose.deploy.yml) has it, before `docker compose up -d`:
+
+```yaml
+- UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
 ```
 
 A [reverse proxy](reverse-proxy.md) in front of Thingport has a limit of its own, and has to allow at least as much.

@@ -2,7 +2,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type { RequestHandler } from "express";
 import multer from "multer";
-import { IMPORT_MAX_BYTES, IMPORT_MAX_MB } from "./config";
+import { IMPORT_MAX_BYTES, IMPORT_MAX_MB, IMPORT_MAX_SETTING, type ImportMax } from "./config";
 import { bootStaging } from "./modelFiles/staging";
 import { HttpError } from "./utils/fileUtils";
 
@@ -24,8 +24,11 @@ const diskStorage = multer.diskStorage({
 const defParamCharset = "utf8";
 
 /** `handler`'s refusals as the HTTP errors they are: multer's own carry no status, so they'd answer 500 and say nothing.
- *  A file over the limit is a 413 that names it, the limit and the setting that raises it. */
-export function sayingWhyRefused(handler: RequestHandler, maxMb = IMPORT_MAX_MB): RequestHandler {
+ *  A file over the limit is a 413 that names it, the limit and the setting it came from, the one that raises it. */
+export function sayingWhyRefused(
+  handler: RequestHandler,
+  limit: ImportMax = { mb: IMPORT_MAX_MB, setting: IMPORT_MAX_SETTING },
+): RequestHandler {
   return (req, res, next) =>
     handler(req, res, (err?: unknown) => {
       if (!(err instanceof multer.MulterError)) return next(err);
@@ -36,8 +39,8 @@ export function sayingWhyRefused(handler: RequestHandler, maxMb = IMPORT_MAX_MB)
       next(
         new HttpError(
           413,
-          `${file} is larger than ${maxMb} MB, the most this Thingport instance takes for one file. ` +
-            "An admin can raise it with UPLOAD_MAX_MB.",
+          `${file} is larger than ${limit.mb} MB, the most this Thingport instance takes for one file. ` +
+            `An admin can raise it with ${limit.setting}.`,
           "file_too_large",
         ),
       );

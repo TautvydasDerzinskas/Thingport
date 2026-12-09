@@ -111,21 +111,25 @@ export const IMPORT_BLOCKED_EXTS = new Set([
 ]);
 export const IMPORT_TIMEOUT_SECONDS = envInt("IMPORT_TIMEOUT_SECONDS", 30);
 
-/** The biggest file Thingport takes, whether uploaded, imported from a site, dropped in the consume folder or copied
- *  from a partner, in MB. UPLOAD_MAX_MB is the one setting: compose gives the same value to the web server in front
+export type ImportMax = { mb: number; setting: "IMPORT_MAX_MB" | "UPLOAD_MAX_MB" };
+/** The biggest file Thingport takes, uploaded, imported from a site or dropped in the consume folder, in MB, and the
+ *  setting it came from, for messages that say how to raise it. A copy from a partner is held to it for all of a
+ *  model's files. UPLOAD_MAX_MB is the one setting: compose gives the same value to the web server in front
  *  (frontend/nginx.conf), as its cap on one upload. IMPORT_MAX_MB, the backend's older name for it, wins when set.
  *  A value that isn't a whole number from 1 up is ignored, as the web server ignores it. */
-export function importMaxMb(env: NodeJS.ProcessEnv): number {
-  for (const name of ["IMPORT_MAX_MB", "UPLOAD_MAX_MB"]) {
-    const raw = env[name]?.trim();
+export function importMax(env: NodeJS.ProcessEnv): ImportMax {
+  for (const setting of ["IMPORT_MAX_MB", "UPLOAD_MAX_MB"] as const) {
+    const raw = env[setting]?.trim();
     if (!raw) continue;
     // Nine digits at most, so the size in bytes stays an exact number.
-    if (/^\d{1,9}$/.test(raw) && Number(raw) >= 1) return Number(raw);
-    console.warn(`${name}=${raw} isn't a whole number of megabytes, so it's ignored`);
+    if (/^\d{1,9}$/.test(raw) && Number(raw) >= 1) return { mb: Number(raw), setting };
+    console.warn(`${setting}=${raw} isn't a whole number of megabytes, so it's ignored`);
   }
-  return 512;
+  return { mb: 512, setting: "UPLOAD_MAX_MB" };
 }
-export const IMPORT_MAX_MB = importMaxMb(process.env);
+const importMaxFromEnv = importMax(process.env);
+export const IMPORT_MAX_MB = importMaxFromEnv.mb;
+export const IMPORT_MAX_SETTING = importMaxFromEnv.setting;
 export const IMPORT_MAX_BYTES = IMPORT_MAX_MB * 1024 * 1024;
 // A site's other files are fetched only if they come in time: each within IMPORT_EXTRA_TIMEOUT_MS, all of one import's
 // within IMPORT_EXTRAS_TOTAL_MS. One that doesn't is left out, and the model imports without it.
