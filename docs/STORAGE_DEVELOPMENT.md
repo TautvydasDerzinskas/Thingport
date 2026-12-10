@@ -67,17 +67,20 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   downloaded again, the model files it brings let go (`SITE_FILES_RESTORE` says which), within the admin's limit less
   what the model keeps of its site's files. A file is matched to its entry by that place, or else by the only one on
   offer that differs from it by top folders alone, as a zip whose own files share more or fewer of them now loses
-  another number (`placesAsked`). A CAD file a zip with no mesh brought is the model's own while the model has no mesh
-  or laser plate: it comes back whatever the limit and doesn't count against it, as at its import, however the site
-  offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files it counts against the limit like the rest, even
-  when the zip brings it as a model file (`reserve`), and so does one a listing site offered. One restore of a model
+  another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. A
+  model reset to its owner's own forgets its files' places, so no source linked later fills them. A CAD file a zip with
+  no mesh brought is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and
+  doesn't count against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a
+  model's 3D files it counts against the limit like the rest, even when the zip brings it as a model file (`reserve`,
+  which counts it among `SITE_FILES_MAX_COUNT` as well), and so does one a listing site offered. One restore of a model
   runs at a time (a second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing
   entries, stops before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates
   stands on when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts` ("a CAD
-  file a listing site offered"), `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD file",
-  "charges a CAD file beside", "has a mesh in it now", "share fewer top folders now", "beside a folder that took its
-  place", "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for") and each
-  zip or listing site's contract test (`expectSiteFilesRestored`).
+  file a listing site offered", "reset to the owner's own"), `tests/siteZip.test.ts` ("gives back what it held", "the
+  model's own CAD file", "charges a CAD file beside", "has a mesh in it now", "share fewer top folders now", "beside a
+  folder that took its place", "two of the zip's entries", "leaves nothing", "one model at a time"),
+  `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file kept some other way") and each zip or
+  listing site's contract test (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at

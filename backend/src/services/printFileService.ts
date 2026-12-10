@@ -615,6 +615,19 @@ export async function removeMissingPrintFiles(printId: string): Promise<void> {
   await withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
 }
 
+/** Resets a model's author and source, so it reads as its owner's own upload, in its turn: its files' places on the site
+ *  go too, as a source linked later is another model, which no restore asks. */
+export async function resetPrintSource(printId: string): Promise<void> {
+  await withModel(printId, "reset-source", (lane) =>
+    lane.tx(async (tx) => {
+      await tx.print.update({
+        where: { id: printId },
+        data: { authorId: null, creator: null, sourceProvider: null, sourceExternalId: null },
+      });
+      await tx.printFile.updateMany({ where: { printId }, data: { importedFrom: null } });
+    }),
+  );
+}
 /** removeMissingPrintFiles, in a turn of the model's lane. A row in `spare` stays even when its file is gone, and those
  *  are answered: what a model with no plates stands on, which a repair stores into rather than drops (P0 3). Given
  *  `strict`, a file the disk can't answer for throws before any row is dropped. */
@@ -622,7 +635,7 @@ export async function removeMissingPrintFilesIn(
   lane: Lane,
   printId: string,
   spare: ReadonlySet<string> = new Set(),
-  { strict = false }: { strict?: boolean } = {},
+  { strict = false, dropped: said }: { strict?: boolean; dropped?: string[] } = {},
 ): Promise<PrintFile[]> {
   assertLane(lane, printId);
   // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
@@ -646,6 +659,7 @@ export async function removeMissingPrintFilesIn(
       await tx.printFile.deleteMany({ where: { id: { in: dropped.map((row) => row.id) } } });
       await raiseRevision(tx, [printId]);
     });
+    said?.push(...dropped.map((row) => row.id));
     for (const row of dropped) {
       const where = printFilePathOrNull(row);
       if (where) await pruneEmptyStorageDirs(path.dirname(where));

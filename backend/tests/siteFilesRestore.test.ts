@@ -10,7 +10,7 @@ import { PROVIDER_IDS } from "../src/providers/index.generated";
 import { PROVIDERS } from "../src/providers/registry";
 import { setSiteFilesLimit } from "../src/services/settingsService";
 import { checkLibraryInvariants, faults, useStorageKit, type KitModel, type KitUser } from "./harness";
-import { installFetch } from "./providers/support";
+import { expectStatus, installFetch } from "./providers/support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -193,6 +193,18 @@ describe("a model's missing supporting files", () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("no_site_files_restore");
     await expectLibrary(owner, fileOf(model, "notes.txt"));
+  });
+
+  it("forgets where a model's files were on its site once the model is reset to the owner's own", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["README.md"] });
+    await fromThingiverse(model, ["README.md"]);
+    expectStatus(await request(app).post(`/api/print/${model.print.id}/author-reset`).set(owner.auth).send({}), 200);
+    // A source linked later is another model's: none of these rows is one to fill from it.
+    expect(
+      (await prisma.printFile.findMany({ where: { printId: model.print.id } })).map((row) => row.importedFrom),
+    ).toEqual(model.files.map(() => null));
+    await expectLibrary(owner);
   });
 
   it("with the limit Off, leaves them all out without asking the site", async () => {

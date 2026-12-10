@@ -117,12 +117,12 @@ export function placesAsked(wanted: ReadonlySet<string>, places: readonly string
   for (const place of places) if (wanted.has(place)) asked.set(place, place);
   const filled = new Set(asked.values());
   const rest = [...new Set(places)].filter((place) => !asked.has(place));
-  for (const want of wanted) {
-    if (filled.has(want)) continue;
-    const near = rest.filter(
-      (place) => !asked.has(place) && (place.endsWith(`/${want}`) || want.endsWith(`/${place}`)),
-    );
-    if (near.length === 1) asked.set(near[0], want);
+  const open = [...wanted].filter((want) => !filled.has(want));
+  const near = (place: string, want: string) => place.endsWith(`/${want}`) || want.endsWith(`/${place}`);
+  for (const want of open) {
+    const found = rest.filter((place) => near(place, want));
+    // The only place near it, and near no other place asked for: else whose file it is can't be told.
+    if (found.length === 1 && open.filter((other) => near(found[0], other)).length === 1) asked.set(found[0], want);
   }
   return asked;
 }
@@ -136,7 +136,11 @@ export function placesAsked(wanted: ReadonlySet<string>, places: readonly string
 export function planSiteFiles(
   offered: readonly Offer[],
   budget: SiteFilesBudget,
-  { catalogue = false, taken = new Set<string>() }: { catalogue?: boolean; taken?: ReadonlySet<string> } = {},
+  {
+    catalogue = false,
+    taken = new Set<string>(),
+    off = budget.limit <= 0,
+  }: { catalogue?: boolean; taken?: ReadonlySet<string>; off?: boolean } = {},
 ): { fetch: Planned[]; skipped: SkippedFile[] } {
   const fetch: Planned[] = [];
   const skipped: SkippedFile[] = [];
@@ -159,7 +163,7 @@ export function planSiteFiles(
       skip("kind");
       continue;
     }
-    if (budget.limit <= 0) {
+    if (off) {
       skip("off");
       continue;
     }
@@ -308,6 +312,8 @@ export class SiteFilesSession {
 
   /** Taken from the limit before `collect` (reserve). */
   private reserved = 0;
+  /** How many files were reserved, which count against SITE_FILES_MAX_COUNT as the site's files kept. */
+  private reservedCount = 0;
 
   /** `only`: where on the site the files to keep were (PrintFile.importedFrom), for a restore of a model's missing ones;
    *  any other file offered is passed over without a word. `own`: which of those are the model's own (OfferedFile.own),
@@ -320,8 +326,10 @@ export class SiteFilesSession {
   /** Takes `bytes` from the limit for a site file kept some other way (a restore's CAD file that came out of the zip
    *  as a model file); false, taking nothing, when they don't fit. */
   reserve(bytes: number): boolean {
+    if (this.reservedCount >= SITE_FILES_MAX_COUNT) return false;
     if (this.reserved + bytes > Math.min(this.limitBytes, IMPORT_MAX_BYTES)) return false;
     this.reserved += bytes;
+    this.reservedCount++;
     return true;
   }
 
@@ -372,8 +380,12 @@ export class SiteFilesSession {
         })
       : this.offered;
     const offered = placed.map((file) => (ownNames?.has(fromOf(file)) ? { ...file, own: true } : file));
-    const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames });
+    // Off is the admin's, not a limit used up by a file kept some other way (reserve).
+    const off = this.limitBytes <= 0;
+    const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames, off });
     const files: KeptSiteFile[] = [];
+    // The site's files kept, those kept some other way among them: the model's own aren't counted.
+    let counted = this.reservedCount;
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
     // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.
@@ -390,7 +402,7 @@ export class SiteFilesSession {
       budget.giveBack(planned);
       // One read from a zip already here costs no download, and has no site to turn it away or wait for.
       const inZip = "zip" in file;
-      if (!own && (files.length >= SITE_FILES_MAX_COUNT || (!inZip && downloadLeft <= 0) || budget.left <= 0)) {
+      if (!own && (counted >= SITE_FILES_MAX_COUNT || (!inZip && downloadLeft <= 0) || budget.left <= 0)) {
         skip("limit");
         continue;
       }
@@ -429,7 +441,10 @@ export class SiteFilesSession {
           continue;
         }
       }
-      if (!own) budget.take(got.bytes);
+      if (!own) {
+        budget.take(got.bytes);
+        counted++;
+      }
       files.push({
         tempFilePath: got.path,
         filename: file.filename,

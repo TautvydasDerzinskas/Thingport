@@ -23,7 +23,7 @@ import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
 import { BOOT_ID, STAGING } from "../src/modelFiles/staging";
 import { downloadLinkedModelFiles, replaceModelFiles } from "../src/services/importService";
 import { setSiteFilesLimit } from "../src/services/settingsService";
-import { faults } from "./harness";
+import { checkLibraryInvariants, faults } from "./harness";
 import { keptSiteFiles } from "./providers/contract";
 import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
 
@@ -443,6 +443,38 @@ describe("a site's zip", () => {
     );
     expect(there.filter(Boolean)).toHaveLength(1);
     expect(await brokenCount(false)).toBe(before - 1);
+    // The model's library is whole but for the file that wasn't put back: no file left unowned or at the wrong size,
+    // and no operation left running.
+    const owner = await prisma.user.findFirstOrThrow({ where: { email: `site-zip-${stamp}@example.com` } });
+    const folder = path.dirname(path.join(STORAGE, second.storagePath));
+    const found = (await checkLibraryInvariants({ userIds: [owner.id] })).filter(
+      (violation) => violation.printId === printId || violation.path?.startsWith(`${folder}${path.sep}`),
+    );
+    expect(found.map(({ rule, path: where }) => `${rule} ${where}`)).toEqual([
+      `file-missing ${path.join(STORAGE, second.storagePath)}`,
+    ]);
+  }, 120000);
+
+  it("leaves a file missing when two of the zip's entries are at its place, as neither can be told to be its", async () => {
+    // Names alike but for their spaces, which a kept place doesn't keep.
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "A B/hinge.f3d": "design one", "A  B/hinge.f3d": "design two", "guide.pdf": "%PDF" })),
+    );
+    const rows = await prisma.printFile.findMany({
+      where: { printId, filename: { endsWith: ".f3d" } },
+      orderBy: { id: "asc" },
+    });
+    expect(new Set(rows.map((row) => row.importedFrom)).size).toBe(1);
+    const second = rows[1];
+    await fs.rm(path.join(STORAGE, second.storagePath));
+    const res = await restore(printId);
+    expect({
+      restored: res.body.restored,
+      left: res.body.left.map((file: { name: string; reason: string }) => [file.name, file.reason]),
+    }).toEqual({
+      restored: [],
+      left: [[second.importedFrom, "fetch"]],
+    });
   }, 120000);
 
   it("leaves nothing it took out of the zip behind, its scripts included", async () => {
@@ -478,8 +510,14 @@ describe("a site's zip", () => {
     const first = restore(printId).then((res) => res);
     await asked;
     const second = await restore(printId);
+    // Asked for a file that's there, too: the answer says one is running, not that nothing was missing.
+    const hinge = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "hinge.f3d" } });
+    const present = await request(app)
+      .post(`/api/print/${printId}/files/missing/restore`)
+      .set(auth())
+      .send({ file_ids: [hinge.id] });
     release();
-    expect(second.status).toBe(409);
+    expect([second.status, present.status]).toEqual([409, 409]);
     expect(second.body.code).toBe("site_files_restoring");
     expect((await first).body.restored).toEqual([readme.id]);
     // Done, it can be asked again.

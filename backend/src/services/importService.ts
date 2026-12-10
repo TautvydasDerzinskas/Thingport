@@ -1590,10 +1590,13 @@ export async function fetchSiteFilesAgain(
       downloaded = [...zip.plates, ...zip.sources];
     }
     const cads = downloaded.filter((input) => kindOfStored(input.filename) === "cad" && input.tempFilePath);
-    // Each at the place it was kept, though the zip's own files may share more or fewer top folders now.
+    const places = cads.map((input) => cadBeside(input).importedFrom!);
+    // Each at the place it was kept, though the zip's own files may share more or fewer top folders now; two entries
+    // at one place (names alike but for their spaces) can't be told apart, so neither is taken for the row's.
+    const twice = new Set(places.filter((place, index) => places.indexOf(place) !== index));
     const asked = placesAsked(
       wanted,
-      cads.map((input) => cadBeside(input).importedFrom!),
+      places.filter((place) => !twice.has(place)),
     );
     for (const input of cads) {
       const beside = cadBeside(input);

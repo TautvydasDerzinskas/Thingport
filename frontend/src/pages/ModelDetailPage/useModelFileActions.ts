@@ -471,7 +471,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       try {
         const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
         // What came back is known even when the model can't be read after it, which is said on its own.
-        showToast(restoredToastText(answer, t));
+        showToast({ ...restoredToastText(answer, t), keep: true });
         await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
         // A restore the gateway gave up waiting for goes on, so what's back already is shown.
@@ -509,6 +509,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
         const kept = standing ? count - answer.removed.length : 0;
         showToast({
           message: kept > 0 ? `${removed}. ${t("models:supporting.keptMissing", { count: kept })}` : removed,
+          keep: true,
         });
         await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
