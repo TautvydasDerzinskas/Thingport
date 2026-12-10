@@ -117,7 +117,7 @@ const DOWNLOAD_LINK_MUTATION = `
     getDownloadLink(printId: $printId, source: $source, files: $files) {
       ok
       errors { field messages code }
-      output { files { id link } }
+      output { files { id link fileType } }
     }
   }
 `;
@@ -154,6 +154,12 @@ export type PrintablesPlateFile = {
   fileType: PrintablesFileType;
 };
 export type PrintablesGalleryImage = { name: string; url: string };
+
+/** A file's key among the links resolvePrintablesDownloadLinks answers: its list and its id, which another list may
+ *  use too. */
+export function printablesFileKey(file: Pick<PrintablesPlateFile, "id" | "fileType">): string {
+  return `${file.fileType}:${file.id}`;
+}
 
 export type PrintablesModelResolution = {
   meta: Partial<ImportedPageMetadata>;
@@ -241,8 +247,8 @@ export async function resolvePrintablesModel(modelId: string): Promise<Printable
 // Printables' answer to a signed-out request without the Turnstile token its own pages solve in the browser.
 const TURNSTILE_FAILED = "turnstile_verification_failed";
 
-/** Printables has no static file URLs; every download goes through this mutation. A file missing
- * from the response is skipped. Printables answers it only for a signed-in user (`token`, sent as a Bearer token) or
+/** Printables has no static file URLs; every download goes through this mutation. Answers each link by its file's key
+ * (printablesFileKey); a file missing from the response is skipped. Printables answers it only for a signed-in user (`token`, sent as a Bearer token) or
  * with a Cloudflare Turnstile token, which only a browser can make: signed out, it's the 400 that asks for a sign-in,
  * with the session code. */
 export async function resolvePrintablesDownloadLinks(
@@ -274,9 +280,13 @@ export async function resolvePrintablesDownloadLinks(
   const answered = isRecord(output) ? output.files : null;
   if (Array.isArray(answered)) {
     for (const entry of answered) {
-      if (isRecord(entry) && entry.id != null && typeof entry.link === "string" && entry.link.trim()) {
-        links.set(String(entry.id), entry.link.trim());
-      }
+      if (!isRecord(entry) || entry.id == null || typeof entry.link !== "string" || !entry.link.trim()) continue;
+      const id = String(entry.id);
+      // Its list as the answer names it; else the one list asked for that has the id.
+      const asked = [...byType].filter(([, ids]) => ids.includes(id)).map(([fileType]) => fileType);
+      const fileType =
+        typeof entry.fileType === "string" ? entry.fileType.toLowerCase() : asked.length === 1 ? asked[0] : null;
+      if (fileType) links.set(`${fileType}:${id}`, entry.link.trim());
     }
   }
   return links;

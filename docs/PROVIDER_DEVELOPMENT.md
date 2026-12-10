@@ -213,10 +213,15 @@ Rules of thumb:
   it lists one. The import decides what's kept (`import/siteFiles.ts`): by the kind table's `fromSite` (a catalogue
   site's by `fromCatalogue`), within the admin's limit, after the model's files, each as an optional download that
   never fails the import or puts the provider in a penalty state. So don't count bytes, filter by kind or download one
-  of them in the provider, and never put one through `mapError`. A provider whose links need signing should offer only
-  what it can still sign once the model's files are in. Every provider says what it does with them in
-  `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to
-  each other). Thingiverse offers everything it doesn't import; a repair or a
+  of them in the provider, and never put one through `mapError`. Where a site hands out a file's link only on request
+  (one a download is counted for), offer a `LinkSigner` as its `url` with the site's `id` for it: the import calls it
+  once, for the files it plans to fetch, after their listed sizes were checked (Printables). A site that lists its
+  files gives a restore the list with `listSiteFiles`, set `"listed"` in `SITE_FILES_RESTORE`. With no mesh or laser
+  file among a listing site's model files, the model's own are the scripts, CAD and sliced files it lists
+  (`kit.isOwnWithoutMesh`, K3); give a CAD file's input `importedFrom`, where it was on the site, so a restore finds it.
+  Every provider says what it does with them in `import/siteFilesCoverage.ts`, and one that offers them is named in
+  importing.md's list (a test holds the two to each other). Thingiverse and Printables offer everything they don't
+  import; a repair or a
   later profile import offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
   `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is
   offered for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own.

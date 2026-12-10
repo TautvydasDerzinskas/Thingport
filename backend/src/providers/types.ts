@@ -95,13 +95,15 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
     requestedProfileId: string | null,
     kit: ImportKit,
   ): Promise<NewPlateInput[]>;
-  /** The site's other files the model lists, read from `model` alone, without fetching anything: what a restore of its
-   *  missing supporting files asks for again (services/siteFilesRestore.ts), leaving the model's own files be. For a
-   *  provider that lists them one by one; one whose zip holds them is restored by downloading the zip again. */
+  /** The files the model lists that aren't model files or scripts, read from `model` alone, without fetching anything:
+   *  what a restore of its missing supporting files asks for again (services/siteFilesRestore.ts), which keeps only
+   *  those it wants, and a CAD file a design with no mesh brought among them. For a provider that lists them one by
+   *  one; one whose zip holds them is restored by downloading the zip again. `target`, whose restore it is. */
   listSiteFiles?(
     model: Model,
     kit: Pick<ImportKit, "isImportableFile" | "isModelFile">,
     auth: Auth,
+    target: ImportTarget,
   ): readonly OfferedFile[];
   /** For a provider with print profiles. */
   profiles?: {

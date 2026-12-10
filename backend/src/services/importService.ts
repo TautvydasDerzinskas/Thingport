@@ -1015,7 +1015,7 @@ async function downloadSignedFile(
 
 /** A CAD file a zip with no mesh brought, as the model's own file kept beside its plates: it stands on it (K3), and
  *  remembers where it was in the zip so it can be fetched again. */
-function cadBeside({ tempFilePath, filename, mime, folder }: NewPlateInput): NewModelFile {
+function cadBeside({ tempFilePath, filename, mime, folder, importedFrom }: NewPlateInput): NewModelFile {
   const where = normalizeFolder(folder);
   return {
     tempFilePath: tempFilePath!,
@@ -1023,7 +1023,7 @@ function cadBeside({ tempFilePath, filename, mime, folder }: NewPlateInput): New
     mime,
     folder,
     role: "SUPPORTING",
-    importedFrom: where ? `${where}/${filename}` : filename,
+    importedFrom: importedFrom ?? (where ? `${where}/${filename}` : filename),
   };
 }
 
@@ -1488,6 +1488,11 @@ export async function downloadSourcedModelFiles(
   } catch (err) {
     throw await impl.mapError(userId, err, auth);
   }
+  // A CAD file is never a plate: one a design with no mesh brought comes back with a restore of the model's site files
+  // (siteFilesRestore.ts), as one from a site's zip does.
+  const cad = downloaded.filter((input) => kindOfStored(input.filename) === "cad");
+  await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  downloaded = downloaded.filter((input) => !cad.includes(input));
   if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
   const profiles = profileDetailsOf(resolved.profiles ?? [], { names: impl.profiles?.namedAlike ?? true });
   return {
@@ -1565,7 +1570,7 @@ export async function fetchSiteFilesAgain(
       }
       if (!resolved) throw new HttpError(404, impl.missingMessage);
       if (impl.listSiteFiles) {
-        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT, auth));
+        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId }));
       } else {
         try {
           downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {

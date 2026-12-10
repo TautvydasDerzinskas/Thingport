@@ -1,7 +1,27 @@
-import { vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs/promises";
+import { prisma } from "../../src/db";
+import { PROVIDERS } from "../../src/providers/registry";
+import { downloadSourcedModelFiles } from "../../src/services/importService";
 import { printablesConnectionState, setPrintablesSession } from "../../src/providers/printables/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { assertThat, binary, json, loadFixture, text, threeMf, type FetchHandler } from "./support";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
+import {
+  assertThat,
+  binary,
+  expectStatus,
+  json,
+  loadFixture,
+  text,
+  threeMf,
+  type FetchHandler,
+  type FetchStub,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -31,9 +51,67 @@ const TOKEN = [
   "c2lnbmF0dXJl",
 ].join(".");
 
+type ListedFile = { id: string; name: string; folder: string | null; fileSize: number | null };
+type Lists = { stls: ListedFile[]; gcodes: ListedFile[]; slas: ListedFile[]; otherFiles: ListedFile[] };
+
+/** A document in a folder, which neither scenario below stands on. */
+const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", fileSize: 1024 };
+
+/** The lists the recorded model has in place of its own, by scenario: "files" lists a CAD file beside its 3MF, a
+ *  G-code whose id is the 3MF's (ids repeat across lists) and a document; "cad" is a design of only a CAD file, in a
+ *  folder, beside the document; "nomesh" a CAD file and a script in a folder, and a G-code. */
+const LISTS: Record<string, Lists> = {
+  files: {
+    stls: [
+      { id: FILE_ID, name: "garden-hose-holder.3mf", folder: null, fileSize: null },
+      { id: "7449062", name: "hose-holder.f3d", folder: null, fileSize: 2048 },
+    ],
+    gcodes: [{ id: FILE_ID, name: "hose-holder_PLA.gcode", folder: null, fileSize: 4096 }],
+    slas: [],
+    otherFiles: [GUIDE],
+  },
+  cad: {
+    stls: [{ id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 }],
+    gcodes: [],
+    slas: [],
+    otherFiles: [GUIDE],
+  },
+  nomesh: {
+    stls: [
+      { id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 },
+      { id: "7449063", name: "hinge.scad", folder: "CAD", fileSize: 64 },
+    ],
+    gcodes: [{ id: FILE_ID, name: "hinge_PLA.gcode", folder: null, fileSize: 4096 }],
+    slas: [],
+    otherFiles: [],
+  },
+};
+
+/** Download links for what `asked` names, from `lists`, each with the list it's in, as Printables answers. */
+function linksFor(lists: Lists, asked: { fileType: string; ids: string[] }[]) {
+  const byType: Record<string, ListedFile[]> = {
+    stl: lists.stls,
+    gcode: lists.gcodes,
+    sla: lists.slas,
+    other: lists.otherFiles,
+  };
+  const files = asked.flatMap(({ fileType, ids }) =>
+    ids.map((id) => {
+      const file = byType[fileType]?.find((one) => one.id === id);
+      assertThat(file !== undefined, `a link is asked for a file the model lists (${fileType} ${id})`);
+      return { id, fileType, link: `https://files.printables.com/media/${fileType}/${file!.name}` };
+    }),
+  );
+  return { data: { getDownloadLink: { ok: true, errors: null, output: { files } } } };
+}
+
 function handlerFor(scenario: string): FetchHandler {
   return async ({ url, json: body, headers }) => {
-    if (url.hostname === "files.printables.com") return binary(await threeMf(url.pathname));
+    if (url.hostname === "files.printables.com") {
+      return url.pathname.endsWith(".3mf")
+        ? binary(await threeMf(url.pathname))
+        : binary(Buffer.from(`bytes of ${url.pathname}\n`));
+    }
     // Its pictures, on media.printables.com, fall through to the stub's own PNG.
     if (url.href !== GRAPHQL) return undefined;
     const query = String(body?.query ?? "");
@@ -45,6 +123,8 @@ function handlerFor(scenario: string): FetchHandler {
       if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
       assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
+      const lists = LISTS[scenario];
+      if (lists) return json(linksFor(lists, asked.files as { fileType: string; ids: string[] }[]));
       assertThat(
         JSON.stringify(asked.files) === JSON.stringify([{ fileType: "stl", ids: [FILE_ID] }]),
         "the download link is asked for the model's listed file",
@@ -63,7 +143,10 @@ function handlerFor(scenario: string): FetchHandler {
     }
     if (query.includes("print(id:")) {
       assertThat(asked.id === MODEL_ID, "the model is asked by its id");
-      return json(scenario === "missing" ? { data: { print: null } } : loadFixture("printables", "model"));
+      if (scenario === "missing") return json({ data: { print: null } });
+      const recorded = loadFixture("printables", "model");
+      const lists = LISTS[scenario];
+      return json(lists ? { data: { print: { ...recorded.data.print, ...lists } } } : recorded);
     }
     return undefined;
   };
@@ -112,4 +195,109 @@ const spec: ProviderContractSpec = {
   },
 };
 
-describeProviderContract(spec);
+const ctx = describeProviderContract(spec);
+
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  /** What each download link request asked for, in turn. */
+  const linksAsked = (stub: FetchStub) =>
+    stub
+      .callsTo("api.printables.com")
+      .filter((call) => String(call.json?.query ?? "").includes("getDownloadLink"))
+      .map((call) => call.json.variables.files);
+
+  const platesOf = (printId: string) =>
+    prisma.plate.findMany({ where: { printId }, select: { filename: true }, orderBy: { position: "asc" } });
+
+  it("keeps the CAD, sliced and other files it lists beside its 3MF, their links asked once they're planned", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("files");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([{ filename: "garden-hose-holder.3mf" }]);
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "assembly.pdf", folder: "Docs", role: "SUPPORTING", importedFrom: "Docs/assembly.pdf" },
+      { filename: "hose-holder.f3d", folder: null, role: "SUPPORTING", importedFrom: "hose-holder.f3d" },
+      { filename: "hose-holder_PLA.gcode", folder: null, role: "SUPPORTING", importedFrom: "hose-holder_PLA.gcode" },
+    ]);
+    expect(res.body.skipped_files).toEqual([]);
+    expect(linksAsked(stub)).toEqual([
+      [{ fileType: "stl", ids: [FILE_ID] }],
+      [
+        { fileType: "stl", ids: ["7449062"] },
+        { fileType: "gcode", ids: [FILE_ID] },
+        { fileType: "other", ids: [GUIDE.id] },
+      ],
+    ]);
+  });
+
+  it("imports a design of only a CAD file as a model with no plates, standing on it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([]);
+    // The model's own file, which remembers its folder on the site though the model keeps it at the top.
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "assembly.pdf", folder: "Docs", role: "SUPPORTING", importedFrom: "Docs/assembly.pdf" },
+      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: "CAD/hinge.f3d" },
+    ]);
+  });
+
+  it("makes a design with no mesh of what it lists, which a repair gives back but for its CAD file", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("nomesh");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    // Its G-code is a plate; its CAD file and script are its own, kept beside the model.
+    expect(await platesOf(print.id)).toEqual([{ filename: "hinge_PLA.gcode" }]);
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "hinge.f3d", folder: "CAD", role: "SUPPORTING", importedFrom: "CAD/hinge.f3d" },
+      { filename: "hinge.scad", folder: "CAD", role: "SUPPORTING", importedFrom: null },
+    ]);
+    // A CAD file is never a plate: a repair leaves it to the model page's restore.
+    const repair = await downloadSourcedModelFiles(ctx.userId, MODEL_ID, PROVIDERS.printables.sourcedImport!);
+    try {
+      expect(repair.inputs.map((input) => input.filename).toSorted()).toEqual(["hinge.scad", "hinge_PLA.gcode"]);
+    } finally {
+      for (const input of repair.inputs) await fs.rm(input.tempFilePath!, { force: true });
+    }
+  });
+
+  it("gives lost ones back, a design's own CAD file among them, asking links for those alone", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.stub("cad");
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(linksAsked(stub)).toEqual([
+      [
+        { fileType: "stl", ids: ["7449062"] },
+        { fileType: "other", ids: [GUIDE.id] },
+      ],
+    ]);
+  });
+
+  it("keeps none with the limit Off, never asking their links", async () => {
+    await setSiteFilesLimit("off");
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("files");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([]);
+    expect(
+      res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted(),
+    ).toEqual([
+      ["Docs/assembly.pdf", "off"],
+      ["hose-holder.f3d", "off"],
+      ["hose-holder_PLA.gcode", "off"],
+    ]);
+    expect(linksAsked(stub)).toEqual([[{ fileType: "stl", ids: [FILE_ID] }]]);
+  });
+});

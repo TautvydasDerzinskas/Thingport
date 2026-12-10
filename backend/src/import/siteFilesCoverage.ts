@@ -14,7 +14,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   pixup3d: "offers",
   fab365: "offers",
   // The sites that list a design's files one by one.
-  printables: "not-yet",
+  printables: "offers",
   thangs: "not-yet",
   makerables: "not-yet",
   pinshape: "not-yet",
@@ -45,6 +45,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
  *  them again, which a site may count against the day's downloads, so it's done for one model at a time. */
 export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> = {
   thingiverse: "listed",
+  printables: "listed",
   makerworld: "zip",
   cults3d: "zip",
   toymakr3d: "zip",

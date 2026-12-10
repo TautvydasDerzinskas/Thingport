@@ -127,6 +127,9 @@ export type NewPlateInput = {
   profile?: Prisma.JsonValue | null;
   /** The folder its source kept it in (Plate.folder); untrusted, normalized here. */
   folder?: string | null;
+  /** Where a CAD file a site lists was on it (PrintFile.importedFrom), by its folders there: once a folder every file
+   *  shares is taken off (withoutSharedTop), `folder` no longer says, and a restore asks the site by this. */
+  importedFrom?: string;
 };
 
 /** A file that is a script a model can be generated from, rather than geometry to print. */
