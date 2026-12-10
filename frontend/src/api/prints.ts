@@ -88,7 +88,8 @@ export type Plate = {
   /** The provider's id of the print profile this file is; null or absent for any other file (and from an older
    *  backend). */
   profile_id?: string | null;
-  /** That profile as the model page shows it, from the detail fetch only. */
+  /** That profile as the model page shows it, from the detail fetch only. Also on a 3MF with no profile id whose slicer
+   *  saved its printer, settings or slice in it: what the file says. */
   profile?: PrintProfile | null;
   /** What kind of 3MF it is, from which the page tells which slicers get an adapted copy; null for other files, and
    *  absent from an older backend. */

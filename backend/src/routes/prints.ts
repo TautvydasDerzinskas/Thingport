@@ -48,7 +48,12 @@ import {
   type PrintFilters,
 } from "../services/printQuery";
 import { printQuality, startPrintQualityCheck } from "../services/modelQualityService";
-import { printProfilesOut, profileFillRunning, startProfileFill } from "../services/printProfileService";
+import {
+  PROFILE_FACT_PLATES,
+  printProfilesOut,
+  profileFillRunning,
+  startProfileFill,
+} from "../services/printProfileService";
 import { licenseById, PICKABLE_LICENSE_IDS } from "../services/licenseCatalog";
 import {
   afterLicenseChange,
@@ -308,8 +313,16 @@ async function readableProfiles(userId: string, printId: string) {
   });
   if (!print) throw new HttpError(404, "Print not found");
   const plates = await prisma.plate.findMany({
-    where: { printId, sourceInstanceId: { not: null } },
-    select: { id: true, sourceInstanceId: true, profile: true, updatedAt: true, storagePath: true, sourcePath: true },
+    where: { printId, ...PROFILE_FACT_PLATES },
+    select: {
+      id: true,
+      sourceInstanceId: true,
+      filename: true,
+      profile: true,
+      updatedAt: true,
+      storagePath: true,
+      sourcePath: true,
+    },
   });
   return { print, plates };
 }

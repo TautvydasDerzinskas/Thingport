@@ -1,14 +1,21 @@
 // What a print profile's own 3MF says about it: the printer and settings it was made for, its plates, and -- when the
 // designer uploaded it sliced -- each plate's time and filament. Bambu Studio and the slicers built on it (OrcaSlicer,
 // Creality Print, Elegoo Slicer, Anycubic Slicer Next, Snapmaker Orca, QIDI Studio, Flash Studio) all write the same
-// Metadata files.
+// Metadata files. A PrusaSlicer project (eufyMake Studio's too) has its settings and beds, never a slice, and a Cura
+// project its settings (printProfileCura.ts).
 
+import { parsePrusaConfig } from "../adapter/readers/prusaProject";
 import { decodeHtmlEntities } from "../utils/htmlEntities";
+import { readCuraProject } from "./printProfileCura";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { hexColor, percentText, rounded, text, type ProfileFilament } from "./printProfileFacts";
 
 const SETTINGS_LIMIT = 8 * 1024 * 1024;
 const CONFIG_LIMIT = 16 * 1024 * 1024;
+const PRUSA_CONFIG = "Metadata/Slic3r_PE.config";
+// One entry per bed since PrusaSlicer 2.9, which allows 9; one with no bed number before that.
+const PRUSA_BEDS = "Metadata/Prusa_Slicer_wipe_tower_information.xml";
+const MAX_PRUSA_BEDS = 100;
 
 export type ProfileFilePlate = {
   index: number;
@@ -37,6 +44,21 @@ export type ProfileFileFacts = {
 /** Whether a file is a project this reads: any 3MF, a sliced one too. */
 export function isProfileProject(filename: string): boolean {
   return filename.toLowerCase().endsWith(".3mf");
+}
+
+/** Whether a plate's file is read for these facts: a print profile's, and any other 3MF, which a slicer may have saved
+ *  its printer, settings and slice in. */
+export function readsProfileFacts(plate: { sourceInstanceId: string | null; filename: string }): boolean {
+  return Boolean(plate.sourceInstanceId) || isProfileProject(plate.filename);
+}
+
+/** Whether a project names the print it was set up for: its printer or settings, or a slice. A 3MF that only holds
+ *  meshes, as CAD programs write them, names none of it. */
+export function hasSlicerFacts(facts: ProfileFileFacts | null | undefined): boolean {
+  if (!facts) return false;
+  const { printer, nozzleMm, layerMm, infill, walls, supports, plates } = facts;
+  if ([printer, nozzleMm, layerMm, infill, walls, supports].some((value) => value != null)) return true;
+  return plates.some((plate) => plate.seconds != null || plate.grams != null || plate.filaments.length > 0);
 }
 
 /** The zip entry holding a plate's picture. */
@@ -118,10 +140,10 @@ function first(value: unknown): unknown {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/** "Bambu Lab A1 mini 0.4 nozzle" as just the printer, for a project that doesn't name its model. */
+/** "Bambu Lab A1 mini 0.4 nozzle", or PrusaSlicer's "Original Prusa MK4S HF0.4 nozzle", as just the printer. */
 function printerOfPreset(preset: unknown): string | null {
   const name = text(preset);
-  return name ? name.replace(/\s+\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle$/i, "").trim() || null : null;
+  return name ? name.replace(/\s+(?:HF)?\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle$/i, "").trim() || null : null;
 }
 
 type Settings = Omit<ProfileFileFacts, "plates">;
@@ -145,6 +167,36 @@ function readSettings(json: string): Settings | null {
     walls,
     supports: supports === null ? null : supports === "1" || supports.toLowerCase() === "true",
   };
+}
+
+/** PrusaSlicer's settings, by its own names. Its printer_model is a short id ("MK4S"), so its printer preset's name
+ *  comes first. */
+function readPrusaSettings(config: Record<string, string>): Settings {
+  const supports = config.support_material?.trim();
+  return {
+    printer: printerOfPreset(config.printer_settings_id) ?? text(config.printer_model),
+    // One per extruder: "0.4,0.4".
+    nozzleMm: rounded(config.nozzle_diameter?.split(/[,;]/)[0], 2),
+    layerMm: rounded(config.layer_height, 3),
+    infill: percentText(config.fill_density),
+    walls: rounded(config.perimeters),
+    supports: supports ? supports === "1" : null,
+  };
+}
+
+/** A PrusaSlicer project's beds, as plates with nothing but their numbers: it keeps no name, picture or slice of
+ *  each. */
+function prusaPlates(bedsXml: string | null): ProfileFilePlate[] {
+  const beds = bedsXml ? startTags(bedsXml, "wipe_tower_information").length : 0;
+  return Array.from({ length: Math.min(Math.max(beds, 1), MAX_PRUSA_BEDS) }, (_, at) => ({
+    index: at + 1,
+    name: null,
+    objects: null,
+    thumb: false,
+    seconds: null,
+    grams: null,
+    filaments: [],
+  }));
 }
 
 type PlateLayout = { index: number; name: string | null; objects: number };
@@ -231,6 +283,17 @@ export async function readProfileFile(filePath: string): Promise<ProfileFileFact
     return null;
   }
   const has = new Set(entries);
+  if (has.has(PRUSA_CONFIG) && !has.has("Metadata/project_settings.config")) {
+    const [config, beds] = await Promise.all([
+      readText(filePath, PRUSA_CONFIG, SETTINGS_LIMIT),
+      has.has(PRUSA_BEDS) ? readText(filePath, PRUSA_BEDS, CONFIG_LIMIT) : null,
+    ]);
+    return { ...readPrusaSettings(parsePrusaConfig(config)), plates: prusaPlates(beds) };
+  }
+  if (!has.has("Metadata/project_settings.config")) {
+    const cura = await readCuraProject(has, (entry, limit) => readText(filePath, entry, limit));
+    if (cura) return cura;
+  }
   const [settingsJson, layoutXml, sliceXml] = await Promise.all([
     has.has("Metadata/project_settings.config")
       ? readText(filePath, "Metadata/project_settings.config", SETTINGS_LIMIT)

@@ -265,7 +265,9 @@ const getModel: McpToolDefinition = {
     "file is (mesh, laser, sliced, cad, script, picture, document, archive and so on); list_model_files gives their " +
     "ids and links. A file that is one of the print profiles the model was " +
     "imported with carries `print_profile`: its name, whether the designer or the community made it, the printer, " +
-    "settings, print time in minutes, filament in grams, and its build plates. `license` is its licence as its source " +
+    "settings, print time in minutes, filament in grams, and its build plates. Any other 3MF a slicer saved its " +
+    "printer, settings or slice in carries one too, read from the file, with no name or maker; time and grams only " +
+    "when it was sliced before it was saved. `license` is its licence as its source " +
     "lists it or its owner picked: its id (SPDX where there is one), name, link, what it allows of share (pass the " +
     "files on unchanged), remix and commercial, whether it asks for credit or for remixes under the same licence, and " +
     "any terms the site or creator added; null when nothing says. Change it with edit_model. `site_links` are its " +

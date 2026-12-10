@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import JSZip from "jszip";
-import { projectFilaments, readProfileFile } from "../src/services/printProfileFile";
+import { hasSlicerFacts, projectFilaments, readProfileFile } from "../src/services/printProfileFile";
 import {
   durationSeconds,
   hexColor,
@@ -12,7 +12,8 @@ import {
   positive,
   rounded,
 } from "../src/services/printProfileFacts";
-import { profileProject } from "./helpers/profileProject";
+import { curaProject, profileProject, prusaProject } from "./helpers/profileProject";
+import { adapt3mf } from "../src/adapter";
 
 let dir: string;
 
@@ -58,6 +59,78 @@ describe("a print profile's 3MF", () => {
       [1, null, null],
       [2, null, null],
     ]);
+  });
+
+  it("reads a PrusaSlicer project's printer, settings and beds, never a slice", async () => {
+    const facts = await readProfileFile(await prusaProject(dir, "prusa.3mf"));
+    expect(facts).toMatchObject({
+      // Its preset's name, without the nozzle: printer_model is only "MK4S".
+      printer: "Original Prusa MK4S",
+      nozzleMm: 0.4,
+      layerMm: 0.2,
+      infill: "25%",
+      walls: 3,
+      supports: true,
+    });
+    expect(facts!.plates).toEqual(
+      [1, 2, 3].map((index) => ({
+        index,
+        name: null,
+        objects: null,
+        thumb: false,
+        seconds: null,
+        grams: null,
+        filaments: [],
+      })),
+    );
+    // Before 2.9 there's one bed, whatever its file says of it, and older presets name their nozzle with a space.
+    const older = await readProfileFile(
+      await prusaProject(dir, "prusa-older.3mf", { beds: 0, printer: "Original Prusa i3 MK3S & MK3S+ 0.6 nozzle" }),
+    );
+    expect(older).toMatchObject({ printer: "Original Prusa i3 MK3S & MK3S+", plates: [{ index: 1 }] });
+    expect(older!.plates).toHaveLength(1);
+  });
+
+  it("reads a Cura project's settings through its stacks, the first extruder's before the printer's", async () => {
+    const facts = await readProfileFile(await curaProject(dir, "cura.3mf"));
+    expect(facts).toEqual({
+      // Its definition's name, not the one the user gave the printer.
+      printer: "Creality Ender-3 Pro",
+      // The first extruder's variant over its definition's default; the second extruder's left alone.
+      nozzleMm: 0.6,
+      // The quality profile's, over the definition's default and the start G-code's text.
+      layerMm: 0.2,
+      // The user's change.
+      infill: "15%",
+      // A formula of only a number is one.
+      walls: 3,
+      supports: true,
+      plates: [{ index: 1, name: null, objects: null, thumb: false, seconds: null, grams: null, filaments: [] }],
+    });
+    // One that needs Cura to work out stays unknown, rather than falling back to a lower container's.
+    const formula = await readProfileFile(await curaProject(dir, "cura-formula.3mf", { wallFormula: true }));
+    expect(formula).toMatchObject({ walls: null, infill: "15%" });
+  });
+
+  it("reads Thingport's own copy for Cura, on Cura's hidden base printer, as no one's printer", async () => {
+    // The project with a mesh to copy: a tetrahedron.
+    const project = await JSZip.loadAsync(await fs.readFile(await profileProject(dir, "for-cura.3mf", "none")));
+    project.file(
+      "3D/3dmodel.model",
+      '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" ' +
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model">' +
+        '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/>' +
+        '<vertex x="0" y="0" z="10"/></vertices><triangles><triangle v1="0" v2="2" v3="1"/>' +
+        '<triangle v1="0" v2="1" v3="3"/><triangle v1="1" v2="2" v3="3"/><triangle v1="0" v2="3" v3="2"/>' +
+        '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>',
+    );
+    const copy = await adapt3mf(await project.generateAsync({ type: "uint8array" }), { output: "cura" });
+    const file = path.join(dir, "copy-for-cura.3mf");
+    await fs.writeFile(file, await copy.zip.generateAsync({ type: "nodebuffer" }));
+    const facts = await readProfileFile(file);
+    // What its UCP worked out: the layer height. Walls and infill go on each object there, not the print.
+    expect(facts).toMatchObject({ printer: null, layerMm: 0.16, infill: null, walls: null });
+    expect(hasSlicerFacts(facts)).toBe(true);
   });
 
   it("has nothing to say about a 3MF without slicer metadata, and nothing at all about a file that isn't one", async () => {
