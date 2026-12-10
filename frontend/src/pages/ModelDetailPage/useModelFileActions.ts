@@ -470,8 +470,9 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       setMissingBusy("restore");
       try {
         const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
-        onUpdated(await modelAfter(print.id, answer));
+        // What came back is known even when the model can't be read after it, which is said on its own.
         showToast(restoredToastText(answer, t));
+        await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
         // A restore the gateway gave up waiting for goes on, so what's back already is shown.
         if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);
@@ -501,8 +502,8 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       setMissingBusy("remove");
       try {
         const answer = await printsApi.removeMissingFiles(print.id, fileIds);
-        onUpdated(await modelAfter(print.id, answer));
         showToast({ message: t("models:supporting.removedMissing", { count: answer.removed.length }) });
+        await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
         // A removal whose answer was lost may have gone through, so the entries left are shown.
         if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);

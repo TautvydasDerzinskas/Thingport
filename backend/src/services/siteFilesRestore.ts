@@ -131,10 +131,13 @@ async function restoreWanted(
   wanted: readonly PrintFile[],
 ): Promise<RestoreOutcome> {
   // A zip with no mesh or laser file in it brought its CAD files as the model's own, kept beside it (importService's
-  // cadBeside) whatever the limit; with one, they were the site's other files, within it.
+  // cadBeside) whatever the limit; with one, they were the site's other files, within it. A listing site offers a CAD
+  // file as one of its other files, within the limit, whatever else the model has.
   const meshPlate = print.plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
   const own = new Set(
-    meshPlate ? [] : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
+    meshPlate || siteFilesRestoreOf(print.provider) !== "zip"
+      ? []
+      : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
   );
   const limit = siteFilesLimitBytes(await getSiteFilesLimit());
   // What the model keeps of its site's files counts against the limit, as it did when it was imported.

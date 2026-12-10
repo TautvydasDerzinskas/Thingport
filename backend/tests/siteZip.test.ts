@@ -393,8 +393,10 @@ describe("a site's zip", () => {
           .set(auth())
       ).body.broken as number;
     const before = await brokenCount(true);
-    // The second file's placing fails, after the first is in: the model stands on that one again.
-    faults.at("rename:journal.place", 2, "ENOSPC");
+    // The second file's placing fails, after the first is in: the model stands on that one again. By its place, so
+    // nothing else placing a file meanwhile shifts which one fails.
+    const second = cads.find((row) => row.filename === "b.f3d")!;
+    faults.at("rename:journal.place", 1, "ENOSPC", { path: path.join(STORAGE, second.storagePath) });
     const res = await restore(printId);
     expect(res.status).toBeGreaterThanOrEqual(500);
     const back = await prisma.printFile.findMany({ where: { printId } });

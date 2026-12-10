@@ -67,10 +67,12 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   limit less what the model keeps of its site's files. A CAD file a zip with no mesh brought is the model's own while
   the model has no mesh or laser plate: it comes back whatever the limit and doesn't count against it, as at its
   import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files it counts against the
-  limit like the rest, even when the zip brings it as a model file (`reserve`). One restore of a model runs at a time
+  limit like the rest, even when the zip brings it as a model file (`reserve`), and so does one a listing site offered.
+  One restore of a model runs at a time
   (a second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries,
   stops before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on
-  when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts`,
+  when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts` ("a CAD file a
+  listing site offered"),
   `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
   mesh in it now", "leaves nothing", "one model at a time") and each zip or listing site's contract test
   (`expectSiteFilesRestored`).
