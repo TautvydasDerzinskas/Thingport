@@ -21,7 +21,7 @@ import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
 import { BOOT_ID, STAGING } from "../src/modelFiles/staging";
-import { downloadLinkedModelFiles } from "../src/services/importService";
+import { downloadLinkedModelFiles, replaceModelFiles } from "../src/services/importService";
 import { setSiteFilesLimit } from "../src/services/settingsService";
 import { keptSiteFiles } from "./providers/contract";
 import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
@@ -171,6 +171,16 @@ describe("a site's zip", () => {
     ]);
   }, 120000);
 
+  it("puts what sits beside the design in a folder named with two spaces in a row where the design went", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Wrap  Name/keychain.stl": stl("keychain"), "Wrap  Name/README.md": "# Wrap\n" })),
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
+    ]);
+  }, 120000);
+
   it("never keeps a zip inside it whose files came out as the model's own", async () => {
     const { printId, skipped } = await importDesign(
       serveRawZip(
@@ -223,6 +233,18 @@ describe("a site's zip", () => {
     ).toEqual([
       ["design.f3d", true],
       ["model.scad", false],
+    ]);
+  }, 120000);
+
+  it("with no mesh in it, keeps the folders of a script at the top that a zip within, holding the CAD file, keeps", async () => {
+    const parts = await zipOf({ "design.f3d": "fusion design" });
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "wrap/model.scad": "cube(5);\n", "parts.zip": parts, "wrap/README.md": "# Wrap\n" })),
+    );
+    expect((await keptSiteFiles(printId)).map(({ filename, folder }) => [filename, folder])).toEqual([
+      ["README.md", "wrap"],
+      ["design.f3d", "parts"],
+      ["model.scad", "wrap"],
     ]);
   }, 120000);
 
@@ -349,6 +371,29 @@ describe("a site's zip", () => {
     expect((await first).body.restored).toEqual([readme.id]);
     // Done, it can be asked again.
     expect((await restore(printId)).status).toBe(200);
+  }, 120000);
+
+  it("repairs a model with no plates into its script's own row, in the folder the import gave it", async () => {
+    const designId = serveRawZip(await zipOf({ "bundle/box.scad": "cube(10);\n", "other/case.fcstd": "freecad" }));
+    const { printId } = await importDesign(designId);
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "box.scad" } });
+    expect(script.folder).toBe("bundle");
+    for (const row of await prisma.printFile.findMany({ where: { printId } })) {
+      await fs.rm(path.join(STORAGE, row.storagePath), { force: true });
+    }
+    const url = `https://makerworld.com/en/models/${designId}-raw`;
+    const files = await downloadLinkedModelFiles(
+      url,
+      { url, makerworld_cookie: "token=test-bearer" },
+      { plateless: true },
+    );
+    expect(files.inputs.map(({ filename, folder }) => [filename, folder])).toEqual([["box.scad", "bundle"]]);
+    const { userId } = await prisma.print.findUniqueOrThrow({ where: { id: printId }, select: { userId: true } });
+    expect(await replaceModelFiles(userId, printId, files)).not.toBeNull();
+    const after = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "box.scad" } });
+    expect([after.id, after.folder]).toEqual([script.id, "bundle"]);
+    expect(await fs.readFile(path.join(STORAGE, after.storagePath), "utf8")).toBe("cube(10);\n");
+    expect(await stagedZips()).toEqual([]);
   }, 120000);
 
   it("with no mesh in it, makes plates of its sliced files", async () => {
