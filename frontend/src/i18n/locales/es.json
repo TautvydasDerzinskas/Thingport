@@ -7256,7 +7256,7 @@
       "removeMissingOne": "La entrada de {{name}} se quita del modelo. Su archivo ya no está.",
       "removeMissingConfirm": "Entradas sin archivo: {{count}}. Se quitan del modelo.",
       "removedMissing": "Entradas quitadas: {{count}}",
-      "removeMissingKeeps": "Las entradas de los archivos en los que se basa el modelo se quedan mientras falten todos, para que la reparación de la biblioteca pueda volver a descargarlos.",
+      "removeMissingKeeps": "Si esto quita todos los archivos en los que se basa el modelo, sus entradas se quedan, para que la reparación de la biblioteca pueda volver a descargarlos.",
       "keptMissing": "Conservadas para la reparación de la biblioteca: {{count}}",
       "restored": "Archivos restaurados: {{count}}",
       "notRestored": "Sin restaurar ({{reason}}): {{names}}",

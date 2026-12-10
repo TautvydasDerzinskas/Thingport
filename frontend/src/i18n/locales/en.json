@@ -7003,7 +7003,7 @@
       "removeMissingOne": "The entry for {{name}} is removed from the model. Its file is already gone.",
       "removeMissingConfirm": "Entries whose files are missing: {{count}}. They're removed from the model.",
       "removedMissing": "Entries removed: {{count}}",
-      "removeMissingKeeps": "The files the model stands on keep their entries while all of them are missing, so the library repair can fetch them again.",
+      "removeMissingKeeps": "If this removes every file the model stands on, those entries are kept, so the library repair can fetch them again.",
       "keptMissing": "Kept for the library repair: {{count}}",
       "restored": "Files restored: {{count}}",
       "notRestored": "Not restored ({{reason}}): {{names}}",
