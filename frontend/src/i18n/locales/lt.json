@@ -3234,7 +3234,7 @@
           "upload": "Įkelti",
           "onServer": "Ji jau šiame serveryje",
           "drop": "Numeskite seno egzemplioriaus duomenų bazės kopiją čia arba spustelėkite ir pasirinkite",
-          "dropHelp": "Padaryta su pg_dump -Fc, prieš tai sustabdžius seno egzemplioriaus backend, kad po jos niekas nepasikeistų. Per žiniatinklio serverį keliauja iki 512 MB, didesnę padėkite į serverį.",
+          "dropHelp": "Padaryta su pg_dump -Fc, prieš tai sustabdžius seno egzemplioriaus backend, kad po jos niekas nepasikeistų. Per žiniatinklio serverį pagal numatytuosius nustatymus keliauja iki 512 MB (UPLOAD_MAX_MB), didesnę padėkite į serverį.",
           "uploading": "Įkeliama: {{percent}} %",
           "dumpPath": "Kopijos kelias šiame serveryje",
           "folder": "Jo saugyklos aplankas, kaip jį mato šis serveris",
@@ -3963,7 +3963,6 @@
       "subtitle": "Svetainės, iš kurių importuojate modelius. Spustelėkite dešiniuoju pelės mygtuku, kad prijungtumėte, atjungtumėte ar sužinotumėte daugiau.",
       "connected": "Prijungta",
       "publishOn": "Skelbti galima",
-      "publishGrab": "Skelbimas: atidarykite {{site}} prisijungę su Thingport Grab arba pridėkite prisijungimą per šį meniu",
       "publishConnect": "Skelbimas: prijunkite savo {{site}} paskyrą",
       "connectedSites": "Prijungta · {{sites}}",
       "notConnected": "Neprijungta",
@@ -4920,14 +4919,38 @@
       },
       "panels": {
         "label": "Skydeliai",
-        "features": "Objektai / Plokštės",
         "properties": "Savybės",
         "hide": "Slėpti: {{panel}}",
         "show": "Rodyti: {{panel}}",
         "resize": "Keisti plotį: {{panel}}",
         "resizeHint": "Vilkite, kad pakeistumėte plotį. Dukart spustelėkite – numatytasis plotis.",
         "print": "Spausdinimas",
-        "rightPanel": "Savybės / Spausdinimas"
+        "resizeHeight": "Keisti aukštį: {{panel}}",
+        "resizeHeightHint": "Vilkite, kad pakeistumėte aukštį. Dukart spustelėkite – numatytasis aukštis.",
+        "split": "Keisti dydį: {{above}} ir {{below}}",
+        "rails": {
+          "left": "Kairės skydeliai",
+          "right": "Dešinės skydeliai",
+          "bottom": "Apačios skydeliai"
+        },
+        "dragHint": "Nuvilkite į kitą juostą arba ant vaizdo, kad plūduriuotų",
+        "windowHint": "Vilkite, kad perkeltumėte, arba ant juostos, kad prisegtumėte",
+        "pin": "Prisegti prie juostos",
+        "unpin": "Atsegti: atverti virš vaizdo",
+        "options": "{{panel}}: parinktys",
+        "modes": {
+          "docked": "Prisegtas prie juostos",
+          "peek": "Atverti virš vaizdo",
+          "floating": "Plūduriuojantis"
+        },
+        "moveTo": {
+          "left": "Kairė juosta",
+          "right": "Dešinė juosta",
+          "bottom": "Apatinė juosta"
+        },
+        "reset": "Atkurti išdėstymą",
+        "dropHere": "Paleiskite čia",
+        "dropFloat": "Paleiskite, kad plūduriuotų čia"
       },
       "viewCube": {
         "label": "Vaizdo kubas: spustelėkite sieną, briauną ar kampą, kad žiūrėtumėte iš ten, vilkite jį, kad pasuktumėte vaizdą",
@@ -5278,8 +5301,6 @@
         "noUnit": "Nėra",
         "unit": "Vienetas",
         "unitOf": "{{name}} vienetas",
-        "pin": "Prisegti prie Savybių",
-        "unpin": "Rodyti virš vaizdo",
         "more": "Daugiau: {{name}}"
       },
       "check": {
@@ -8640,7 +8661,6 @@
       "connect": {
         "publish": {
           "title": "Įklijuokite Printables prisijungimą",
-          "paste": "Įklijuoti prisijungimą skelbimui",
           "save": "Išsaugoti",
           "placeholder": "Prisijungusio printables.com užklausos Cookie antraštė",
           "steps": [
@@ -8651,15 +8671,19 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables prijungta iš karto: nereikia paskyros ar rakto."
+        "notConnected": "Jos failams reikia jūsų prisijungimo: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir jį įklijuokite.",
+        "expired": "Jūsų prisijungimas nebegalioja: atverkite printables.com prisijungę su Thingport Grab arba dukart spustelėkite plytelę ir įklijuokite naują.",
+        "expiredStatus": "Prisijungimas nebegalioja",
+        "disabledReason": "Printables: atverkite printables.com prisijungę su Thingport Grab arba įklijuokite prisijungimą skiltyje Konfigūracija → Šaltiniai"
       },
       "about": {
         "summary": "Nemokama Prusa Research modelių saugykla, anksčiau vadinta PrusaPrinters, su konkursais ir Prusameters apdovanojimais. Jos failai tinka bet kuriam spausdintuvui.",
-        "signIn": "Importavimui nieko jungti nereikia. Skelbimui naudojamas jūsų prisijungimas, kurį nusiunčia Thingport Grab.",
-        "grab": "Reikia tik jūsų privačioms kolekcijoms ir pamėgtiems modeliams, kuriuos Printables rodo tik jums.",
+        "signIn": "Failams ir skelbimui reikia jūsų prisijungimo, kurį Thingport Grab nusiunčia, kai naršote Printables. Jis galioja apie dvi valandas.",
+        "grab": "Nusiunčia prisijungimą, kurio reikia failams, ir skaito jūsų privačias kolekcijas bei pamėgtus modelius, kuriuos Printables rodo tik jums.",
         "setup": [
-          "Nieko nustatyti nereikia: įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Thingport Grab.",
-          "Privačioms kolekcijoms ir pamėgtiems modeliams atverkite Printables prisijungę, su Thingport Grab."
+          "Atverkite Printables prisijungę, su Thingport Grab: jis nusiųs jūsų prisijungimą, kuris galioja apie dvi valandas.",
+          "Tada įklijuokite Printables nuorodą arba importuokite iš jos puslapio su Grab.",
+          "Be Grab: spustelėkite Printables dešiniuoju mygtuku skiltyje Konfigūracija → Šaltiniai ir įklijuokite prisijungimą."
         ]
       },
       "admin": {

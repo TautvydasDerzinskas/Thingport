@@ -111,6 +111,7 @@ services:
       - PGID=${PGID:-1000}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -141,6 +142,9 @@ services:
   frontend:
     image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
     restart: unless-stopped
+    environment:
+      # The most one upload may carry, in MB. The backend reads the same setting as its cap on one file.
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
     ports:
       - "${WEB_PORT:-80}:80"
     depends_on:
@@ -181,6 +185,8 @@ PUBLIC_URL=
 AUTH_TOKEN_TTL=43200
 # how long a browser stays signed in without being used, in seconds (0 = off); until set in Administration -> Auth
 # REMEMBER_SESSION_TTL=2592000
+# the most one upload may carry, in MB (one file, or all of a model's files); a reverse proxy in front must allow as much
+UPLOAD_MAX_MB=512
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_SECURE=false

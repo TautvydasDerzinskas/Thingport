@@ -21,7 +21,7 @@ describe("renewing the Printables sign-in", () => {
     vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("renews it in the browser and sends it on only while a run of the instance's waits for it", async () => {
+  it("renews it in the browser and sends it on only while the instance wants one", async () => {
     apiCall.mockResolvedValue({ status: "expired", wanted: true });
     await renewPrintablesIfWanted();
     expect(apiCall).toHaveBeenCalledWith("GET", "/providers/printables/connection/publish");
@@ -29,14 +29,16 @@ describe("renewing the Printables sign-in", () => {
       "https://www.printables.com/auth/refresh",
       expect.objectContaining({ method: "POST", credentials: "include" }),
     );
-    expect(syncSession).toHaveBeenCalledWith("printables");
+    // The browser's as it was, then the renewed one.
+    expect(syncSession.mock.calls).toEqual([["printables"], ["printables"]]);
 
     fetchMock.mockClear();
     syncSession.mockClear();
     apiCall.mockResolvedValue({ status: "connected", wanted: false });
     await renewPrintablesIfWanted();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(syncSession).not.toHaveBeenCalled();
+    // Only the browser's own, which goes on if the site renewed it since.
+    expect(syncSession.mock.calls).toEqual([["printables"]]);
   });
 
   it("leaves an instance that can't say alone, and a renewal Printables turned down", async () => {
@@ -44,9 +46,10 @@ describe("renewing the Printables sign-in", () => {
     await renewPrintablesIfWanted();
     expect(fetchMock).not.toHaveBeenCalled();
 
+    syncSession.mockClear();
     apiCall.mockResolvedValue({ wanted: true });
     fetchMock.mockResolvedValue(new Response(null, { status: 403 }));
     await renewPrintablesIfWanted();
-    expect(syncSession).not.toHaveBeenCalled();
+    expect(syncSession.mock.calls).toEqual([["printables"]]);
   });
 });

@@ -3186,7 +3186,7 @@
           "upload": "Le téléverser",
           "onServer": "Il est déjà sur ce serveur",
           "drop": "Déposez ici le dump de la base de données de l’ancienne instance, ou cliquez pour le choisir",
-          "dropHelp": "Fait avec pg_dump -Fc, une fois le backend de l’ancienne instance arrêté, pour que rien ne change ensuite. Jusqu’à 512 Mo passent par le serveur web ; déposez-en un plus gros sur le serveur.",
+          "dropHelp": "Fait avec pg_dump -Fc, une fois le backend de l’ancienne instance arrêté, pour que rien ne change ensuite. Par défaut, jusqu’à 512 Mo passent par le serveur web (UPLOAD_MAX_MB) ; déposez-en un plus gros sur le serveur.",
           "uploading": "Téléversement : {{percent}} %",
           "dumpPath": "Chemin du dump sur ce serveur",
           "folder": "Son dossier de stockage, tel que ce serveur le voit",
@@ -3865,7 +3865,6 @@
       "subtitle": "Les sites depuis lesquels vous importez des modèles. Faites un clic droit sur l’un d’eux pour le connecter ou le déconnecter.",
       "connected": "Connecté",
       "publishOn": "La publication fonctionne",
-      "publishGrab": "Publication : ouvrez {{site}} connecté avec Thingport Grab, ou ajoutez la connexion depuis ce menu",
       "publishConnect": "Publication : connectez votre compte {{site}}",
       "connectedSites": "Connecté · {{sites}}",
       "notConnected": "Non connecté",
@@ -4817,14 +4816,38 @@
       },
       "panels": {
         "label": "Panneaux",
-        "features": "Objets / Plateaux",
         "properties": "Propriétés",
         "hide": "Masquer {{panel}}",
         "show": "Afficher {{panel}}",
         "resize": "Redimensionner {{panel}}",
         "resizeHint": "Faites glisser pour redimensionner. Double-cliquez pour la largeur par défaut.",
         "print": "Impression",
-        "rightPanel": "Propriétés / Impression"
+        "resizeHeight": "Redimensionner la hauteur de {{panel}}",
+        "resizeHeightHint": "Faites glisser pour redimensionner. Double-cliquez pour la hauteur par défaut.",
+        "split": "Redimensionner {{above}} et {{below}}",
+        "rails": {
+          "left": "Panneaux de gauche",
+          "right": "Panneaux de droite",
+          "bottom": "Panneaux du bas"
+        },
+        "dragHint": "Faites glisser vers une autre barre, ou sur la vue pour le faire flotter",
+        "windowHint": "Faites glisser pour déplacer, ou sur une barre pour l’ancrer",
+        "pin": "Épingler à côté de la barre",
+        "unpin": "Désépingler : ouvrir au-dessus de la vue",
+        "options": "Options de {{panel}}",
+        "modes": {
+          "docked": "Épinglé à côté de la barre",
+          "peek": "Ouvrir au-dessus de la vue",
+          "floating": "Flottant"
+        },
+        "moveTo": {
+          "left": "Barre de gauche",
+          "right": "Barre de droite",
+          "bottom": "Barre du bas"
+        },
+        "reset": "Réinitialiser la disposition",
+        "dropHere": "Déposer ici",
+        "dropFloat": "Déposer pour le faire flotter ici"
       },
       "viewCube": {
         "label": "Cube de vue : cliquez sur une face, une arête ou un coin pour regarder de là, faites-le glisser pour tourner la vue",
@@ -5175,8 +5198,6 @@
         "noUnit": "Aucune",
         "unit": "Unité",
         "unitOf": "Unité de {{name}}",
-        "pin": "Épingler à côté des Propriétés",
-        "unpin": "Faire flotter au-dessus de la vue",
         "more": "Plus pour {{name}}"
       },
       "check": {
@@ -8463,7 +8484,6 @@
       "connect": {
         "publish": {
           "title": "Collez la connexion Printables",
-          "paste": "Coller la connexion pour publier",
           "save": "Enregistrer",
           "placeholder": "L'en-tête Cookie d'une requête printables.com connectée",
           "steps": [
@@ -8474,15 +8494,19 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables est connecté par défaut : il ne nécessite ni compte ni clé."
+        "notConnected": "Ses fichiers nécessitent votre connexion : ouvrez printables.com en étant connecté avec Thingport Grab, ou double-cliquez sur la vignette pour la coller.",
+        "expired": "Votre connexion a expiré : ouvrez printables.com en étant connecté avec Thingport Grab, ou double-cliquez sur la vignette pour en coller une nouvelle.",
+        "expiredStatus": "Connexion expirée",
+        "disabledReason": "Printables : ouvrez printables.com en étant connecté avec Thingport Grab, ou collez votre connexion dans Configuration → Fournisseurs"
       },
       "about": {
         "summary": "Le dépôt de modèles gratuit de Prusa Research, anciennement PrusaPrinters, avec des concours et des récompenses Prusameters. Ses fichiers fonctionnent sur toutes les imprimantes.",
-        "signIn": "Rien à connecter pour les imports. La publication utilise votre connexion, que Thingport Grab envoie.",
-        "grab": "Nécessaire uniquement pour vos collections privées et vos « J’aime », que Printables ne montre qu’à vous.",
+        "signIn": "Ses fichiers et la publication nécessitent votre connexion, que Thingport Grab envoie pendant que vous parcourez Printables. Elle dure environ deux heures.",
+        "grab": "Envoie la connexion dont ses fichiers ont besoin, et lit vos collections privées et vos « J’aime », que Printables ne montre qu’à vous.",
         "setup": [
-          "Rien à configurer : collez un lien Printables, ou importez depuis sa page avec Thingport Grab.",
-          "Pour vos collections privées et vos « J’aime », visitez Printables en étant connecté, avec Thingport Grab."
+          "Visitez Printables en étant connecté, avec Thingport Grab : il envoie votre connexion, qui dure environ deux heures.",
+          "Collez ensuite un lien Printables, ou importez depuis sa page avec Grab.",
+          "Sans Grab : faites un clic droit sur Printables dans Configuration → Fournisseurs et collez la connexion."
         ]
       },
       "admin": {

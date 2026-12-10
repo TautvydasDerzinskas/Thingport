@@ -8,7 +8,7 @@ how to connect it:
 <!-- Written by scripts/sync-providers.mjs from providers/: change it there. -->
 
 - <img src="assets/providers/makerworld.svg" alt="" width="18" height="18" align="absmiddle"> [MakerWorld](providers/makerworld.md) -- your own session cookie; Thingport Grab connects it for you.
-- <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md) -- works out of the box.
+- <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md) -- your own sign-in, for the files, which Thingport Grab sends; its models read without one.
 - <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md) -- one App Token, set by an admin, or each user's own account.
 - <img src="assets/providers/myminifactory.svg" alt="" width="18" height="18" align="absmiddle"> [MyMiniFactory](providers/myminifactory.md) -- one API key, set by an admin; your own sign-in for paid models.
 - <img src="assets/providers/snapmaker-space.svg" alt="" width="18" height="18" align="absmiddle"> [Snapmaker Space](providers/snapmaker-space.md) -- your own sign-in, which only Thingport Grab keeps alive.
@@ -46,7 +46,7 @@ badge, shows the same in short.
 | Provider                                                                                                                                         | Sign-in                               | Thingport Grab | FlareSolverr | Collections            | Likes | Sync | Print profiles |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | -------------- | ------------ | ---------------------- | ----- | ---- | -------------- |
 | <img src="assets/providers/makerworld.svg" alt="" width="18" height="18" align="absmiddle"> [MakerWorld](providers/makerworld.md)                | Your cookie                           | Recommended    | Optional     | ✓                      |       | ✓    | ✓              |
-| <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md)                | None                                  | Optional¹      | Recommended  | ✓                      | ✓¹    | ✓    |                |
+| <img src="assets/providers/printables.svg" alt="" width="18" height="18" align="absmiddle"> [Printables](providers/printables.md)                | Yours, for the files                  | Recommended¹   | Recommended  | ✓                      | ✓¹    | ✓    |                |
 | <img src="assets/providers/thingiverse.svg" alt="" width="18" height="18" align="absmiddle"> [Thingiverse](providers/thingiverse.md)             | Admin's App Token or own account      | Optional       | Recommended  | ✓                      | ✓     | ✓    |                |
 | <img src="assets/providers/myminifactory.svg" alt="" width="18" height="18" align="absmiddle"> [MyMiniFactory](providers/myminifactory.md)       | Admin's API key, yours for paid       | Optional       | Recommended  | ✓                      |       | ✓    |                |
 | <img src="assets/providers/snapmaker-space.svg" alt="" width="18" height="18" align="absmiddle"> [Snapmaker Space](providers/snapmaker-space.md) | Yours, for a day                      | Recommended²   |              | Bookmarks              | ✓     | ✓    | ✓              |
@@ -71,7 +71,7 @@ badge, shows the same in short.
 | <img src="assets/providers/youmagine.svg" alt="" width="18" height="18" align="absmiddle"> [YouMagine](providers/youmagine.md)                   | Yours, for the files                  | Recommended    |              | Wishlist               |       | ✓    |                |
 | <img src="assets/providers/redpah.svg" alt="" width="18" height="18" align="absmiddle"> [Redpah](providers/redpah.md)                            | Only for likes and bought models      | Recommended    |              |                        | ✓     | ✓    |                |
 
-1. Your private Printables collections and your likes are read by Grab, while you're on Printables.
+1. Printables hands a model's files to signed-in users only, and Grab sends your two-hour sign-in as you browse it. It also reads your private collections and likes there.
 2. Snapmaker's sign-in lasts a day and only Grab renews it; without Grab you paste a new one every day.
 3. Cults3D's files need your browser's Cloudflare clearance, and Thingport on the same IP address as that browser.
 4. A gallery item that is a CAD project, rather than a library part, has no stored mesh: OwlCAD's editor builds its file, so Thingport Grab exports it on owlcad.com.

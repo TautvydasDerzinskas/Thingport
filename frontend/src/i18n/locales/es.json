@@ -3186,7 +3186,7 @@
           "upload": "Subirlo",
           "onServer": "Ya está en este servidor",
           "drop": "Suelta aquí el volcado de la base de datos de la instancia antigua o haz clic para elegirlo",
-          "dropHelp": "Hecho con pg_dump -Fc, con el backend de la instancia antigua ya detenido, para que nada cambie después. Por el servidor web pasan hasta 512 MB; deja uno más grande en el servidor.",
+          "dropHelp": "Hecho con pg_dump -Fc, con el backend de la instancia antigua ya detenido, para que nada cambie después. Por el servidor web pasan hasta 512 MB por defecto (UPLOAD_MAX_MB); deja uno más grande en el servidor.",
           "uploading": "Subiendo: {{percent}} %",
           "dumpPath": "Ruta del volcado en este servidor",
           "folder": "Su carpeta de almacenamiento, tal como la ve este servidor",
@@ -3852,7 +3852,6 @@
       "subtitle": "Los sitios desde los que importas modelos. Haz clic derecho en uno para conectarlo o desconectarlo.",
       "connected": "Conectado",
       "publishOn": "Publicar funciona",
-      "publishGrab": "Publicar: abre {{site}} con la sesión iniciada y Thingport Grab, o añade el inicio de sesión desde este menú",
       "publishConnect": "Publicar: conecta tu cuenta de {{site}}",
       "connectedSites": "Conectado · {{sites}}",
       "notConnected": "No conectado",
@@ -4804,14 +4803,38 @@
       },
       "panels": {
         "label": "Paneles",
-        "features": "Objetos / Placas",
         "properties": "Propiedades",
         "hide": "Ocultar {{panel}}",
         "show": "Mostrar {{panel}}",
         "resize": "Cambiar el ancho de {{panel}}",
         "resizeHint": "Arrastra para cambiar el ancho. Doble clic para el ancho predeterminado.",
         "print": "Impresión",
-        "rightPanel": "Propiedades / Impresión"
+        "resizeHeight": "Cambiar el alto de {{panel}}",
+        "resizeHeightHint": "Arrastra para cambiar el alto. Doble clic para el alto predeterminado.",
+        "split": "Cambiar el tamaño de {{above}} y {{below}}",
+        "rails": {
+          "left": "Paneles de la izquierda",
+          "right": "Paneles de la derecha",
+          "bottom": "Paneles de abajo"
+        },
+        "dragHint": "Arrastra a otra barra, o sobre la vista para que flote",
+        "windowHint": "Arrastra para moverlo, o a una barra para acoplarlo",
+        "pin": "Fijar junto a la barra",
+        "unpin": "Desfijar: abrir sobre la vista",
+        "options": "Opciones de {{panel}}",
+        "modes": {
+          "docked": "Fijado junto a la barra",
+          "peek": "Abrir sobre la vista",
+          "floating": "Flotante"
+        },
+        "moveTo": {
+          "left": "Barra izquierda",
+          "right": "Barra derecha",
+          "bottom": "Barra inferior"
+        },
+        "reset": "Restablecer la disposición",
+        "dropHere": "Suelta aquí",
+        "dropFloat": "Suelta para que flote aquí"
       },
       "viewCube": {
         "label": "Cubo de vista: haz clic en una cara, arista o esquina para mirar desde ahí, arrástralo para girar la vista",
@@ -5162,8 +5185,6 @@
         "noUnit": "Ninguna",
         "unit": "Unidad",
         "unitOf": "Unidad de {{name}}",
-        "pin": "Fijar junto a Propiedades",
-        "unpin": "Flotar sobre la vista",
         "more": "Más para {{name}}"
       },
       "check": {
@@ -8450,7 +8471,6 @@
       "connect": {
         "publish": {
           "title": "Pega el inicio de sesión de Printables",
-          "paste": "Pegar inicio de sesión para publicar",
           "save": "Guardar",
           "placeholder": "La cabecera Cookie de una petición a printables.com con la sesión iniciada",
           "steps": [
@@ -8461,15 +8481,19 @@
         }
       },
       "status": {
-        "alwaysConnected": "Printables está conectado por defecto: no necesita cuenta ni clave."
+        "notConnected": "Sus archivos necesitan tu inicio de sesión: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegarlo.",
+        "expired": "Tu inicio de sesión ha caducado: abre printables.com con la sesión iniciada y Thingport Grab, o haz doble clic en el mosaico para pegar uno nuevo.",
+        "expiredStatus": "Inicio de sesión caducado",
+        "disabledReason": "Printables: abre printables.com con la sesión iniciada y Thingport Grab, o pega tu inicio de sesión en Configuración → Proveedores"
       },
       "about": {
         "summary": "El repositorio gratuito de modelos de Prusa Research, antes PrusaPrinters, con concursos y recompensas Prusameters. Sus archivos funcionan en cualquier impresora.",
-        "signIn": "No hay nada que conectar para importar. Publicar usa tu inicio de sesión, que envía Thingport Grab.",
-        "grab": "Solo hace falta para tus colecciones privadas y me gusta, que Printables solo te muestra a ti.",
+        "signIn": "Sus archivos y publicar necesitan tu inicio de sesión, que Thingport Grab envía mientras navegas por Printables. Dura unas dos horas.",
+        "grab": "Envía el inicio de sesión que necesitan sus archivos y lee tus colecciones privadas y me gusta, que Printables solo te muestra a ti.",
         "setup": [
-          "Nada que configurar: pega un enlace de Printables o importa desde su página con Thingport Grab.",
-          "Para tus colecciones privadas y me gusta, visita Printables con la sesión iniciada y Thingport Grab."
+          "Visita Printables con la sesión iniciada y Thingport Grab: envía tu inicio de sesión, que dura unas dos horas.",
+          "Después pega un enlace de Printables o importa desde su página con Grab.",
+          "Sin Grab: haz clic derecho en Printables en Configuración → Proveedores y pega el inicio de sesión."
         ]
       },
       "admin": {

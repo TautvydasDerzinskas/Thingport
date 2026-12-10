@@ -1,7 +1,7 @@
 {
   "version": "1.9.0",
   "title": "Publish to ten sites, straight from your library",
-  "summary": "Thingport 1.9.0 brings a new Publishing feature: send a model from your library to MakerWorld, Printables, Thingiverse and seven more sites, without leaving your Thingport instance. Connected instances now share their public chat rooms, you can add your own supporting files to any model, and Thingport imports from two more sites, YouMagine and Redpah. Plus a record of what you've printed, print requests in the Print queue tool, photo-like pictures of your models, and a fix that makes your dashboard changes stick.",
+  "summary": "Thingport 1.9.0 brings a new Publishing feature: send a model from your library to MakerWorld, Printables, Thingiverse and seven more sites, without leaving your Thingport instance. Connected instances now share their public chat rooms, you can add your own supporting files to any model, and Thingport imports from two more sites, YouMagine and Redpah. Plus a record of what you've printed, print requests in the Print queue tool, photo-like pictures of your models, and fixes that make your dashboard changes stick and bring Printables imports back.",
   "video": {
     "youtube": "gQFdMiqJbfM",
     "title": "What's new in Thingport 1.9.0",
@@ -16,6 +16,7 @@
     "lars-solberg",
     "michaelfox",
     "parkerreno",
+    "pleasantone",
     "popy2k14",
     "SeoliteQ"
   ],
@@ -125,6 +126,13 @@
       "title": "Dashboard changes that stick",
       "description": "Every new account starts on the dashboard's Homepage template, and it couldn't be saved: a panel you added, moved or removed was back after a reload, without a word. Now every change saves, and if a save ever fails, Thingport tells you.",
       "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/features/dashboard.md"
+    },
+    {
+      "type": "fix",
+      "highlight": true,
+      "title": "Printables imports work again",
+      "description": "Printables now hands its files only to signed-in users, which stopped every import from it. Thingport now uses your own Printables sign-in, sent by the Thingport Grab extension: stay signed in on printables.com and retry.",
+      "url": "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/providers/printables.md"
     },
     {
       "type": "feature",

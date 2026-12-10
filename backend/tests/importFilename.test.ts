@@ -103,12 +103,12 @@ describe("parseContentDisposition with already-decoded input", () => {
 describe("modelUpload", () => {
   it("decodes a browser's raw UTF-8 multipart filename as UTF-8, not Latin-1", async () => {
     const app = express();
-    app.post("/upload", modelUpload.single("file"), (req, res) => {
-      res.json({ name: normalizeFileName(req.file?.originalname) });
+    app.post("/upload", modelUpload.array("files"), (req, res) => {
+      res.json({ name: normalizeFileName((req.files as Express.Multer.File[])[0]?.originalname) });
     });
     const res = await request(app)
       .post("/upload")
-      .attach("file", Buffer.from("solid x\nendsolid x\n"), { filename: "哨子.stl", contentType: "model/stl" });
+      .attach("files", Buffer.from("solid x\nendsolid x\n"), { filename: "哨子.stl", contentType: "model/stl" });
     expect(res.status).toBe(200);
     expect(res.body.name).toBe("哨子.stl");
   });

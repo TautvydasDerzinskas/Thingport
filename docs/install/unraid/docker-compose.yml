@@ -53,6 +53,7 @@ services:
       - PGID=${PGID:-100}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -85,6 +86,9 @@ services:
   frontend:
     image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
     restart: unless-stopped
+    environment:
+      # The most one upload may carry, in MB. The backend reads the same setting as its cap on one file.
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
     ports:
       - "${WEB_PORT:-80}:80"
     depends_on:

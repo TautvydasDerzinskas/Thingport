@@ -36,7 +36,7 @@ Thingport imports from can be synced except OwlCAD, which has no collections or 
 | Site            | What syncs                                    | What it needs                                                                                             |
 | --------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | MakerWorld      | Collections, private ones too                 | Your session cookie, to import models and to read a private collection                                    |
-| Printables      | Collections; your private ones and likes too  | Nothing; [Grab for the private ones and likes](#private-printables-collections-and-your-printables-likes) |
+| Printables      | Collections; your private ones and likes too  | Your sign-in for the files, which [Grab sends](#private-printables-collections-and-your-printables-likes) |
 | Thingiverse     | Collections, and anyone's likes               | The admin's App Token                                                                                     |
 | MyMiniFactory   | Collections, less their paid models           | The admin's API key                                                                                       |
 | Snapmaker Space | Your likes and bookmarks                      | Your sign-in, which only Grab keeps fresh                                                                 |
@@ -108,7 +108,8 @@ Printables shows these to you alone, so Thingport can't read them on its own. Wi
 where you're signed in to Printables, Grab reads them while you're on Printables, at most once an hour, and sends them to
 your Thingport instance. They then show up in **Browse** too, your likes as **Liked models**, and sync like any other
 collection, except that new models come in after your next visit to Printables rather than on a schedule. Sync one
-before Grab has read it, and its models come in on that next visit.
+before Grab has read it, and its models come in on that next visit. Grab also sends your Printables sign-in from that
+browser, which every Printables sync needs for the files.
 
 ## Turn sync on with Thingport Grab
 

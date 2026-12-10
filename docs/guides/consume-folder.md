@@ -80,7 +80,7 @@ and the notification says how many files ended up there. That covers:
 - files that can't be a model on their own, like a loose `notes.txt` or a picture (in "each folder is one model"
   mode, such files inside a model's folder are attached instead)
 - ZIPs that are damaged or not really ZIPs
-- files over the size limit, 512 MB per file by default (`IMPORT_MAX_MB`)
+- files over the size limit, 512 MB per file by default (`UPLOAD_MAX_MB`, see [size limit](upload-files.md#size-limit))
 - glTF scenes that can't be packed because a file they name is missing. The scene goes in with the files it names,
   under the same paths, or in a folder of its own named after it when those places are taken
 

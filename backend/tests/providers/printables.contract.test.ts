@@ -1,6 +1,7 @@
 import { vi } from "vitest";
+import { printablesConnectionState, setPrintablesSession } from "../../src/providers/printables/session";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { assertThat, binary, json, loadFixture, threeMf, type FetchHandler } from "./support";
+import { assertThat, binary, json, loadFixture, text, threeMf, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -11,9 +12,10 @@ vi.mock("node:dns/promises", () => ({
   },
 }));
 
-// Printables end to end: its public GraphQL API answers everything without a sign-in, a model's files through download
-// links it hands out per request. Answers are the recorded shapes in fixtures/providers/printables (its own suites'
-// printablesImport and printablesCollection).
+// Printables end to end: its public GraphQL API answers everything without a sign-in but a model's files, which come
+// through download links it hands out per request to a signed-in user (the access token as a Bearer one); signed out it
+// wants a Turnstile token only a browser makes. Answers are the recorded shapes in fixtures/providers/printables (its
+// own suites' printablesImport and printablesCollection).
 
 const GRAPHQL = "https://api.printables.com/graphql/";
 const MODEL_ID = "1786545";
@@ -22,8 +24,15 @@ const COLLECTION_ID = "2348006";
 const FILE_ID = "7449061";
 const COLLECTION_URL = `https://www.printables.com/@joshuaargh/collections/${COLLECTION_ID}`;
 
+/** A made-up access token, good for an hour, as Printables' JWTs say when they run out. */
+const TOKEN = [
+  Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url"),
+  Buffer.from(JSON.stringify({ sub: "1", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url"),
+  "c2lnbmF0dXJl",
+].join(".");
+
 function handlerFor(scenario: string): FetchHandler {
-  return async ({ url, json: body }) => {
+  return async ({ url, json: body, headers }) => {
     if (url.hostname === "files.printables.com") return binary(await threeMf(url.pathname));
     // Its pictures, on media.printables.com, fall through to the stub's own PNG.
     if (url.href !== GRAPHQL) return undefined;
@@ -31,6 +40,10 @@ function handlerFor(scenario: string): FetchHandler {
     // Each answer only for what it's an answer to, so a request for the wrong thing can't pass on it.
     const asked = (body?.variables ?? {}) as Record<string, unknown>;
     if (query.includes("getDownloadLink")) {
+      // As Printables answers: a token it doesn't take is a 401; signed out, it wants the browser's Turnstile token.
+      if (headers.authorization && scenario === "rejected") return text("Token is invalid", 401);
+      if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
+      assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
       assertThat(
         JSON.stringify(asked.files) === JSON.stringify([{ fileType: "stl", ids: [FILE_ID] }]),
@@ -38,6 +51,8 @@ function handlerFor(scenario: string): FetchHandler {
       );
       return json(loadFixture("printables", "download-link"));
     }
+    // Everything else is public, and asked without the sign-in.
+    assertThat(!headers.authorization, "only the download link is asked with the sign-in");
     if (query.includes("moreCollectionModels")) {
       assertThat(asked.collectionId === COLLECTION_ID, "the collection's models are asked by its id");
       return json(loadFixture("printables", "collection-models"));
@@ -72,10 +87,15 @@ const spec: ProviderContractSpec = {
     plateInstanceIds: [null],
     plateFilenames: ["garden-hose-holder.3mf"],
   },
-  // There's no sign-in to keep.
-  connect: async () => undefined,
-  disconnect: async () => undefined,
+  // Its one sign-in, for files and publishing alike, kept in the slot named for publishing.
+  connect: async (userId) => {
+    await setPrintablesSession(userId, TOKEN);
+  },
+  disconnect: async (userId) => {
+    await setPrintablesSession(userId, null);
+  },
   createHandler: handlerFor,
+  credentials: { sessionCode: "printables_session", connection: printablesConnectionState },
   reimport: {},
   list: {
     endpoint: "/api/import/printables-collection/entries",
@@ -89,10 +109,6 @@ const spec: ProviderContractSpec = {
     sync: { externalId: COLLECTION_ID, sourceUrl: COLLECTION_URL },
     ids: [MODEL_ID, "1482294"],
     needsSignIn: false,
-  },
-  skip: {
-    missingCredentials: "Printables has no sign-in: its public API answers every import",
-    rejectedCredentials: "Printables has no sign-in to turn down",
   },
 };
 

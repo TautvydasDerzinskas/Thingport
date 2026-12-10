@@ -1,5 +1,13 @@
 # Thingport Grab changelog
 
+# [thingport-grab-v1.14.1](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.14.0...thingport-grab-v1.14.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **printables:** import with the user's Printables sign-in, now that its files need one ([7705b61](https://github.com/TautvydasDerzinskas/Thingport/commit/7705b6184239c0f5ed1604236021336f6b14e2a0)), closes [#541](https://github.com/TautvydasDerzinskas/Thingport/issues/541)
+* **printables:** show on its tile whether Thingport has the user's Printables sign-in ([ffe66c4](https://github.com/TautvydasDerzinskas/Thingport/commit/ffe66c4386cac01442eb1403fe9546f3336b4b76))
+
 # [thingport-grab-v1.14.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.13.0...thingport-grab-v1.14.0) (2026-12-07)
 
 

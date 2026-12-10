@@ -205,8 +205,9 @@ on it, restart the server.
 
 ## Before you start
 
-MakerWorld needs your session cookie and Thingiverse an App Token set by an admin, while Printables, eufyMake, OwlCAD,
-Makerables, QIDI Maker and VoxelShare work with no setup, and so do Redpah's free models. The other sites each need a key or your own sign-in, which Thingport Grab mostly
+MakerWorld needs your session cookie, Printables your own sign-in for its files (Thingport Grab sends it) and
+Thingiverse an App Token set by an admin, while eufyMake, OwlCAD, Makerables, QIDI Maker and VoxelShare work with no
+setup, and so do Redpah's free models. The other sites each need a key or your own sign-in, which Thingport Grab mostly
 hands over for you. MakerOnline's files come only through Grab, and CGTrader's downloads also need Grab or
 [FlareSolverr](../PROVIDER_SETUP.md#flaresolverr) to get past its bot check. [Providers](../PROVIDER_SETUP.md) compares
 what each one needs, with a setup page per site. Admins can also

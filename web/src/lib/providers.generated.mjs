@@ -18,7 +18,7 @@ export const PROVIDER_DOCS = [
     title: "Printables",
     nav: "Printables",
     description:
-      "Import Printables models and collections with no setup; your likes and private collections through Thingport Grab.",
+      "Import Printables models and collections with your sign-in for the files, which Thingport Grab sends; your likes and private collections through Grab too.",
   },
   {
     slug: "providers/thingiverse",
@@ -263,13 +263,12 @@ export const PROVIDER_PAGES = [
     docsSlug: "printables",
     accent: "#FA6831",
     highlight: {
-      title: "Your likes and private collections need Grab",
-      text: "Printables shows your likes and private collections to you alone, so Thingport Grab reads them while you're there, signed in. Synced ones get new models after your next visit, not on a schedule.",
-      link: "guides/synced-collections#private-printables-collections-and-your-printables-likes",
+      title: "Its files need your sign-in, from Grab",
+      text: "Printables hands a model's files to signed-in users only. Your sign-in lasts about two hours and only your browser renews it, so visit Printables signed in, with Thingport Grab, before importing.",
     },
     facts: {
-      signIn: "none",
-      grab: "optional",
+      signIn: "user",
+      grab: "recommended",
       grabSite: "builtin",
       flaresolverr: "recommended",
       collections: true,
@@ -831,8 +830,8 @@ export const PROVIDER_COMPARISON = {
       docsSlug: "printables",
       name: "Printables",
       cells: [
-        { text: "None" },
-        { need: "optional", note: 1 },
+        { text: "Yours, for the files" },
+        { need: "recommended", note: 1 },
         { need: "recommended" },
         { yes: true },
         { yes: true, note: 1 },
@@ -1141,7 +1140,7 @@ export const PROVIDER_COMPARISON = {
     },
   ],
   notes: [
-    "Your private Printables collections and your likes are read by Grab, while you're on Printables.",
+    "Printables hands a model's files to signed-in users only, and Grab sends your two-hour sign-in as you browse it. It also reads your private collections and likes there.",
     "Snapmaker's sign-in lasts a day and only Grab renews it; without Grab you paste a new one every day.",
     "Cults3D's files need your browser's Cloudflare clearance, and Thingport on the same IP address as that browser.",
     "A gallery item that is a CAD project, rather than a library part, has no stored mesh: OwlCAD's editor builds its file, so Thingport Grab exports it on owlcad.com.",

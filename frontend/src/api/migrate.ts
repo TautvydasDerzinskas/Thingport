@@ -167,7 +167,8 @@ async function failure(res: Response, fallback: string): Promise<never> {
   } catch {
     // Not JSON: a proxy in front of the backend answered.
   }
-  throw new MigrateApiError(detail, code ?? (res.status === 413 ? "too_big" : null), res.status, values);
+  // A dump over a web server's limit: Thingport's own says so in JSON (upload_too_large), a proxy in front doesn't.
+  throw new MigrateApiError(detail, res.status === 413 ? "too_big" : code, res.status, values);
 }
 
 async function send<T>(path: string, init: RequestInit, fallback: string): Promise<T> {

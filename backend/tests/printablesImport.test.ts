@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { importPrintFromUrl } from "../src/services/importService";
+import { printablesWanted, setPrintablesSession } from "../src/providers/printables/session";
 import { prisma } from "../src/db";
 
 // Printables import end to end against the public GraphQL API's shapes, with fetch mocked.
@@ -183,5 +184,62 @@ describe("importPrintFromUrl -- Printables", () => {
 
     expect(result.alreadyImported).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Printables gives a model's files only to a signed-in user, or a browser that passed its Turnstile check.
+  it("asks for a sign-in without one, has Grab renew the browser's, and imports with it", async () => {
+    const modelId = "1786599";
+    const url = `https://www.printables.com/model/${modelId}`;
+    const token = [
+      Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
+      Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url"),
+      "c2ln",
+    ].join(".");
+    const sentWith: (string | null)[] = [];
+    global.fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async (input, init) => {
+      const target = String(input);
+      if (target === "https://api.printables.com/graphql/") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (!body.query.includes("getDownloadLink")) {
+          return jsonResponse(200, { data: { print: { ...MODEL_RESPONSE.data.print, id: modelId } } });
+        }
+        const auth = new Headers(init?.headers).get("authorization");
+        sentWith.push(auth);
+        if (!auth) {
+          return jsonResponse(200, {
+            data: {
+              getDownloadLink: {
+                ok: false,
+                errors: [{ field: "non_field_error", messages: ["turnstile_verification_failed"], code: "general" }],
+                output: null,
+              },
+            },
+          });
+        }
+        return jsonResponse(200, DOWNLOAD_LINK_RESPONSE);
+      }
+      if (target === "https://files.printables.com/media/prints/garden-hose-holder.3mf") return threeMfResponse();
+      if (target.startsWith("https://media.printables.com/")) return pngResponse();
+      throw new Error(`Unexpected fetch to ${target}`);
+    }) as unknown as typeof fetch;
+
+    try {
+      expect(await printablesWanted(userId)).toBe(false);
+      await expect(importPrintFromUrl(userId, url, { url, tags: [] })).rejects.toMatchObject({
+        status: 400,
+        code: "printables_session",
+        message: expect.stringContaining("signed-in users"),
+      });
+      expect(await printablesWanted(userId)).toBe(true);
+
+      // Grab sends the renewed one: nothing more is wanted, and the retry goes as the user.
+      await setPrintablesSession(userId, token);
+      expect(await printablesWanted(userId)).toBe(false);
+      const result = await importPrintFromUrl(userId, url, { url, tags: [] });
+      expect(result.plates.map((plate) => plate.filename)).toEqual(["garden-hose-holder.3mf"]);
+      expect(sentWith).toEqual([null, `Bearer ${token}`]);
+    } finally {
+      await setPrintablesSession(userId, null);
+    }
   });
 });

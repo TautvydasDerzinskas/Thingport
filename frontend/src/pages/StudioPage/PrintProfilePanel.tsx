@@ -10,9 +10,9 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { alpha } from "@mui/material/styles";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import type { StudioDesign } from "../../api/studio";
 import { useSlicerSettings } from "../../hooks/useSlicerPreference";
 import { useUserPrinters } from "../../hooks/useUserPrinters";
@@ -39,6 +39,7 @@ import {
 import PrintProfileSettings from "./PrintProfileSettings";
 import type { StudioCommandArgs } from "../../studio/commands";
 import { profileLabel } from "./labels";
+import { PrintPanelIcon } from "./panelIcons";
 import type { RunCommand } from "./useStudioDesign";
 
 // The Print tab: the design's print profile, set from a preset and changed setting by setting, for the person's slicer
@@ -115,7 +116,7 @@ export default function PrintProfilePanel({ design, group, run, canAskAi, aiBusy
       <Stack spacing={1.5} sx={{ p: 1.5, alignItems: "stretch", textAlign: "center" }}>
         {heading}
         <Box
-          sx={{
+          sx={(theme) => ({
             mx: "auto",
             mt: 1,
             width: 40,
@@ -123,11 +124,11 @@ export default function PrintProfilePanel({ design, group, run, canAskAi, aiBusy
             display: "grid",
             placeItems: "center",
             borderRadius: 1.5,
-            color: "primary.main",
-            bgcolor: "action.hover",
-          }}
+            color: theme.thingport.studioPanels.print,
+            bgcolor: alpha(theme.thingport.studioPanels.print, 0.12),
+          })}
         >
-          <PrintOutlinedIcon />
+          <PrintPanelIcon />
         </Box>
         <Box>
           <Typography variant="subtitle2">{t("studio.printProfile.empty")}</Typography>
@@ -161,7 +162,7 @@ export default function PrintProfilePanel({ design, group, run, canAskAi, aiBusy
   const slicer = profile.slicer ?? defaultSlicer(settings);
   const family = slicerFamily(slicer) ?? "bambu";
   const preset = printPreset(profile.preset);
-  const Icon = preset ? PRESET_ICONS[preset.id] : PrintOutlinedIcon;
+  const Icon = preset ? PRESET_ICONS[preset.id] : PrintPanelIcon;
   const choices = printerChoices(printers, slicer);
   const printerKey = profile.printer ? `${profile.printer.id}/${profile.printer.nozzle}` : "";
   const setSetting = (key: ProfileSettingKey, value: ProfileValue | null) => setProfile({ settings: { [key]: value } });

@@ -40,7 +40,9 @@ describe("provider filters", () => {
   });
 
   it("takes any of the sign-ins asked for", () => {
-    expect(shown({ signIns: ["none", "key"] })).toEqual(["printables", "thingiverse", "myminifactory", "owlcad"]);
+    expect(shown({ signIns: ["none", "key"] })).toEqual(["thingiverse", "myminifactory", "owlcad"]);
+    // Its files need the user's own sign-in (#541).
+    expect(signInKind("printables")).toBe("user");
     expect(signInKind("myminifactory")).toBe("key");
     expect(signInKind("eufymake")).toBe("optional");
   });
