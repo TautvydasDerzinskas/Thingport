@@ -49,6 +49,10 @@ function handlerFor(scenario: string): FetchHandler {
       if (name === "instructions.pdf" && listed.has(url.href)) {
         return scenario === "pdf-refused" ? json({ error: "Unauthorized" }, 401) : binary(Buffer.from(PDF));
       }
+      // "script-cad": a Thing of a script and a CAD file, its PDF beside them.
+      if (scenario === "script-cad" && ["box.scad", "design.f3d"].includes(name)) {
+        return binary(Buffer.from(`content of ${name}\n`));
+      }
       if (name === "parts.tgz" && ["archive-only", "archive-blocked", "archive-spaced"].includes(scenario))
         return binary(gzipSync(tar([{ name: "parts/arm.stl", body: stl("arm") }])));
       if (name === "more.tgz" && scenario === "archive-blocked") return json({ error: "slow down" }, 429);
@@ -76,7 +80,9 @@ function handlerFor(scenario: string): FetchHandler {
                     ? ["parts.tgz "]
                     : ["parts.tgz"],
               )
-            : loadFixture("thingiverse", "thing"),
+            : scenario === "script-cad"
+              ? archiveOnlyThing(["box.scad", "design.f3d", "instructions.pdf"])
+              : loadFixture("thingiverse", "thing"),
         );
       case `/things/${THING_ID}/categories`:
         return json(loadFixture("thingiverse", "thing-categories"));
@@ -323,6 +329,21 @@ describe("an NSFW Thing (#470)", () => {
       expect(stub.callsTo("cdn.thingiverse.com").map((call) => call.url.pathname.split("/").pop())).toEqual([
         "instructions.pdf",
       ]);
+    });
+
+    it("keeps a CAD file beside a script as the model's own, whatever the limit (K3)", async () => {
+      await setSiteFilesLimit("off");
+      await spec.connect(ctx.userId);
+      ctx.stub("script-cad");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+      expect((await filesOf(print.id)).toSorted((a, b) => a.filename.localeCompare(b.filename))).toEqual([
+        { filename: "box.scad", role: "SUPPORTING", importedFrom: null },
+        { filename: "design.f3d", role: "SUPPORTING", importedFrom: "design.f3d" },
+      ]);
+      expect(res.body.skipped_files).toMatchObject([{ name: "instructions.pdf", reason: "off" }]);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {

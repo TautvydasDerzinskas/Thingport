@@ -171,9 +171,22 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
         opened.add(archive.url);
       }
     }
+    // With no model or laser file among what came, its CAD and sliced files are the model's own too (K3), as they are.
+    const standing =
+      blocked || downloaded.some((input) => kit.isModelFile(input.filename))
+        ? []
+        : others.filter((file) => !opened.has(file.url) && kit.isOwnWithoutMesh(file.name));
+    for (const file of standing) {
+      const got = await kit.downloadFile(file.url, file.name);
+      if (got && "rateLimited" in got) {
+        blocked = true;
+        break;
+      }
+      if (got) downloaded.push(got.input);
+    }
     // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit,
     // unless Thingiverse has just turned a request away for coming too often.
-    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url)));
+    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url) && !standing.includes(file)));
     if (!downloaded.length && blocked) throw new HttpError(429, THINGIVERSE_BLOCKED);
     return downloaded;
   },
