@@ -52,8 +52,9 @@ Cults3D, Toymakr3D, PIXUP or Fab365, can come back: **Restore from** the site fe
 each back in its own place, under the name and folder it had, within the limit an admin set for a site's files.
 Thingiverse is asked for those files alone; the other sites hand them over in the model's zip, so a restore downloads
 the zip again, which the site may count against your downloads for the day. **Remove entries**, or **Remove** in a
-file's **⋮** menu, drops the entries instead. A model with no 3D files keeps its script or CAD file while every one it
-has is missing: that's for [the repair](storage.md#when-the-files-are-gone).
+file's **⋮** menu, drops the entries instead. A model with no 3D files keeps the entries of the scripts or CAD files it
+stands on while every one of them is missing. A CAD file a site's zip brought comes back with **Restore from** here, and
+it doesn't count against the limit. A script comes back with [the repair](storage.md#when-the-files-are-gone).
 
 ## Models you can generate again
 
