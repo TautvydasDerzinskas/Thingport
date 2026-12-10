@@ -29,7 +29,12 @@ import {
 import { deletePrint, pruneWhatModelsLeft } from "./printEditService";
 import { lookAtPrintFiles } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
-import { removeMissingSupportingFiles, restoreMissingSiteFiles, type RestoreOutcome } from "./siteFilesRestore";
+import {
+  removeMissingSupportingFiles,
+  restoreMissingSiteFiles,
+  siteSaidBefore,
+  type RestoreOutcome,
+} from "./siteFilesRestore";
 
 // Putting a library back together once its files are gone (what missingFilesService.ts found): either fetching
 // every broken model's files from the site it came from, or deleting the models whose files aren't coming back.
@@ -219,6 +224,8 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
       continue;
     }
     if (run.done) await sleep(ITEM_DELAY_MS);
+    // Stopped during the pause: the next model isn't asked of its site.
+    if (run.cancelled) break;
     try {
       const { outcome, stop } = await repairModel(userId, provider, model);
       if (outcome === "repaired") {
@@ -248,7 +255,7 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
         consecutiveFailures++;
       }
       log.warn("couldn't repair a model", { user: userId, print: model.id, reason, error });
-      const stop = stopReasonOf(reason);
+      const stop = stopOfFailure(error);
       if (stop || consecutiveFailures >= FAILURE_LIMIT) {
         run.stopReason = stop;
         if (!stop) run.lastError = `stopped after ${FAILURE_LIMIT} models in a row failed: ${run.lastError}`;
@@ -291,6 +298,8 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
   for (const model of models) {
     if (run.cancelled) break;
     if (run.done) await sleep(ITEM_DELAY_MS);
+    // Stopped during the pause: the next model isn't asked of its site.
+    if (run.cancelled) break;
     try {
       const outcome = await restoreMissingSiteFiles(userId, model.id, model.files);
       run.files += outcome.restored.length;
@@ -315,7 +324,7 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
         consecutiveFailures++;
       }
       log.warn("couldn't restore a model's supporting files", { user: userId, print: model.id, reason, error });
-      const stop = stopReasonOf(reason);
+      const stop = stopOfFailure(error);
       if (stop || consecutiveFailures >= FAILURE_LIMIT) {
         run.stopReason = stop;
         if (!stop) run.lastError = `stopped after ${FAILURE_LIMIT} models in a row failed: ${run.lastError}`;
@@ -355,9 +364,15 @@ function stopReasonOf(reason: ImportFailureReason): StopReason | null {
 
 /** A restore that came back, for the models after it: a site that turned a request away, or a sign-in it turned down,
  *  would do the same to them. */
-function stopOfRestore({ blocked, refused }: RestoreOutcome): StopReason | null {
+function stopOfRestore({ blocked, refused }: Pick<RestoreOutcome, "blocked" | "refused">): StopReason | null {
   if (blocked) return "rateLimited";
   return refused === undefined ? null : stopReasonOf(classifyImportFailure(refused));
+}
+
+/** What stops a run in a failure: its own reason, else what the site said before it (a restore's store that failed). */
+function stopOfFailure(error: unknown): StopReason | null {
+  const said = siteSaidBefore(error);
+  return stopReasonOf(classifyImportFailure(error)) ?? (said ? stopOfRestore(said) : null);
 }
 
 /** What became of one model: its files fetched and put in place of the missing ones, parked for Thingport Grab's
@@ -415,7 +430,7 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
       return { outcome: "repaired", stop: stopOfRestore(await restoreMissingSiteFiles(userId, model.id)) };
     } catch (error) {
       log.warn("couldn't restore a repaired model's CAD files", { user: userId, print: model.id, error });
-      return { outcome: "repaired", stop: stopReasonOf(classifyImportFailure(error)) };
+      return { outcome: "repaired", stop: stopOfFailure(error) };
     }
   }
   return { outcome: "repaired" };

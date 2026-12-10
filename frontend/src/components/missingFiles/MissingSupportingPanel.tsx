@@ -2,10 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import CloudDownloadOutlinedIcon from "@mui/icons-material/CloudDownloadOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import RefreshIcon from "@mui/icons-material/Refresh";
 import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import type { MissingFilesSummary } from "../../api/modelRepair";
 import HelpTip from "../HelpTip";
@@ -28,10 +31,11 @@ export default function MissingSupportingPanel({
   onStarted?: () => void;
 }) {
   const { t } = useTranslation(["app", "common"]);
-  const { running, start, checkFailed } = useModelRepair();
+  const { running, start, checkFailed, refresh } = useModelRepair();
   const confirm = useConfirm();
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const { missing, restorable, from_zip: fromZip, lost, sites } = supporting;
 
   const begin = async (action: "restore" | "remove") => {
@@ -55,7 +59,32 @@ export default function MissingSupportingPanel({
   };
 
   // The counts are from the last look that worked: one since that failed says so.
-  const stale = checkFailed && <Alert severity="warning">{t("missingFiles.checkFailedStale")}</Alert>;
+  const rescan = async () => {
+    setScanning(true);
+    try {
+      await refresh(true);
+    } finally {
+      setScanning(false);
+    }
+  };
+  const stale = checkFailed && (
+    <Alert
+      severity="warning"
+      action={
+        <Button
+          size="small"
+          color="inherit"
+          startIcon={scanning ? <CircularProgress size={14} color="inherit" /> : <RefreshIcon fontSize="small" />}
+          disabled={scanning}
+          onClick={() => void rescan()}
+        >
+          {t("missingFiles.checkAgain")}
+        </Button>
+      }
+    >
+      {t("missingFiles.checkFailedStale")}
+    </Alert>
+  );
 
   if (!missing) {
     return (

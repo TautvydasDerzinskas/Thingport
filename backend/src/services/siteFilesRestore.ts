@@ -92,6 +92,14 @@ export async function restoreMissingSiteFiles(
   }
 }
 
+const SITE_SAID = Symbol("siteSaid");
+
+/** What the site said before a restore failed (`blocked`, `refused`), which a run of many models stops on too. */
+export function siteSaidBefore(error: unknown): Pick<RestoreOutcome, "blocked" | "refused"> | null {
+  if (typeof error !== "object" || error === null) return null;
+  return ((error as Record<symbol, unknown>)[SITE_SAID] as Pick<RestoreOutcome, "blocked" | "refused">) ?? null;
+}
+
 async function restoreWanted(
   userId: string,
   printId: string,
@@ -144,6 +152,12 @@ async function restoreWanted(
       left: fetched.skipped.length,
     });
     return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked, refused: fetched.refused };
+  } catch (error) {
+    // Storing one failed after the site said to stop: the failure goes up as it is, and what the site said with it.
+    if ((fetched.blocked || fetched.refused !== undefined) && typeof error === "object" && error !== null) {
+      Object.defineProperty(error, SITE_SAID, { value: { blocked: fetched.blocked, refused: fetched.refused } });
+    }
+    throw error;
   } finally {
     // Those filled before a later one failed are back too, and may be what the model stands on.
     if (restored.length) forgetMissingFilesScan(userId);
