@@ -47,11 +47,12 @@ and the supporting files) and **Pictures** save each change as you make it.
 
 A supporting file whose entry is there but whose file is gone from storage (a folder deleted, or storage restored
 without it) is shown greyed with an amber mark, **Missing from storage**, and can't be opened or downloaded; **Download
-all** leaves it out. A band over the list counts them. One that came with an import, from Thingiverse, Printables, MakerWorld,
-Cults3D, Toymakr3D, PIXUP or Fab365, can come back: **Restore from** the site fetches the missing files again and puts
-each back in its own place, under the name and folder it had, within the limit an admin set for a site's files.
-Thingiverse and Printables are asked for those files alone; the other sites hand them over in the model's zip, so a restore downloads
-the zip again, which the site may count against your downloads for the day. **Remove entries**, or **Remove** in a
+all** leaves it out. A band over the list counts them. One that came with an import, from Thingiverse, Printables,
+Makerables, MakerWorld, Cults3D, Toymakr3D, PIXUP or Fab365, can come back: **Restore from** the site fetches the
+missing files again and puts each back in its own place, under the name and folder it had, within the limit an admin
+set for a site's files. Thingiverse, Printables and Makerables are asked for those files alone; the other sites hand
+them over in the model's zip, so a restore downloads the zip again, which the site may count against your downloads for
+the day. **Remove entries**, or **Remove** in a
 file's **⋮** menu, drops the entries instead. A model with no 3D files keeps the entries of the scripts or CAD files it
 stands on while every one of them is missing. A CAD file that a site's zip brought as such a model's own comes back with
 **Restore from** here, whatever the limit; one beside a model's 3D files is one of the site's files like the rest, and

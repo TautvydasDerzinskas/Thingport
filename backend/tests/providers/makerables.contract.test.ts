@@ -9,7 +9,12 @@ import {
 } from "../../src/providers/makerables/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { SyncHeldError } from "../../src/providers/syncProblem";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import { assertThat, binary, expectStatus, html, json, loadFixture, stl, zip, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -55,6 +60,8 @@ function handlerFor(scenario: string, files = "model-files"): FetchHandler {
       }
       if (name.endsWith(".stl")) return binary(stl(name));
       if (/\.ste?p$/.test(name)) return binary(step(name));
+      // Its NC programs, CAM projects and native CAD files, as bytes no one reads here.
+      if (/\.(nc|mks|f3d)$/.test(name)) return binary(Buffer.from(`bytes of ${name}\n`));
       // Its pictures fall through to the stub's own PNG.
       return undefined;
     }
@@ -76,6 +83,11 @@ function handlerFor(scenario: string, files = "model-files"): FetchHandler {
     if (path === "/api/projects/original-files") {
       assertThat(url.searchParams.get("project_id") === PROJECT_ID, "a project's files are asked for by its id");
       return json(loadFixture("makerables", files));
+    }
+    // Its NC Files and CAM Files tabs.
+    if (path === "/api/projects/files" || path === "/api/projects/cam-files") {
+      assertThat(url.searchParams.get("project_id") === PROJECT_ID, "a project's files are asked for by its id");
+      return json(loadFixture("makerables", path.endsWith("cam-files") ? "cam-files" : "nc-files"));
     }
     if (path === "/api/projects/query") return json(loadFixture("makerables", "popular"));
     if (path === "/api/users/me") {
@@ -164,15 +176,51 @@ describe("Makerables specifics", () => {
     expect(stub.calls.some((call) => call.url.searchParams.get("id") === PROJECT_ID)).toBe(true);
   });
 
-  it("brings the Model Files tab, and only what a plate takes", async () => {
-    const stub = ctx.stub("ok");
+  it("makes plates of its Model Files, and keeps its NC and CAM files beside them in their tabs' folders", async () => {
+    ctx.stub("ok");
     expectStatus(await ctx.importUrl(), 200);
     const [print] = await ctx.prints();
     const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
     expect(plates.map((plate) => plate.filename)).toEqual(PLATES);
-    // The NC and CAM tabs hold machine files no slicer reads, so they're never asked for.
-    const tabs = stub.calls.map((call) => call.url.pathname).filter((path) => path.startsWith("/api/projects/"));
-    expect(tabs).toEqual(["/api/projects/original-files"]);
+    expect(
+      (await keptSiteFiles(print.id)).map(({ filename, folder, importedFrom }) => [filename, folder, importedFrom]),
+    ).toEqual([
+      ["59_1_F3.175T1F1.5T3F1T4V3.175T6E0.3T7.nc", "NC Files", "NC Files/59_1_F3.175T1F1.5T3F1T4V3.175T6E0.3T7.nc"],
+      [
+        "59_1_F3.175T1F2T2F1.5T3F1T4F0.8T5V3.175T6E0.3T7M2T8.nc",
+        "NC Files",
+        "NC Files/59_1_F3.175T1F2T2F1.5T3F1T4F0.8T5V3.175T6E0.3T7M2T8.nc",
+      ],
+      ["Acrylic knife.mks", "CAM Files", "CAM Files/Acrylic knife.mks"],
+    ]);
+  });
+
+  it("gives its NC and CAM files back by asking for those files alone", async () => {
+    ctx.stub("ok");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.stub("ok");
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(
+      stub
+        .callsTo("cdn.makerables.com")
+        .map((call) => call.url.pathname.split("/")[2])
+        .toSorted(),
+    ).toEqual(["cam-files", "project-files", "project-files"]);
+  });
+
+  it("makes a project of only a native CAD file a model with no plates, standing on it", async () => {
+    ctx.install(handlerFor("ok", "model-files-cad"));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    const kept = await keptSiteFiles(print.id);
+    expect(
+      kept.filter((file) => file.folder === null).map(({ filename, importedFrom }) => [filename, importedFrom]),
+    ).toEqual([["Hinge.f3d", "Hinge.f3d"]]);
+    // The tab's picture is offered like the project's other files: here a copy of a gallery photo, so not kept again.
+    expect(res.body.skipped_files).toMatchObject([{ name: "tuoluo1.jpg", reason: "gallery" }]);
   });
 
   it("unpacks a Model Files zip into the files inside it", async () => {

@@ -258,10 +258,26 @@ export async function resolveMakerablesProject(projectId: string): Promise<Maker
   };
 }
 
-/** The Model Files tab: the CAD and mesh files a project is made from, which is what Thingport imports. Its two other
- *  tabs hold the toolpaths cut from them -- NC programs and CAM projects -- which no slicer or printer takes. */
+/** The Model Files tab: the CAD and mesh files a project is made from, which is what Thingport imports. */
 export async function fetchMakerablesModelFiles(projectId: string): Promise<MakerablesFile[]> {
   return filesIn(await get(`/projects/original-files?${query({ project_id: projectId })}`));
+}
+
+/** A project's two other tabs, by the folder each one's files are kept in: the toolpaths cut from its models (NC
+ *  programs, which no slicer or printer takes) and the CAM projects they came out of. */
+const MACHINE_TABS = [
+  { path: "/projects/files", folder: "NC Files" },
+  { path: "/projects/cam-files", folder: "CAM Files" },
+] as const;
+
+/** The files of its NC Files and CAM Files tabs, each with its tab's name as its folder. */
+export async function fetchMakerablesMachineFiles(projectId: string): Promise<(MakerablesFile & { folder: string })[]> {
+  const tabs = await Promise.all(
+    MACHINE_TABS.map(async ({ path, folder }) =>
+      filesIn(await get(`${path}?${query({ project_id: projectId })}`)).map((file) => ({ ...file, folder })),
+    ),
+  );
+  return tabs.flat();
 }
 
 /** Its files are on its own CDN, open to anyone with the link. */

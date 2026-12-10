@@ -9,13 +9,16 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import type { OfferedFile } from "../../import/siteFiles";
+import { createLogger } from "../../logger";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { joinFolders } from "../../utils/fileFolder";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
-import type { ProviderDetails, ProviderLists, ProviderTrending, SourcedImport } from "../types";
+import type { ImportKit, ProviderDetails, ProviderLists, ProviderTrending, SourcedImport } from "../types";
 import {
+  fetchMakerablesMachineFiles,
   fetchMakerablesModelFiles,
   fetchMakerablesPopular,
   fetchMakerablesSaved,
@@ -25,6 +28,7 @@ import {
   MakerablesAuthError,
   MakerablesForbiddenError,
   MakerablesRateLimitError,
+  type MakerablesFile,
   type MakerablesModelResolution,
   parseMakerablesSavedUrl,
   resolveMakerablesProject,
@@ -36,6 +40,7 @@ import {
   markMakerablesSessionRejected,
 } from "./session";
 
+const log = createLogger("makerables");
 const SESSION_CODE = MANIFESTS.makerables.errorCodes.session;
 const BLOCKED =
   "Makerables blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
@@ -52,35 +57,88 @@ async function makerablesFailure(userId: string, err: unknown): Promise<unknown>
   return err;
 }
 
+type Project = MakerablesModelResolution & {
+  /** Its Model Files tab. */
+  modelFiles: MakerablesFile[];
+  /** Its NC Files and CAM Files tabs, each file in its tab's folder. */
+  machineFiles: (MakerablesFile & { folder: string })[];
+};
+
+const isZip = (file: MakerablesFile) => /\.zip$/i.test(file.name);
+
+/** What the project stands on (K3): the mesh files and scripts of its Model Files tab, and zips of them; with no mesh
+ *  file or zip there, its CAD, sliced and script files. */
+function ownFilesOf(
+  files: readonly MakerablesFile[],
+  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+) {
+  const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
+  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  return files.filter((file) => kit.isOwnWithoutMesh(file.name));
+}
+
+const offerOf = (file: MakerablesFile & { folder?: string }): OfferedFile => ({
+  name: file.name,
+  url: file.url,
+  size: file.size,
+  folder: file.folder ?? null,
+});
+
 /** A project is one print of its Model Files -- the CAD and mesh files it was cut from, which its page keeps on a tab
- *  of their own. They sit on Makerables' CDN open to anyone, so nothing about an import needs a sign-in. */
-export const makerablesImport: SourcedImport<null, MakerablesModelResolution> = {
+ *  of their own; the rest of that tab, and its NC and CAM files, are kept beside it. They sit on Makerables' CDN open
+ *  to anyone, so nothing about an import needs a sign-in. */
+export const makerablesImport: SourcedImport<null, Project> = {
   requireAuth: async () => null,
-  resolveModel: (projectId) => resolveMakerablesProject(projectId),
+  async resolveModel(projectId) {
+    const project = await resolveMakerablesProject(projectId);
+    if (!project) return null;
+    const [modelFiles, machineFiles] = await Promise.all([
+      fetchMakerablesModelFiles(project.projectId),
+      // Never what fails an import: without them, the model comes without its machine files.
+      fetchMakerablesMachineFiles(project.projectId).catch((err: unknown) => {
+        log.warn("couldn't read a project's NC and CAM files", { project: project.projectId, err });
+        return [];
+      }),
+    ]);
+    return { ...project, modelFiles, machineFiles };
+  },
   // A link may name a project by its id; the slug its page gives as canonical is what it's kept under.
   canonicalId: (resolved) => resolved.slug,
   mapError: makerablesFailure,
   missingMessage: "This Makerables project could not be found, or isn't public.",
   noFilesMessage: "This Makerables project has no model files Thingport can import.",
-  async downloadModel(_target, resolved, _auth, _requested, kit) {
-    const files = await fetchMakerablesModelFiles(resolved.projectId);
-    // Only what a plate takes, or a zip to unpack: its tab also holds pictures and the odd native CAD file.
-    const wanted = files.filter((file) => kit.isImportableFile(file.name) || /\.zip$/i.test(file.name));
+  async downloadModel(_target, project, _auth, _requested, kit) {
+    // Its tab also holds pictures and the odd native CAD file, which are kept beside the model like its other files.
+    const own = ownFilesOf(project.modelFiles, kit);
     const downloaded: NewPlateInput[] = [];
     try {
-      for (const file of wanted) {
+      for (const file of own) {
+        if (!kit.isImportableFile(file.name) && !isZip(file)) {
+          // A CAD or sliced file of a design with no mesh, as it is.
+          const got = await kit.downloadFile(file.url, file.name);
+          if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
+          if (got) downloaded.push(got.input);
+          continue;
+        }
         const inputs = (await kit.downloadSignedFile(file, isMakerablesFileHost, BLOCKED)) ?? [];
         // A designer's uploads are often zips named for what's in them ("Replacement Jaws"): with more than one file
         // on the tab, each zip's files keep its name as their folder.
-        const folder = wanted.length > 1 && /\.zip$/i.test(file.name) ? file.name.replace(/\.zip$/i, "") : null;
+        const folder = own.length > 1 && isZip(file) ? file.name.replace(/\.zip$/i, "") : null;
         downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(folder, input.folder) })));
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    const kept = new Set(own);
+    kit.offerFiles([...project.modelFiles.filter((file) => !kept.has(file)), ...project.machineFiles].map(offerOf));
     return downloaded;
   },
+  listSiteFiles: (project, kit) =>
+    [
+      ...project.modelFiles.filter((file) => !kit.isImportableFile(file.name) && !isZip(file)),
+      ...project.machineFiles,
+    ].map(offerOf),
 };
 
 /** The id a project is kept under, for a link that names it by its id instead. A slug is already it, so only the

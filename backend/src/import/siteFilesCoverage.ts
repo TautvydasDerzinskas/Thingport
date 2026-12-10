@@ -16,7 +16,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   // The sites that list a design's files one by one.
   printables: "offers",
   thangs: "not-yet",
-  makerables: "not-yet",
+  makerables: "offers",
   pinshape: "not-yet",
   myminifactory: "not-yet",
   cgtrader: "not-yet",
@@ -46,6 +46,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
 export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> = {
   thingiverse: "listed",
   printables: "listed",
+  makerables: "listed",
   makerworld: "zip",
   cults3d: "zip",
   toymakr3d: "zip",
