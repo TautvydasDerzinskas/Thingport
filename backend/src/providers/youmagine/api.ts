@@ -196,9 +196,10 @@ function signedInOn($: cheerio.CheerioAPI): boolean {
 
 // ---- Designs ----
 
-/** One of the files a design lists, as its designer uploaded it: a model, or a zip of several. `download` is the
- *  link a signed-in user who may have it gets; null where the page offers it for sale, or asks to sign in. */
-export type YoumagineFile = { name: string; download: string | null };
+/** One of the files a design lists, as its designer uploaded it: a model, a zip of several, or one of its other files
+ *  (a readme, a STEP file). `download` is the link a signed-in user who may have it gets; null where the page offers it
+ *  for sale, or asks to sign in. `size` as its table writes it, in bytes; null where it doesn't read as one. */
+export type YoumagineFile = { name: string; download: string | null; size: number | null };
 
 export type YoumagineModelResolution = {
   meta: Partial<ImportedPageMetadata>;
@@ -238,27 +239,32 @@ function categoryIdsIn($: cheerio.CheerioAPI, header: Selection): number[] {
   return [...subs, top.id];
 }
 
-/** The "Files and Archives" table: each file the designer uploaded, with its download link where there is one. */
+const BYTES_PER: Record<string, number> = { byte: 1, bytes: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+
+/** A size as a file table writes it ("826 Bytes", "92.8 KB", "11.5 MB"), in bytes; null when it reads otherwise. */
+export function youmagineSizeBytes(text: string | null | undefined): number | null {
+  const match = text?.trim().match(/^(\d+(?:\.\d+)?)\s*(bytes?|kb|mb|gb)$/i);
+  return match ? Math.round(Number(match[1]) * BYTES_PER[match[2].toLowerCase()]) : null;
+}
+
+/** Its "Files and Archives" table (its models and zips) and its "Other files" one (the rest): each file the designer
+ *  uploaded, with its download link where there is one, and its size. */
 function filesIn($: cheerio.CheerioAPI, slug: string): YoumagineFile[] {
-  const table = $("h3")
-    .filter((_, el) => /^files and archives\b/i.test(clean($(el).text()) ?? ""))
-    .first()
-    .closest("div")
-    .nextAll("table")
-    .first();
-  return table
-    .find("tbody tr")
+  return $("h3")
+    .filter((_, el) => /^(files and archives|other files)\b/i.test(clean($(el).text()) ?? ""))
     .toArray()
+    .flatMap((heading) => $(heading).closest("div").nextAll("table").first().find("tbody tr").toArray())
     .flatMap((el) => {
       const row = $(el);
-      const name = clean(row.find("td").first().find("span").first().text());
+      const cells = row.find("td");
+      const name = clean(cells.first().find("span").first().text());
       if (!name) return [];
       const href = row
         .find("a[href]")
         .toArray()
         .map((a) => sitePath($(a).attr("href")))
         .find((path) => path?.startsWith(`/designs/${slug}/download/`));
-      return [{ name, download: href ?? null }];
+      return [{ name, download: href ?? null, size: youmagineSizeBytes(clean(cells.eq(1).text())) }];
     });
 }
 

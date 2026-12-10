@@ -1613,8 +1613,11 @@ export async function fetchSiteFilesAgain(
     }
     const kept = await session.collect();
     files.push(...kept.files);
-    const skipped = [...outside, ...kept.skipped];
     const got = new Set(files.map((file) => file.importedFrom));
+    // A second file by the name of one that came back was left out by the import too; it isn't one the restore lost.
+    const skipped = [...outside, ...kept.skipped].filter(
+      (file) => !(file.reason === "same-name" && got.has(file.name)),
+    );
     const said = new Set(skipped.map((file) => file.name));
     const gone = [...wanted].filter((name) => !got.has(name) && !said.has(name));
     return { files, skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };

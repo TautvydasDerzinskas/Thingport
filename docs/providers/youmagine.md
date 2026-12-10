@@ -21,6 +21,11 @@ YouMagine has no API of its own, so Thingport reads its pages, as it does for To
 - **Files.** A design brings its files as its designer uploaded them: models, or zips Thingport unpacks. Signed in, a
   design's page links each file's download, which is what Thingport fetches. The number some older files' names start
   with (`606eab52836de_`) is left off.
+- **Other files.** What a design's page lists under **Other files** -- readmes, documents, CAD files -- comes in as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); of several by one name, the first the page
+  lists. A design of a CAD file and no model is a model with no plates, standing on it. A lost one comes back from the
+  model's page, asked for alone.
 - **Free designs and giveaways.** Both import with your sign-in alone. "Free" is a design anyone shares, usually under
   a Creative Commons licence; "Giveaway" is one a designer who sells on YouMagine gives away, under its Premium Content
   License.
