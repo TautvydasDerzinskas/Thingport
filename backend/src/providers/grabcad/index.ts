@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders } from "../../utils/fileFolder";
+import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
 import type {
@@ -90,16 +90,13 @@ async function download(
   }
 }
 
-/** Where a file is on the model's Files tab: its folder and name. */
-const placeOf = (file: GrabcadFile) => (file.folder ? `${file.folder}/${file.name}` : file.name);
-
 /** What stands alone with no model file (K3): a CAD, sliced or script file. A zip of a CAD system's parts isn't. */
 const standsAlone = (file: GrabcadFile, kit: Pick<ImportKit, "isImportableFile" | "isOwnWithoutMesh">) =>
   !kit.isImportableFile(file.name) && kit.isOwnWithoutMesh(file.name);
 
 /** `files` offered as the model's other files, in their folders, each one's link asked for only once the import plans
  *  to keep it. */
-function offersOf(userId: string, files: readonly GrabcadFile[], session: GrabcadSession): OfferedFile[] {
+function offersOf(files: readonly GrabcadFile[], session: GrabcadSession): OfferedFile[] {
   const sign: LinkSigner = async (planned) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
@@ -108,10 +105,10 @@ function offersOf(userId: string, files: readonly GrabcadFile[], session: Grabca
       try {
         links.set(offer, await resolveGrabcadFileUrl(file, session));
       } catch (err) {
-        // Turned away for coming too often, or the sign-in turned down: none of the rest is asked for.
-        if (err instanceof GrabcadRateLimitError || err instanceof GrabcadAuthError) {
-          throw await grabcadFailure(userId, err);
-        }
+        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
+        // such: an import that keeps nothing beside its model mustn't log the user out of GrabCAD.
+        if (err instanceof GrabcadRateLimitError) throw new HttpError(429, err.message);
+        if (err instanceof GrabcadAuthError) break;
         // A file GrabCAD doesn't hand over is left out; the import shows it as not come.
       }
     }
@@ -135,13 +132,14 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
   noFilesMessage:
     "This GrabCAD model has no files Thingport can import: it takes STL, 3MF, STEP and OBJ files, not a CAD " +
     "system's own.",
-  async downloadModel({ userId }, resolved, session, _requested, kit) {
+  async downloadModel(_target, resolved, session, _requested, kit) {
     const files = await fetchGrabcadFiles(resolved.slug);
     if (files === null) throw new HttpError(404, grabcadImport.missingMessage);
     const { first, fallback } = grabcadFilePicks(files, kit);
     const downloaded: NewPlateInput[] = [];
-    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
+    const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     const own = new Set<GrabcadFile>();
+    const failed: GrabcadFile[] = [];
     try {
       await download(first, session, kit, downloaded);
       if (!meshed()) await download(fallback, session, kit, downloaded);
@@ -151,24 +149,26 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
         own.add(file);
         const got = await kit.downloadFile(await resolveGrabcadFileUrl(file, session), file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
-        if (got) downloaded.push({ ...got.input, folder: file.folder, importedFrom: placeOf(file) });
+        if (got) downloaded.push({ ...got.input, folder: file.folder, importedFrom: siteFilePlace(file) });
+        else failed.push(file);
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
-    kit.offerFiles(
-      offersOf(
-        userId,
+    kit.offerFiles([
+      ...offersOf(
         files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
         session,
       ),
-    );
+      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+      ...offersOf(failed, session).map((offer) => ({ ...offer, own: true })),
+    ]);
     return downloaded;
   },
   // All it lists: the restore keeps the ones it asks for.
-  async listSiteFiles(resolved, _kit, session, { userId }) {
-    return offersOf(userId, (await fetchGrabcadFiles(resolved.slug)) ?? [], session);
+  async listSiteFiles(resolved, _kit, session) {
+    return offersOf((await fetchGrabcadFiles(resolved.slug)) ?? [], session);
   },
 };
 

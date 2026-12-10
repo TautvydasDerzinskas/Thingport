@@ -26,6 +26,7 @@ import {
   placesAsked,
   SiteFilesSession,
   type KeptSiteFile,
+  type OfferedFile,
   type SkippedFile,
   type ZipEntryOffer,
 } from "../import/siteFiles";
@@ -1117,6 +1118,7 @@ const IMPORT_KIT: PipelineKit = {
     const ext = path.extname(normalizeFileName(name)).toLowerCase();
     return MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext);
   },
+  isMeshFile: (name) => ["mesh", "laser"].includes(kindOfStored(name)),
   isOwnWithoutMesh: (name) => ["script", "cad", "sliced"].includes(kindOfStored(name)),
   // Only a new model's import keeps a site's other files (importSourced lends its own); elsewhere they're let go.
   offerFiles: () => undefined,
@@ -1579,12 +1581,16 @@ export async function fetchSiteFilesAgain(
         throw await impl.mapError(userId, err, auth);
       }
       if (!resolved) throw new HttpError(404, impl.missingMessage);
+      let listed: readonly OfferedFile[] | null = null;
       if (impl.listSiteFiles) {
         try {
-          session.offer(await impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId }));
+          listed = await impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId });
         } catch (err) {
           throw await impl.mapError(userId, err, auth);
         }
+      }
+      if (listed) {
+        session.offer(listed);
       } else {
         try {
           downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {

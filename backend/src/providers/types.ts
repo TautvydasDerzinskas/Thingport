@@ -54,6 +54,9 @@ export type ImportKit = {
    * holds no geometry, so it must never be one.
    */
   isImportableFile(name: string): boolean;
+  /** Whether a file is a mesh or laser file, which a design with none of lets its other files stand (K3): a sliced 3MF,
+   *  though a plate, isn't one. */
+  isMeshFile(name: string): boolean;
   /** Whether a file is the model's own when the design has no mesh or laser file (K3): a script, a CAD file, which
    *  the model stands on, or a sliced file, which becomes a plate. */
   isOwnWithoutMesh(name: string): boolean;
@@ -98,13 +101,14 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
   /** The files the model lists that aren't model files or scripts, read from `model` alone, without fetching anything:
    *  what a restore of its missing supporting files asks for again (services/siteFilesRestore.ts), which keeps only
    *  those it wants, and a CAD file a design with no mesh brought among them. For a provider that lists them one by
-   *  one; one whose zip holds them is restored by downloading the zip again. `target`, whose restore it is. */
+   *  one; one whose zip holds them is restored by downloading the zip again, as is a model this returns null for (one
+   *  that came as a zip from a site that lists most). `target`, whose restore it is. */
   listSiteFiles?(
     model: Model,
-    kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+    kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
     auth: Auth,
     target: ImportTarget,
-  ): readonly OfferedFile[] | Promise<readonly OfferedFile[]>;
+  ): readonly OfferedFile[] | null | Promise<readonly OfferedFile[] | null>;
   /** For a provider with print profiles. */
   profiles?: {
     /** One profile's file, tagged with it, for an existing print; null when the model has no such profile. `model`

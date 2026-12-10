@@ -9,11 +9,13 @@ import {
   SiteFilesSession,
   disposeSiteFiles,
   writeWhole,
+  type LinkSigner,
   type OfferedFile,
   placesAsked,
 } from "../src/import/siteFiles";
+import { HttpError } from "../src/utils/fileUtils";
 import { siteFilesLimitBytes } from "../src/services/settingsService";
-import { IMPORT_MAX_BYTES } from "../src/config";
+import { IMPORT_EXTRAS_TOTAL_MS, IMPORT_MAX_BYTES } from "../src/config";
 import { binary, installFetch, json, ONE_PIXEL_PNG, type FetchStub } from "./providers/support";
 
 vi.mock("node:dns/promises", () => ({
@@ -105,14 +107,31 @@ describe("the limit on a site's files", () => {
   it("keeps a site's licence as the original, beside the one Thingport writes, and a catalogue site's documents only", () => {
     const { fetch } = planSiteFiles([offer("LICENSE.txt"), offer("model.f3d")], new SiteFilesBudget(1000));
     expect(fetch.map((file) => file.filename)).toEqual(["LICENSE (original).txt", "model.f3d"]);
+    // A glTF is the design again, in one more format: a catalogue site's model file is kept no more than its CAD file.
     const catalogue = planSiteFiles(
-      [offer("guide.pdf"), offer("model.f3d"), offer("drawing.png")],
+      [offer("guide.pdf"), offer("model.f3d"), offer("model.gltf"), offer("drawing.png")],
       new SiteFilesBudget(1000),
       {
         catalogue: true,
       },
     );
     expect(catalogue.fetch.map((file) => file.filename)).toEqual(["guide.pdf", "drawing.png"]);
+    expect(catalogue.skipped.map((file) => [file.name, file.reason])).toEqual([
+      ["model.f3d", "kind"],
+      ["model.gltf", "kind"],
+    ]);
+  });
+
+  it("keeps only the first file offered at a place, even one left out, so a restore asks for the one it was", () => {
+    const { fetch, skipped } = planSiteFiles(
+      [offer("x.pdf", 900), { name: "x.pdf", url: `${SITE}/small-x.pdf`, size: 10 }],
+      new SiteFilesBudget(500),
+    );
+    expect(fetch).toEqual([]);
+    expect(skipped.map((file) => [file.name, file.reason])).toEqual([
+      ["x.pdf", "limit"],
+      ["x.pdf", "same-name"],
+    ]);
   });
 
   it("never asks for a file named as a model file, or one listed as bigger than what's left", () => {
@@ -249,6 +268,70 @@ describe("one import's site files", () => {
       expect(stub.calls.map((call) => call.url.pathname)).toEqual(["/a.pdf", "/busy.pdf"]);
     } finally {
       await disposeSiteFiles([...kept.files, ...blocked.files]);
+    }
+  });
+
+  it("asks a site for its links a few at a time as the files come up, and none once it turns one away", async () => {
+    stub = installFetch(async ({ url }) => {
+      if (url.pathname === "/busy.pdf") return json({ error: "slow down" }, 429);
+      return binary(Buffer.from(`%PDF-1.4 ${url.pathname}`));
+    });
+    const signer = (asked: string[][], refuse = false): LinkSigner => {
+      return async (planned) => {
+        asked.push(planned.map((file) => file.name));
+        if (refuse) throw new HttpError(429, "slow down");
+        return new Map(planned.map((file) => [file, `${SITE}/${encodeURIComponent(file.name)}`]));
+      };
+    };
+    const collect = async (names: string[], sign: LinkSigner) => {
+      const session = new SiteFilesSession(siteFilesLimitBytes(100));
+      session.offer(names.map((name) => ({ name: `${name}.pdf`, url: sign })));
+      return session.collect();
+    };
+    const asked: string[][] = [];
+    const all = await collect(["1", "2", "3", "4", "5", "6", "7"], signer(asked));
+    const busyAsked: string[][] = [];
+    const busy = await collect(["busy", "a", "b", "c", "d", "e", "f"], signer(busyAsked));
+    const refusedAsked: string[][] = [];
+    const refused = await collect(["a", "b", "c", "d", "e", "f"], signer(refusedAsked, true));
+    try {
+      expect(asked).toEqual([
+        ["1.pdf", "2.pdf", "3.pdf", "4.pdf", "5.pdf"],
+        ["6.pdf", "7.pdf"],
+      ]);
+      expect(all.files).toHaveLength(7);
+      // Turned away on the first file: none past the links already in hand is asked for.
+      expect(busyAsked).toEqual([["busy.pdf", "a.pdf", "b.pdf", "c.pdf", "d.pdf"]]);
+      expect(busy.files).toEqual([]);
+      expect(new Set(busy.skipped.map((file) => file.reason))).toEqual(new Set(["fetch"]));
+      // The signer itself turned away: it isn't asked again.
+      expect(refusedAsked).toEqual([["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf"]]);
+      expect(refused.skipped).toHaveLength(6);
+      expect(new Set(refused.skipped.map((file) => file.reason))).toEqual(new Set(["fetch"]));
+    } finally {
+      await disposeSiteFiles([...all.files, ...busy.files, ...refused.files]);
+    }
+  });
+
+  it("leaves a site's files out when their links don't come in the import's time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const sign: LinkSigner = () => new Promise(() => undefined);
+      const session = new SiteFilesSession(siteFilesLimitBytes(100));
+      session.offer([
+        { name: "a.pdf", url: sign },
+        { name: "b.pdf", url: sign },
+      ]);
+      const collecting = session.collect();
+      await vi.advanceTimersByTimeAsync(IMPORT_EXTRAS_TOTAL_MS + 1000);
+      const { files, skipped } = await collecting;
+      expect(files).toEqual([]);
+      expect(skipped.map((file) => [file.name, file.reason])).toEqual([
+        ["a.pdf", "fetch"],
+        ["b.pdf", "fetch"],
+      ]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

@@ -21,6 +21,7 @@ import {
   loadFixtureHtml,
   redirect,
   stl,
+  zip,
   type FetchHandler,
 } from "./support";
 
@@ -69,6 +70,12 @@ function handlerFor(scenario: string): FetchHandler {
   return ({ url, headers }) => {
     if (url.hostname === "mh-pinshape-private.s3.amazonaws.com") {
       const name = url.pathname.split("/").pop()!;
+      if (name.endsWith(".zip")) {
+        return zip(`pinshape:${name}`, {
+          [FILES["1784513"]]: stl(FILES["1784513"]),
+          [FILES["1784515"]]: Buffer.from(`bytes of ${FILES["1784515"]}\n`),
+        }).then(binary);
+      }
       return binary(name.endsWith(".stl") ? stl(name) : Buffer.from(`bytes of ${name}\n`));
     }
     if (url.hostname !== "pinshape.com") return undefined;
@@ -78,6 +85,8 @@ function handlerFor(scenario: string): FetchHandler {
       // "files" lists a document and a CAD file beside its meshes; "cad" those two alone.
       if (scenario === "files") return html(pageListing(["1784515", "1784516"]));
       if (scenario === "cad") return html(pageListing(["1784515", "1784516"], { own: false }));
+      // "zipped" lists none: the model comes as the zip of them all.
+      if (scenario === "zipped") return html(pageListing([], { own: false }));
       return html(loadFixtureHtml("pinshape", "model-page"));
     }
     const file = path.match(/^\/items\/111504-articulated-dragon\/download\/file\/(\d+)$/)?.[1];
@@ -90,6 +99,16 @@ function handlerFor(scenario: string): FetchHandler {
       return redirect(
         `https://mh-pinshape-private.s3.amazonaws.com/uploads/shape_file/file/${file}/${FILES[file]}` +
           `?response-content-disposition=attachment&AWSAccessKeyId=AKIAEXAMPLE&Signature=c2ln&Expires=1792910109`,
+      );
+    }
+    if (path === "/download/111504") {
+      assertThat(
+        headers.cookie?.includes(`remember_token=${REMEMBER}`),
+        "the zip is asked for with the user's sign-in",
+      );
+      return redirect(
+        "https://mh-pinshape-private.s3.amazonaws.com/uploads/item/zip/111504/articulated-dragon.zip" +
+          "?AWSAccessKeyId=AKIAEXAMPLE&Signature=c2ln&Expires=1792910109",
       );
     }
     if (path === "/items" && url.searchParams.get("collection_id") === "187772") {
@@ -219,6 +238,19 @@ describe("its other files", () => {
     const stub = ctx.stub("files");
     await expectSiteFilesRestored(ctx, print.id);
     expect(downloadsAsked(stub)).toEqual(["assembly.pdf", "dragon.f3d"]);
+  });
+
+  it("gives lost ones back from its zip again when its page lists no files", async () => {
+    await connect(ctx.userId);
+    ctx.stub("zipped");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["assembly.pdf", "assembly.pdf"],
+    ]);
+    const stub = ctx.stub("zipped");
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(stub.callsTo("pinshape.com").map((call) => call.url.pathname)).toContain("/download/111504");
   });
 });
 

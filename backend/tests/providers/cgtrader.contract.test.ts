@@ -95,7 +95,15 @@ function downloadPageWith(files: string[]): string {
   return page.replace(attribute, `data-react-props="${encoded}"`);
 }
 
-type Variant = { files?: string[]; product?: (body: string) => string; zips?: Record<string, Record<string, Buffer>> };
+type Variant = {
+  files?: string[];
+  product?: (body: string) => string;
+  zips?: Record<string, Record<string, Buffer>>;
+  /** Files whose download CGTrader answers as for someone not signed in. */
+  refused?: string[];
+  /** Files whose signed link leads nowhere. */
+  broken?: string[];
+};
 
 function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
   return async ({ url, headers, method, json: sent }) => {
@@ -108,6 +116,7 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
     }
     if (url.hostname === FILE_HOST) {
       const name = decodeURIComponent(url.pathname).split("/").pop()!;
+      if (variant.broken?.includes(name)) return new Response(null, { status: 404 });
       const zipped = variant.zips?.[name];
       if (zipped) return binary(await zip(`cgtrader:${name}`, zipped));
       return binary(/\.obj$/i.test(name) ? Buffer.from("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n") : stl(name));
@@ -136,8 +145,10 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
     if (file) {
       // The bot check stands before the site: a request without a token never reaches the sign-in.
       if (!token) return challenge();
-      if (!signedIn) return html("<title>The change you requested was unauthorized (401)</title>", 401);
       const name = variant.files?.[Number(file[1]) - 100] ?? "stl.stl";
+      if (!signedIn || variant.refused?.includes(name)) {
+        return html("<title>The change you requested was unauthorized (401)</title>", 401);
+      }
       return redirect(
         `https://${FILE_HOST}/uploads%2Ffiles%2F6890774%2F${encodeURIComponent(name)}?Expires=1793296908&Signature=c2ln&Key-Pair-Id=K30`,
       );
@@ -258,6 +269,49 @@ describe("its other files", () => {
     await expectSiteFilesRestored(ctx, print.id);
     expect(fetched(stub)).toEqual(["Manual.pdf"]);
     expect(stub.calls.some((call) => call.url.pathname.endsWith("/can-download-item-files"))).toBe(true);
+  });
+
+  it("asks once more for a CAD file the model stands on that didn't come, whatever the limit, and says so", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.3dm", "Lotus.f3d", "Manual.pdf"], broken: ["Lotus.f3d"] }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => file.filename)).toEqual(["Lotus.3dm"]);
+    expect(
+      res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted(),
+    ).toEqual([
+      ["Lotus.f3d", "fetch"],
+      ["Manual.pdf", "off"],
+    ]);
+  });
+
+  it("remembers a CAD file the model stands on by its name as listed, which a restore finds it by", async () => {
+    await connect(ctx.userId);
+    const files = ["Cafe\u0301.3dm", "Manual.pdf"];
+    ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Caf\u00e9.3dm", "Cafe\u0301.3dm"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+    ctx.install(handlerFor("ok", { files }));
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("leaves the rest out when a file's sign-in is turned down, without logging the user out", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Manual.pdf", "Lotus.dxf"];
+    ctx.install(handlerFor("ok", { files, refused: ["Manual.pdf"] }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["Manual.pdf", "fetch"],
+      ["Lotus.dxf", "fetch"],
+    ]);
+    expect((await getCgtraderConnection(ctx.userId)).state).toBe("connected");
   });
 
   it("keeps none with the limit Off, never asking for their links", async () => {

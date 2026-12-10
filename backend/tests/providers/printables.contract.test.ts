@@ -59,7 +59,8 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
 
 /** The lists the recorded model has in place of its own, by scenario: "files" lists a CAD file beside its 3MF, a
  *  G-code whose id is the 3MF's (ids repeat across lists) and a document; "cad" is a design of only a CAD file, in a
- *  folder, beside the document; "nomesh" a CAD file and a script in a folder, and a G-code. */
+ *  folder, beside the document, and "untidy" the same with its folder typed untidily; "nomesh" a CAD file and a script
+ *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -72,6 +73,27 @@ const LISTS: Record<string, Lists> = {
   },
   cad: {
     stls: [{ id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 }],
+    gcodes: [],
+    slas: [],
+    otherFiles: [GUIDE],
+  },
+  sliced: {
+    stls: [{ id: FILE_ID, name: "garden-hose-holder.3mf", folder: null, fileSize: null }],
+    gcodes: [],
+    slas: [],
+    otherFiles: [{ id: "88002", name: "holder_PLA.gcode.3mf", folder: null, fileSize: 4096 }],
+  },
+  slicedonly: {
+    stls: [
+      { id: FILE_ID, name: "hinge_PLA.gcode.3mf", folder: null, fileSize: 4096 },
+      { id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 },
+    ],
+    gcodes: [],
+    slas: [],
+    otherFiles: [],
+  },
+  untidy: {
+    stls: [{ id: "7449062", name: "hinge.f3d", folder: " CAD  / parts/ ", fileSize: 2048 }],
     gcodes: [],
     slas: [],
     otherFiles: [GUIDE],
@@ -280,6 +302,43 @@ describe("its other files", () => {
         { fileType: "stl", ids: ["7449062"] },
         { fileType: "other", ids: [GUIDE.id] },
       ],
+    ]);
+  });
+
+  it("remembers a design's own CAD file by its folder as kept, so a restore finds it in one typed untidily", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("untidy");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "assembly.pdf", folder: "Docs", role: "SUPPORTING", importedFrom: "Docs/assembly.pdf" },
+      { filename: "hinge.f3d", folder: null, role: "SUPPORTING", importedFrom: "CAD/parts/hinge.f3d" },
+    ]);
+    ctx.stub("untidy");
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("gives back a sliced 3MF it kept from the model's other files", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("sliced");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["holder_PLA.gcode.3mf", "holder_PLA.gcode.3mf"],
+    ]);
+    ctx.stub("sliced");
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("counts a sliced 3MF as no mesh, so the CAD file beside it is the model's own whatever the limit", async () => {
+    await setSiteFilesLimit("off");
+    await spec.connect(ctx.userId);
+    ctx.stub("slicedonly");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([{ filename: "hinge_PLA.gcode.3mf" }]);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["hinge.f3d", "CAD/hinge.f3d"],
     ]);
   });
 

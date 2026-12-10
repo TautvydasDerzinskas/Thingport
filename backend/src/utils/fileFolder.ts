@@ -32,6 +32,14 @@ export function normalizeFolder(raw: string | readonly string[] | null | undefin
   return levels.length ? levels.join("/") : null;
 }
 
+/** Where a file was on a model's site, as PrintFile.importedFrom keeps it: its folder there and its name as the site
+ *  lists it. A provider that downloads one of the model's own files itself remembers it so, as a restore's offer of it
+ *  is named. */
+export function siteFilePlace(file: { name: string; folder?: string | null }): string {
+  const folder = normalizeFolder(file.folder);
+  return folder ? `${folder}/${file.name}` : file.name;
+}
+
 /** A kept folder's levels; none for null. */
 export function folderLevels(folder: string | null | undefined): string[] {
   return folder ? folder.split("/").filter(Boolean) : [];

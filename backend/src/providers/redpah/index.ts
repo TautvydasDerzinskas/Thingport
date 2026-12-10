@@ -80,22 +80,27 @@ const isZip = (file: RedpahFile) => /\.zip$/i.test(normalizeFileName(file.name))
  *  sliced and script files. What a computer left beside them (`._parts.zip`) never is. */
 function ownFilesOf(
   files: readonly RedpahFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
 ): RedpahFile[] {
   const usable = files.filter((file) => !isJunk(file.name));
   const design = usable.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
   return usable.filter((file) => kit.isOwnWithoutMesh(file.name));
 }
 
-/** A file's link, signed by its own download call with the user's sign-in. One Redpah turns down is remembered, and the
- *  link asked for without it: a free model's files come without one. */
-async function linkFor(productId: string, fileId: string, who: ImportAuth): Promise<string | "refused"> {
+/** A file's link, signed by its own download call with the user's sign-in. One Redpah turns down is remembered unless
+ *  `remember` is false, and the link asked for without it: a free model's files come without one. */
+async function linkFor(
+  productId: string,
+  fileId: string,
+  who: ImportAuth,
+  { remember = true } = {},
+): Promise<string | "refused"> {
   try {
     return await redpahDownloadUrl(productId, fileId, who.auth);
   } catch (err) {
     if (!(err instanceof RedpahAuthError) || !who.auth) throw err;
-    await markRedpahSessionRejected(who.userId, who.auth);
+    if (remember) await markRedpahSessionRejected(who.userId, who.auth);
     who.auth = null;
     return redpahDownloadUrl(productId, fileId, null);
   }
@@ -109,10 +114,14 @@ function offersOf(productId: string, files: readonly RedpahFile[], who: ImportAu
       const file = files.find((one) => one.id === offer.id);
       if (!file) continue;
       try {
-        const url = await linkFor(productId, file.id, who);
+        // A sign-in turned down here isn't remembered: an import that keeps nothing beside its model mustn't log the
+        // user out of Redpah.
+        const url = await linkFor(productId, file.id, who, { remember: false });
         if (url !== "refused") links.set(offer, url);
-      } catch {
-        // A file Redpah doesn't hand over is left out; the import shows it as not come.
+      } catch (err) {
+        // Turned away: the import stops asking. A file Redpah doesn't hand over is left out; the import shows it as
+        // not come.
+        if (err instanceof HttpError && err.status === 429) throw err;
       }
     }
     return links;

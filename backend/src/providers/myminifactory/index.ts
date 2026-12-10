@@ -12,7 +12,7 @@ import path from "node:path";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { HttpError } from "../../utils/fileUtils";
 import { maybeSleep } from "../../utils/concurrency";
-import { joinFolders } from "../../utils/fileFolder";
+import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import type { NewPlateInput } from "../../services/printCreation";
 import { getMyminifactoryApiKey } from "./apiKey";
 import type {
@@ -79,7 +79,7 @@ const standsAlone = (kit: ImportKit) => (name: string) =>
 function ownLibraryFiles(files: readonly MyminifactoryLibraryFile[], kit: ImportKit): MyminifactoryLibraryFile[] {
   const isZip = (name: string) => path.extname(name).toLowerCase() === ".zip";
   const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file.name));
-  if (design.some((file) => kit.isModelFile(file.name) || isZip(file.name))) return design;
+  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file.name))) return design;
   return files.filter((file) => kit.isOwnWithoutMesh(file.name));
 }
 
@@ -91,8 +91,15 @@ function libraryOffers(files: readonly MyminifactoryLibraryFile[], cookie: strin
       const file = files.find((one) => one.path === offer.id);
       if (!file) continue;
       await maybeSleep(FILE_DELAY_MS);
-      const url = await resolveMyminifactoryLibraryDownload(file.path, cookie).catch(() => null);
-      if (url) links.set(offer, url);
+      try {
+        const url = await resolveMyminifactoryLibraryDownload(file.path, cookie);
+        if (url) links.set(offer, url);
+      } catch (err) {
+        // Turned away: the import stops asking. A sign-in run out leaves the rest out; a file MyMiniFactory doesn't
+        // hand over is left out, and the import shows it as not come.
+        if (isRateLimit(err)) throw new HttpError(429, BLOCKED);
+        if (err instanceof MyminifactorySessionExpiredError) break;
+      }
     }
     return links;
   };
@@ -173,15 +180,22 @@ async function downloadFromLibrary(
     }
     // Scripts come too, so a model published with the .scad it was generated from arrives generative.
     const own = ownLibraryFiles(files, kit);
+    const failed: MyminifactoryLibraryFile[] = [];
     for (const file of own) {
       await maybeSleep(FILE_DELAY_MS);
       const url = await resolveMyminifactoryLibraryDownload(file.path, cookie);
-      if (!url) continue;
-      if (!kit.isImportableFile(file.name) && path.extname(file.name).toLowerCase() !== ".zip") {
-        // A CAD or sliced file of a design with no mesh, as it is.
+      // A CAD or sliced file of a design with no mesh, as it is.
+      const standing = !kit.isImportableFile(file.name) && path.extname(file.name).toLowerCase() !== ".zip";
+      if (!url) {
+        if (standing) failed.push(file);
+        continue;
+      }
+      if (standing) {
         const got = await kit.downloadFile(url, file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
-        if (got) downloaded.push({ ...got.input, folder: file.folder ?? null });
+        // Remembered by where it was on the site, as a restore's offer names it.
+        if (got) downloaded.push({ ...got.input, folder: file.folder ?? null, importedFrom: siteFilePlace(file) });
+        else failed.push(file);
         continue;
       }
       const inputs = await downloadFile(url, kit, file.name, file.folder ?? null);
@@ -197,12 +211,14 @@ async function downloadFromLibrary(
     }
     // Its other files -- instructions, renders, the parts no slicer takes -- for the import to keep within its limit.
     const kept = new Set(own);
-    kit.offerFiles(
-      libraryOffers(
+    kit.offerFiles([
+      ...libraryOffers(
         files.filter((file) => !kept.has(file)),
         cookie,
       ),
-    );
+      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+      ...libraryOffers(failed, cookie).map((offer) => ({ ...offer, own: true })),
+    ]);
     return downloaded;
   } catch (err) {
     await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));

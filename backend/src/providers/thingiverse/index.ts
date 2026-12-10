@@ -13,6 +13,7 @@
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
 import fs from "node:fs/promises";
+import { siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
 import { isOpenedArchiveName } from "../../utils/archiveReader";
@@ -173,20 +174,29 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
     }
     // With no model or laser file among what came, its CAD and sliced files are the model's own too (K3), as they are.
     const standing =
-      blocked || downloaded.some((input) => kit.isModelFile(input.filename))
+      blocked || downloaded.some((input) => kit.isMeshFile(input.filename))
         ? []
         : others.filter((file) => !opened.has(file.url) && kit.isOwnWithoutMesh(file.name));
+    const failed: ThingiversePlateFile[] = [];
     for (const file of standing) {
       const got = await kit.downloadFile(file.url, file.name);
       if (got && "rateLimited" in got) {
         blocked = true;
         break;
       }
-      if (got) downloaded.push(got.input);
+      // Remembered by where it was on the site, as a restore's offer names it.
+      if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
+      else failed.push(file);
     }
     // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit,
     // unless Thingiverse has just turned a request away for coming too often.
-    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url) && !standing.includes(file)));
+    if (!blocked) {
+      kit.offerFiles([
+        ...others.filter((file) => !opened.has(file.url) && !standing.includes(file)),
+        // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+        ...failed.map((file) => ({ ...file, own: true })),
+      ]);
+    }
     if (!downloaded.length && blocked) throw new HttpError(429, THINGIVERSE_BLOCKED);
     return downloaded;
   },

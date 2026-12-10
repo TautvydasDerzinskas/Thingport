@@ -15,6 +15,7 @@ import { listedSizeBytes } from "../../files/listedFiles";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
+import { siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
@@ -104,7 +105,7 @@ async function download(
 }
 
 /** `files` offered as the model's other files, each one's link signed only once the import plans to keep it. */
-function offersOf(userId: string, files: readonly CgtraderFile[], auth: CgtraderSession): OfferedFile[] {
+function offersOf(files: readonly CgtraderFile[], auth: CgtraderSession): OfferedFile[] {
   const sign: LinkSigner = async (planned) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
@@ -113,10 +114,10 @@ function offersOf(userId: string, files: readonly CgtraderFile[], auth: Cgtrader
       try {
         links.set(offer, await resolveCgtraderFileUrl(file.path, auth));
       } catch (err) {
-        // Turned away, or the sign-in turned down: none of the rest is asked for.
-        if (err instanceof CgtraderRateLimitError || err instanceof CgtraderAuthError) {
-          throw await cgtraderFailure(userId, err);
-        }
+        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
+        // such: an import that keeps nothing beside its model mustn't log the user out of CGTrader.
+        if (err instanceof CgtraderRateLimitError) throw new HttpError(429, err.message);
+        if (err instanceof CgtraderAuthError) break;
         // A file CGTrader doesn't hand over is left out; the import shows it as not come.
       }
     }
@@ -144,7 +145,7 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
   mapError: cgtraderFailure,
   missingMessage: "This CGTrader model could not be found, or isn't on sale any more.",
   noFilesMessage: "This CGTrader model has no files Thingport can import.",
-  async downloadModel({ userId }, resolved, auth, _requested, kit) {
+  async downloadModel(_target, resolved, auth, _requested, kit) {
     if (resolved.price && !resolved.purchased) {
       throw new HttpError(
         403,
@@ -168,7 +169,8 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
     // As the site asks before every download: its free downloads are limited.
     await checkCgtraderDownloadLimit(resolved.itemId, auth);
     const downloaded: NewPlateInput[] = [];
-    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
+    const failed: CgtraderFile[] = [];
+    const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     try {
       await download(first, auth, kit, downloaded);
       if (!meshed()) await download(fallback, auth, kit, downloaded);
@@ -176,29 +178,32 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
         // As it is: a CAD or sliced file isn't opened.
         const got = await kit.downloadFile(await resolveCgtraderFileUrl(file.path, auth), file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
-        if (got) downloaded.push(got.input);
+        // Remembered by where it was on the site, as a restore's offer names it.
+        if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
+        else failed.push(file);
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
     const own = new Set(meshed() ? [] : standing);
-    kit.offerFiles(
-      offersOf(
-        userId,
+    kit.offerFiles([
+      ...offersOf(
         files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
         auth,
       ),
-    );
+      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+      ...offersOf(failed, auth).map((offer) => ({ ...offer, own: true })),
+    ]);
     return downloaded;
   },
   // All it lists: the restore keeps the ones it asks for.
-  async listSiteFiles(resolved, _kit, auth, { userId }) {
+  async listSiteFiles(resolved, _kit, auth) {
     const files = await fetchCgtraderFiles(resolved.itemId, auth);
     if (!files) return [];
     // As the site asks before every download: its free downloads are limited.
     await checkCgtraderDownloadLimit(resolved.itemId, auth);
-    return offersOf(userId, files, auth);
+    return offersOf(files, auth);
   },
 };
 

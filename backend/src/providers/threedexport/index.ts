@@ -82,7 +82,7 @@ const sampleOf = (file: ThreedexportFile) => `x.${file.ext}`;
 
 /** `files`, formats each downloading as a zip of its files, offered whole as the model's other files: judged by the
  *  kind of files they hold, each one's link asked for only once the import plans to keep it. */
-function offersOf(userId: string, files: readonly ThreedexportFile[], visit: ThreedexportVisit): OfferedFile[] {
+function offersOf(files: readonly ThreedexportFile[], visit: ThreedexportVisit): OfferedFile[] {
   const sign: LinkSigner = async (planned) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
@@ -91,10 +91,10 @@ function offersOf(userId: string, files: readonly ThreedexportFile[], visit: Thr
       try {
         links.set(offer, await resolveThreedexportDownload(file, visit));
       } catch (err) {
-        // Turned away, or the sign-in turned down: none of the rest is asked for.
-        if (err instanceof ThreedexportAuthError || err instanceof ThreedexportRateLimitError) {
-          throw await threedexportFailure(userId, err);
-        }
+        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
+        // such: an import that keeps nothing beside its model mustn't log the user out of 3DExport.
+        if (err instanceof ThreedexportRateLimitError) throw new HttpError(429, err.message);
+        if (err instanceof ThreedexportAuthError) break;
         // A format 3DExport doesn't hand over is left out; the import shows it as not come.
       }
     }
@@ -126,7 +126,7 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
   noFilesMessage:
     "This 3DExport model has no files Thingport can import: none of its formats is one a slicer or LightBurn opens " +
     "(STL, 3MF, STEP, LightBurn, OBJ or GLB).",
-  async downloadModel({ userId }, resolved, visit, _requested, kit) {
+  async downloadModel(_target, resolved, visit, _requested, kit) {
     if (!resolved.files.length) {
       if (resolved.price > 0) {
         throw new HttpError(
@@ -141,7 +141,7 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
     const named = resolved.files.filter((file) => file.ext && !kit.isImportableFile(sampleOf(file)));
     const standing = named.filter((file) => kit.isOwnWithoutMesh(sampleOf(file)));
     const downloaded: NewPlateInput[] = [];
-    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
+    const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     let stood = false;
     try {
       await download(first, visit, kit, downloaded);
@@ -156,7 +156,6 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
     }
     kit.offerFiles(
       offersOf(
-        userId,
         named.filter((file) => !(stood && standing.includes(file))),
         visit,
       ),

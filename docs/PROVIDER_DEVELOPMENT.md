@@ -269,9 +269,9 @@ Rules of thumb:
   watermarked per buyer and built when it's first asked for, so until it's ready that page shows the progress
   instead, which the provider reports as "come back in a minute" rather than a failure.
 - **Makerables** keeps a project's files on its CDN unsigned, so an import needs no sign-in at all. They sit on three
-  tabs -- NC programs, CAM projects and the model files the other two were cut from -- and only the model files are
-  worth importing, so the other two tabs are never asked for. A project named by its id is kept under the slug its
-  page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
+  tabs -- NC programs, CAM projects and the model files the other two were cut from. The model files are imported, and
+  the NC and CAM files offered as its other files, kept within the admin's limit. A project named by its id is kept
+  under the slug its page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
 - **CGTrader** lists a model's files one by one on its download page, each redirecting a signed-in user to a signed
   CloudFront link, a free model's and a bought one's alike. It often has the same mesh in many formats, so only what
   a plate takes and the zips that may hold some are fetched first, its OBJs only when those brought nothing. Free

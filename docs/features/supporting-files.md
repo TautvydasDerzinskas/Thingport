@@ -54,8 +54,8 @@ with the model's files doesn't, nor does a file someone added): **Restore from**
 again and puts each back in its own place, under the name and folder it had, within the limit an admin set for a site's
 files. Thingiverse, Printables, Makerables, Pinshape, YouMagine, Redpah, CGTrader and GrabCAD are asked for those files
 alone; the other sites hand them over in the model's zip or archives, so a restore downloads those again, which the site
-may count against your downloads for the day. A Pinshape model that came as a zip, its page listing no files, can't have
-them back. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A removal that would
+may count against your downloads for the day, as it does for a Pinshape model that came as a zip, its page listing no
+files. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A removal that would
 take every script or CAD file a model with no 3D files stands on keeps their entries instead. A CAD file that a site
 brought as such a model's own comes back with **Restore from** here, whatever the limit; one beside a model's 3D files
 is one of the site's files like the rest, and counts against it. A script comes back with [the

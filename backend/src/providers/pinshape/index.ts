@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
+import { siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
@@ -66,10 +67,10 @@ const isZip = (file: PinshapeFile) => /\.zip$/i.test(file.name);
  *  sliced and script files. */
 function ownFilesOf(
   files: readonly PinshapeFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
 ) {
   const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
   return files.filter((file) => kit.isOwnWithoutMesh(file.name));
 }
 
@@ -115,6 +116,7 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
       ? ownFilesOf(resolved.files, kit)
       : [{ name: `pinshape-${resolved.modelId}.zip`, path: resolved.zipPath! }];
     const downloaded: NewPlateInput[] = [];
+    const failed: PinshapeFile[] = [];
     try {
       for (const file of own) {
         const url = await resolvePinshapeDownload(file.path, cookie);
@@ -122,7 +124,9 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
           // A CAD or sliced file of a design with no mesh, as it is.
           const got = await kit.downloadFile(url, file.name);
           if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
-          if (got) downloaded.push(got.input);
+          // Remembered by where it was on the site, as a restore's offer names it.
+          if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
+          else failed.push(file);
           continue;
         }
         downloaded.push(
@@ -137,20 +141,25 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
     }
     if (listed) {
       const kept = new Set(own);
-      kit.offerFiles(
-        offersOf(
+      kit.offerFiles([
+        ...offersOf(
           resolved.files.filter((file) => !kept.has(file)),
           cookie,
         ),
-      );
+        // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+        ...offersOf(failed, cookie).map((offer) => ({ ...offer, own: true })),
+      ]);
     }
     return downloaded;
   },
+  // A model whose page lists no files came as a zip, which is downloaded again.
   listSiteFiles: (resolved, kit, cookie) =>
-    offersOf(
-      resolved.files.filter((file) => !kit.isImportableFile(file.name) && !isZip(file)),
-      cookie,
-    ),
+    resolved.files.length
+      ? offersOf(
+          resolved.files.filter((file) => !kit.isImportableFile(file.name) && !isZip(file)),
+          cookie,
+        )
+      : null,
 };
 
 export const pinshapeTrending: ProviderTrending = { fetch: (_userId, limit) => fetchPinshapePopular(limit) };

@@ -10,6 +10,7 @@
 //   the others.
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
+import { siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
@@ -41,33 +42,36 @@ type Model = ResolvedModel & { plateFiles: PrintablesPlateFile[]; otherFiles: Pr
 
 /** The files' links, asked with the user's sign-in where there's a fresh one. One Printables turns down is remembered,
  *  and the links asked for without it, which works only while Printables lets signed-out requests have files. When it
- *  wants a sign-in, Grab is asked to renew the browser's, for a retry. */
+ *  wants a sign-in, Grab is asked to renew the browser's, for a retry. With `remember` false, neither happens. */
 async function downloadLinks(
   userId: string,
   modelId: string,
   files: readonly PrintablesPlateFile[],
   token: string | null,
+  { remember = true } = {},
 ): Promise<Map<string, string>> {
   if (token) {
     try {
       return await resolvePrintablesDownloadLinks(modelId, files, token);
     } catch (err) {
       if (!(err instanceof PrintablesTokenRejectedError)) throw err;
-      await rejectPrintablesSession(userId, token);
+      if (remember) await rejectPrintablesSession(userId, token);
     }
   }
   try {
     return await resolvePrintablesDownloadLinks(modelId, files, null);
   } catch (err) {
-    if (err instanceof HttpError && err.code === manifest.errorCodes.session) notePrintablesImportWanted(userId);
+    if (remember && err instanceof HttpError && err.code === manifest.errorCodes.session) {
+      notePrintablesImportWanted(userId);
+    }
     throw err;
   }
 }
 
 /** What the model stands on (K3): its model files and scripts; with no mesh or laser file among its model files, its
  *  scripts, CAD files and sliced files, from every list. */
-function ownFilesOf(model: Model, kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">) {
-  if (model.plateFiles.some((file) => kit.isModelFile(file.name))) {
+function ownFilesOf(model: Model, kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">) {
+  if (model.plateFiles.some((file) => kit.isMeshFile(file.name))) {
     return model.plateFiles.filter((file) => kit.isImportableFile(file.name));
   }
   return [...model.plateFiles, ...model.otherFiles].filter((file) => kit.isOwnWithoutMesh(file.name));
@@ -82,11 +86,14 @@ function offersOf(target: ImportTarget, files: readonly PrintablesPlateFile[], t
       const file = offer.id ? byKey.get(offer.id) : undefined;
       return file ? [{ offer, file }] : [];
     });
+    // A sign-in turned down here isn't remembered: an import that keeps nothing beside its model mustn't log the user
+    // out of Printables.
     const links = await downloadLinks(
       target.userId,
       target.externalId,
       asked.map(({ file }) => file),
       token,
+      { remember: false },
     );
     return new Map(
       asked.flatMap(({ offer, file }) => {
@@ -103,9 +110,6 @@ function offersOf(target: ImportTarget, files: readonly PrintablesPlateFile[], t
     folder: file.folder,
   }));
 }
-
-/** Where a file was on Printables, as PrintFile.importedFrom keeps it. */
-const placeOf = (file: PrintablesPlateFile) => (file.folder ? `${file.folder}/${file.name}` : file.name);
 
 /** Its details read from Printables' public API; each model file a plate of its own, from the download links the API
  *  hands out to signed-in users, with the sign-in Thingport Grab sends. Without one, the import fails asking for it. */
@@ -140,7 +144,7 @@ export const printablesImport: SourcedImport<string | null, Model> = {
     );
     const downloaded = results.flatMap(({ result, file }): NewPlateInput[] =>
       result !== null && "input" in result
-        ? [{ ...result.input, folder: file.folder, importedFrom: placeOf(file) }]
+        ? [{ ...result.input, folder: file.folder, importedFrom: siteFilePlace(file) }]
         : [],
     );
     const blocked = results.some(({ result }) => result !== null && "rateLimited" in result);
@@ -164,12 +168,16 @@ export const printablesImport: SourcedImport<string | null, Model> = {
     }
     return downloaded;
   },
-  listSiteFiles: (model, kit, token, target) =>
-    offersOf(
+  // What the import offered, a sliced 3MF among its other files too, and the CAD files the model stands on: never one
+  // it made a plate or a script of.
+  listSiteFiles: (model, kit, token, target) => {
+    const own = new Set(ownFilesOf(model, kit));
+    return offersOf(
       target,
-      [...model.plateFiles, ...model.otherFiles].filter((file) => !kit.isImportableFile(file.name)),
+      [...model.plateFiles, ...model.otherFiles].filter((file) => !(own.has(file) && kit.isImportableFile(file.name))),
       token,
-    ),
+    );
+  },
 };
 
 export const printablesTrending: ProviderTrending = { fetch: (_userId, limit) => fetchPrintablesTrending(limit) };

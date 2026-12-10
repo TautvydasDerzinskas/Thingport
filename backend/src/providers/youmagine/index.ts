@@ -82,11 +82,11 @@ const keptName = (file: YoumagineFile) => withoutUploadNumber(normalizeFileName(
  *  unpacking it would fail the import. */
 function ownFilesOf(
   files: readonly YoumagineFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
 ): YoumagineFile[] {
   const usable = files.filter((file) => !isJunk(file.name));
   const design = usable.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
   return usable.filter((file) => kit.isOwnWithoutMesh(file.name));
 }
 
@@ -123,7 +123,11 @@ function offersOf(
       }
       return links;
     } catch (err) {
-      throw await youmagineFailure(userId, await youmagineRejection(userId, used, err));
+      // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as such:
+      // an import that keeps nothing beside its model mustn't log the user out of YouMagine.
+      if (err instanceof YoumagineRateLimitError) throw new HttpError(429, err.message);
+      if (err instanceof YoumagineAuthError) return links;
+      throw err;
     } finally {
       await keepRenewedYoumagineSession(userId, used, session).catch(() => undefined);
     }

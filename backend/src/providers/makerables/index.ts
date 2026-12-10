@@ -13,7 +13,7 @@ import type { OfferedFile } from "../../import/siteFiles";
 import { createLogger } from "../../logger";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders } from "../../utils/fileFolder";
+import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
 import type { ImportKit, ProviderDetails, ProviderLists, ProviderTrending, SourcedImport } from "../types";
@@ -70,10 +70,10 @@ const isZip = (file: MakerablesFile) => /\.zip$/i.test(file.name);
  *  file or zip there, its CAD, sliced and script files. */
 function ownFilesOf(
   files: readonly MakerablesFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
 ) {
   const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
   return files.filter((file) => kit.isOwnWithoutMesh(file.name));
 }
 
@@ -111,13 +111,16 @@ export const makerablesImport: SourcedImport<null, Project> = {
     // Its tab also holds pictures and the odd native CAD file, which are kept beside the model like its other files.
     const own = ownFilesOf(project.modelFiles, kit);
     const downloaded: NewPlateInput[] = [];
+    const failed: MakerablesFile[] = [];
     try {
       for (const file of own) {
         if (!kit.isImportableFile(file.name) && !isZip(file)) {
           // A CAD or sliced file of a design with no mesh, as it is.
           const got = await kit.downloadFile(file.url, file.name);
           if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
-          if (got) downloaded.push(got.input);
+          // Remembered by where it was on the site, as a restore's offer names it.
+          if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(offerOf(file)) });
+          else failed.push(file);
           continue;
         }
         const inputs = (await kit.downloadSignedFile(file, isMakerablesFileHost, BLOCKED)) ?? [];
@@ -131,7 +134,11 @@ export const makerablesImport: SourcedImport<null, Project> = {
       throw err;
     }
     const kept = new Set(own);
-    kit.offerFiles([...project.modelFiles.filter((file) => !kept.has(file)), ...project.machineFiles].map(offerOf));
+    kit.offerFiles([
+      ...[...project.modelFiles.filter((file) => !kept.has(file)), ...project.machineFiles].map(offerOf),
+      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
+      ...failed.map((file) => ({ ...offerOf(file), own: true })),
+    ]);
     return downloaded;
   },
   listSiteFiles: (project, kit) =>

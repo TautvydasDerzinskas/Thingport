@@ -16,7 +16,7 @@ import { rawFetch } from "../services/guardedFetch";
 import { sha256OfRegularFile } from "../services/fileReuse";
 import { extractArchiveEntryToFile } from "../utils/archiveReader";
 import type { NewModelFile } from "../services/printCreation";
-import { folderLevels, normalizeFolder } from "../utils/fileFolder";
+import { folderLevels, normalizeFolder, siteFilePlace } from "../utils/fileFolder";
 import { guessMimeFromPath, HttpError } from "../utils/fileUtils";
 
 // A site's other files: what it lists beside the model's own -- instructions, documents, drawings, pictures not in
@@ -33,12 +33,14 @@ export const SITE_FILES_MAX_COUNT = 100;
  *  out (a copy of a gallery photo, a file cut off at the limit) counts, and so do the gallery photos fetched to compare
  *  with, so files that are all left out can't make an import download without end. */
 export const SITE_FILES_DOWNLOAD_FACTOR = 2.5;
+/** How many links one signer is asked for at once: a site may count a download for each (Printables). */
+const SIGN_BATCH = 5;
 
 /**
  * Asks a site for links to files it listed, where it hands them out only on request (Printables' download links, each
- * of which counts a download): once per import, for the files it will fetch, after their listed sizes were checked
- * against the limit. A file missing from the answer didn't come; a throw leaves them all out, and a 429 stops the
- * site's files there.
+ * of which counts a download): a few at a time as the import comes to them, after their listed sizes were checked
+ * against the limit. A file missing from the answer didn't come; a throw leaves those asked for out, and a 429 stops
+ * the site's files there. A signer changes no state: a refusal of one optional file never marks a sign-in turned down.
  */
 export type LinkSigner = (files: readonly OfferedFile[]) => Promise<ReadonlyMap<OfferedFile, string>>;
 
@@ -116,10 +118,7 @@ export class SiteFilesBudget {
 }
 
 /** Where a file was on the site, as PrintFile.importedFrom keeps it. */
-function fromOf(file: Offer): string {
-  const folder = normalizeFolder(file.folder);
-  return folder ? `${folder}/${file.name}` : file.name;
-}
+const fromOf = (file: Offer) => siteFilePlace(file);
 
 /** `folder` without the leading levels it shares with `lost`. */
 function withoutLost(folder: string | null | undefined, lost: readonly string[]): string | null {
@@ -168,6 +167,9 @@ export function planSiteFiles(
   const fetch: Planned[] = [];
   const skipped: SkippedFile[] = [];
   const names = new Set(taken);
+  // A place stands for the first file offered at it, kept or not: a restore, which finds an entry by its place, then
+  // asks for the one it was, never another the site lists by the same name.
+  const places = new Set<string>();
   for (const file of offered) {
     // A listed file goes where the model's files went, losing the folders they lost as far as it sits in them; a zip's
     // entries are placed so already (importService's otherZipEntries). Where it was on the site stays as it was.
@@ -176,8 +178,11 @@ export function planSiteFiles(
     const kind = file.holds ?? kindOfStored(filename);
     const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
     const key = `${folder ?? ""}/${filename}`.toLowerCase();
+    const place = fromOf(file);
+    const placeTaken = places.has(place);
+    places.add(place);
     if (file.own) {
-      if (names.has(key)) skip("same-name");
+      if (placeTaken || names.has(key)) skip("same-name");
       else {
         names.add(key);
         fetch.push({ ...file, filename, folderKept: folder, picture: false, from: fromOf(file) });
@@ -192,7 +197,7 @@ export function planSiteFiles(
       skip("off");
       continue;
     }
-    if (names.has(key)) {
+    if (placeTaken || names.has(key)) {
       skip("same-name");
       continue;
     }
@@ -426,22 +431,38 @@ export class SiteFilesSession {
     let blocked = false;
     const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
     const downloads = { left: () => downloadLeft, read: (bytes: number) => (downloadLeft -= bytes) };
-    // Links a site hands out on request, asked once per signer for what is planned, no more than are kept.
+    // Links a site hands out on request, asked of its signer as the files come up, a few at a time from the one in
+    // hand: so a limit used up, a site turning one away or the time running out asks for none past it.
     const signed = new Map<OfferedFile, string>();
-    const signers = new Map<LinkSigner, (OfferedFile & Planned)[]>();
-    for (const file of fetch.slice(0, SITE_FILES_MAX_COUNT)) {
-      if ("zip" in file || typeof file.url === "string") continue;
-      signers.set(file.url, [...(signers.get(file.url) ?? []), file]);
-    }
-    for (const [sign, group] of signers) {
-      if (blocked || timeLeft() <= 0) break;
-      try {
-        for (const [file, link] of await sign(group)) signed.set(file, link);
-      } catch (err) {
-        if (err instanceof HttpError && err.status === 429) blocked = true;
-        log.warn("a site gave no links to its other files", { files: group.length, err });
+    const signing = new Set<Planned>();
+    const linkOf = async (file: OfferedFile & Planned): Promise<string | null> => {
+      const sign = file.url;
+      if (typeof sign === "string") return sign;
+      if (!signing.has(file)) {
+        const batch = fetch
+          .slice(fetch.indexOf(file))
+          .filter((one): one is OfferedFile & Planned => !("zip" in one) && one.url === sign && !signing.has(one))
+          .slice(0, SIGN_BATCH);
+        for (const one of batch) signing.add(one);
+        // Held to what's left of the import's time: links that come later are let go of, and their files left out.
+        const asking = sign(batch);
+        asking.catch(() => undefined);
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Not in time")), Math.max(0, deadline - Date.now()));
+        });
+        late.catch(() => undefined);
+        try {
+          for (const [one, link] of await Promise.race([asking, late])) signed.set(one, link);
+        } catch (err) {
+          if (err instanceof HttpError && err.status === 429) blocked = true;
+          log.warn("a site gave no links to its other files", { files: batch.length, err });
+        } finally {
+          clearTimeout(timer);
+        }
       }
-    }
+      return signed.get(file) ?? null;
+    };
     for (const file of fetch) {
       const skip = (reason: SkipReason, size: number | null = file.size ?? null) =>
         skipped.push({ name: file.from, reason, size });
@@ -460,7 +481,7 @@ export class SiteFilesSession {
         skip("fetch");
         continue;
       }
-      const url = inZip ? null : typeof file.url === "string" ? file.url : (signed.get(file) ?? null);
+      const url = inZip ? null : await linkOf(file);
       if (!inZip && !url) {
         skip("fetch");
         continue;

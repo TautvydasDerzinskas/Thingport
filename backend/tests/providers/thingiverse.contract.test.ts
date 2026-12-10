@@ -49,8 +49,10 @@ function handlerFor(scenario: string): FetchHandler {
       if (name === "instructions.pdf" && listed.has(url.href)) {
         return scenario === "pdf-refused" ? json({ error: "Unauthorized" }, 401) : binary(Buffer.from(PDF));
       }
-      // "script-cad": a Thing of a script and a CAD file, its PDF beside them.
-      if (scenario === "script-cad" && ["box.scad", "design.f3d"].includes(name)) {
+      // "script-cad": a Thing of a script and a CAD file, its PDF beside them; "script-cad-broken" the same, its CAD
+      // file's link leading nowhere.
+      if (scenario === "script-cad-broken" && name === "design.f3d") return json({ error: "Not found" }, 404);
+      if (scenario.startsWith("script-cad") && ["box.scad", "design.f3d"].includes(name)) {
         return binary(Buffer.from(`content of ${name}\n`));
       }
       if (name === "parts.tgz" && ["archive-only", "archive-blocked", "archive-spaced"].includes(scenario))
@@ -80,7 +82,7 @@ function handlerFor(scenario: string): FetchHandler {
                     ? ["parts.tgz "]
                     : ["parts.tgz"],
               )
-            : scenario === "script-cad"
+            : scenario.startsWith("script-cad")
               ? archiveOnlyThing(["box.scad", "design.f3d", "instructions.pdf"])
               : loadFixture("thingiverse", "thing"),
         );
@@ -347,6 +349,22 @@ describe("an NSFW Thing (#470)", () => {
       // And comes back as the model's own, the limit still Off.
       ctx.stub("script-cad");
       await expectSiteFilesRestored(ctx, print.id);
+    });
+
+    it("says so when a CAD file the model stands on doesn't come, asked for once more whatever the limit", async () => {
+      await setSiteFilesLimit("off");
+      await spec.connect(ctx.userId);
+      ctx.stub("script-cad-broken");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect((await filesOf(print.id)).map((file) => file.filename)).toEqual(["box.scad"]);
+      expect(
+        res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted(),
+      ).toEqual([
+        ["design.f3d", "fetch"],
+        ["instructions.pdf", "off"],
+      ]);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {

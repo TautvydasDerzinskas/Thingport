@@ -14,7 +14,8 @@ user.
 ## What comes in
 
 - A model comes in as one file, or as the zip of all its parts that Thangs builds, each part its own file in Thingport.
-  What the zip holds beside them is kept as [supporting files](../features/supporting-files.md), up to the
+  The documents, pictures, CAD files and other kinds kept from a site that the zip holds beside them are kept as
+  [supporting files](../features/supporting-files.md), up to the
   [limit on a site's files](../features/storage.md#site-files-kept-per-model), and a zip of a CAD file and no mesh is a
   model with no plates, standing on it. Getting a lost one back downloads the zip again, which counts against your
   downloads for the day.
