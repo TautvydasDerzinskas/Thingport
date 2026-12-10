@@ -133,6 +133,25 @@ Only needed if you can't use the store, e.g. to get a release before the store's
 A hand-installed copy doesn't update itself -- repeat these steps for a newer version.
 </details>
 
+### Safari (macOS)
+
+Safari has no extension store outside the Mac App Store, so Grab comes as a small Mac app that carries it. It needs
+macOS 14 or newer with Safari 18 or newer.
+
+1. Download `thingport-grab-safari.zip` from the
+   [`extension-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/extension-latest),
+   unzip it and move **Thingport Grab** to Applications.
+2. If the release notes say the app is unsigned, macOS blocks it until the download's quarantine flag is removed:
+   `xattr -dr com.apple.quarantine "/Applications/Thingport Grab.app"`. Then, in Safari, turn on **Settings ->
+   Advanced -> Show features for web developers** and **Settings -> Developer -> Allow unsigned extensions** (Safari
+   turns this off again each time it quits). A signed release needs neither.
+3. Open the app once; that registers the extension. Then turn on **Thingport Grab** in Safari -> **Settings ->
+   Extensions**.
+4. Safari runs extensions only on sites you allow: click the Thingport icon on each model site, and on your instance,
+   and choose **Always Allow on This Website**. Then pair the extension with your instance (see [Setup](#setup)).
+
+A hand-installed copy doesn't update itself -- repeat these steps for a newer version.
+
 ## Download adapted (no Thingport needed)
 
 MakerWorld's files are Bambu Studio projects, which PrusaSlicer, Cura, eufyMake Studio and the slicers built on

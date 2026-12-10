@@ -75,3 +75,30 @@ jobs:
         run: npm run zip:firefox
       - name: Lint (validates the built manifest for both PRs and pushes, no AMO credentials needed)
         run: npx web-ext lint --source-dir dist/firefox
+
+  # Safari runs the Chrome build inside a Mac app (scripts/safari.sh). Unsigned here; releases sign it when the
+  # Apple credentials are set up (CONTRIBUTING.md, "Safari app signing").
+  build-safari:
+    # A main -> develop back-merge only brings release commits main already tested.
+    if: github.head_ref != 'main'
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - name: Build the Safari app
+        run: npm run zip:safari
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thingport-grab-safari
+          path: extension/dist/zips/thingport-grab-safari.zip
+          if-no-files-found: error
