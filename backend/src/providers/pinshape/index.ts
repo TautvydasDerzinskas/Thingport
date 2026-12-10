@@ -10,12 +10,20 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
-import type { ProviderDetails, ProviderList, ProviderLists, ProviderTrending, SourcedImport } from "../types";
+import type {
+  ImportKit,
+  ProviderDetails,
+  ProviderList,
+  ProviderLists,
+  ProviderTrending,
+  SourcedImport,
+} from "../types";
 import {
   fetchPinshapeCollection,
   fetchPinshapeLikes,
@@ -26,6 +34,7 @@ import {
   PinshapeAuthError,
   PinshapeBlockedError,
   pinshapeLikesName,
+  type PinshapeFile,
   type PinshapeListing,
   type PinshapeModelResolution,
   PinshapeRateLimitError,
@@ -51,6 +60,39 @@ async function pinshapeFailure(userId: string, err: unknown): Promise<unknown> {
   return err;
 }
 
+const isZip = (file: PinshapeFile) => /\.zip$/i.test(file.name);
+
+/** What the model stands on (K3): its mesh files and scripts, and zips of them; with no mesh file or zip, its CAD,
+ *  sliced and script files. */
+function ownFilesOf(
+  files: readonly PinshapeFile[],
+  kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
+) {
+  const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
+  if (design.some((file) => kit.isModelFile(file.name) || isZip(file))) return design;
+  return files.filter((file) => kit.isOwnWithoutMesh(file.name));
+}
+
+/** `files` offered as a site's other files, each one's signed link asked for only once the import plans to keep it. */
+function offersOf(files: readonly PinshapeFile[], cookie: string): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.path === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolvePinshapeDownload(file.path, cookie));
+      } catch (err) {
+        // Turned away for coming too often: none of the rest is asked for.
+        if (err instanceof PinshapeRateLimitError) throw new HttpError(429, err.message);
+        // A file Pinshape doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({ name: file.name, url: sign, id: file.path }));
+}
+
 /** A model's details are anyone's to read, from its page; its files need the user's sign-in, each file's download
  *  link redirecting to a signed link to it. Its files one by one, or the zip of them all where it lists none. */
 export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
@@ -67,26 +109,48 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
     if (!resolved.files.length && !resolved.zipPath && resolved.price) {
       throw new HttpError(403, `This is a paid Pinshape model (${resolved.price}): Thingport can't download it.`);
     }
-    // Only what a plate takes, or a zip to unpack: no point asking for the rest.
-    const wanted = resolved.files.filter((file) => kit.isImportableFile(file.name) || /\.zip$/i.test(file.name));
-    const files =
-      resolved.files.length || !resolved.zipPath
-        ? wanted
-        : [{ name: `pinshape-${resolved.modelId}.zip`, path: resolved.zipPath }];
+    // Where it lists no files, the zip of them all, whose other files are offered from it.
+    const listed = resolved.files.length || !resolved.zipPath;
+    const own = listed
+      ? ownFilesOf(resolved.files, kit)
+      : [{ name: `pinshape-${resolved.modelId}.zip`, path: resolved.zipPath! }];
     const downloaded: NewPlateInput[] = [];
     try {
-      for (const file of files) {
+      for (const file of own) {
         const url = await resolvePinshapeDownload(file.path, cookie);
+        if (!kit.isImportableFile(file.name) && !isZip(file)) {
+          // A CAD or sliced file of a design with no mesh, as it is.
+          const got = await kit.downloadFile(url, file.name);
+          if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
+          if (got) downloaded.push(got.input);
+          continue;
+        }
         downloaded.push(
-          ...((await kit.downloadSignedFile({ url, name: file.name }, isPinshapeFileHost, BLOCKED)) ?? []),
+          ...((await kit.downloadSignedFile({ url, name: file.name }, isPinshapeFileHost, BLOCKED, {
+            others: !listed,
+          })) ?? []),
         );
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    if (listed) {
+      const kept = new Set(own);
+      kit.offerFiles(
+        offersOf(
+          resolved.files.filter((file) => !kept.has(file)),
+          cookie,
+        ),
+      );
+    }
     return downloaded;
   },
+  listSiteFiles: (resolved, kit, cookie) =>
+    offersOf(
+      resolved.files.filter((file) => !kit.isImportableFile(file.name) && !isZip(file)),
+      cookie,
+    ),
 };
 
 export const pinshapeTrending: ProviderTrending = { fetch: (_userId, limit) => fetchPinshapePopular(limit) };

@@ -17,7 +17,10 @@ Pinshape has no API of its own, so Thingport reads its pages, as a browser would
 
 - **Models.** Paste a model link (`https://pinshape.com/items/<id>-<name>`) in Thingport, or import it from the model
   page with Grab. A model is one print of its model files, each downloaded on its own; where it lists none, its zip is
-  unpacked. Its pages don't say which of Pinshape's categories a model is in, so it comes in without one: pick one, or
+  unpacked. The other files it lists, or its zip holds, are kept beside it as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model), and a design of only a CAD file is a
+  model with no plates, standing on it. Its pages don't say which of Pinshape's categories a model is in, so it comes in without one: pick one, or
   let AI categorization file it.
 - **Collections.** A collection is Pinshape's browse page showing it, `https://pinshape.com/items?collection_id=<id>`.
   Anyone's can be imported or synced. Pinshape shows them 12 models a page, so a large one takes a while to read; the
