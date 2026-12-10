@@ -1115,6 +1115,7 @@ const IMPORT_KIT: PipelineKit = {
     const ext = path.extname(normalizeFileName(name)).toLowerCase();
     return MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext);
   },
+  isOwnWithoutMesh: (name) => ["script", "cad", "sliced"].includes(kindOfStored(name)),
   // Only a new model's import keeps a site's other files (importSourced lends its own); elsewhere they're let go.
   offerFiles: () => undefined,
   createPrint: (userId, source, body, resolved, downloaded, details) =>
@@ -1562,7 +1563,7 @@ export async function fetchSiteFilesAgain(
       }
       if (!resolved) throw new HttpError(404, impl.missingMessage);
       if (impl.listSiteFiles) {
-        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT));
+        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT, auth));
       } else {
         try {
           downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {

@@ -54,6 +54,9 @@ export type ImportKit = {
    * holds no geometry, so it must never be one.
    */
   isImportableFile(name: string): boolean;
+  /** Whether a file is the model's own when the design has no mesh or laser file (K3): a script, a CAD file, which
+   *  the model stands on, or a sliced file, which becomes a plate. */
+  isOwnWithoutMesh(name: string): boolean;
   /**
    * The site's other files, listed beside the model's (instructions, pictures that aren't in its gallery, archives
    * that don't hold the design): the import keeps what the site policy and the admin's limit allow, as optional
@@ -95,7 +98,11 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
   /** The site's other files the model lists, read from `model` alone, without fetching anything: what a restore of its
    *  missing supporting files asks for again (services/siteFilesRestore.ts), leaving the model's own files be. For a
    *  provider that lists them one by one; one whose zip holds them is restored by downloading the zip again. */
-  listSiteFiles?(model: Model, kit: Pick<ImportKit, "isImportableFile">): readonly OfferedFile[];
+  listSiteFiles?(
+    model: Model,
+    kit: Pick<ImportKit, "isImportableFile" | "isModelFile">,
+    auth: Auth,
+  ): readonly OfferedFile[];
   /** For a provider with print profiles. */
   profiles?: {
     /** One profile's file, tagged with it, for an existing print; null when the model has no such profile. `model`

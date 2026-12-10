@@ -103,7 +103,10 @@ const MODEL_QUERY = `
       images { filePath }
       tags { name }
       category { id name }
-      stls { id name folder }
+      stls { id name folder fileSize }
+      gcodes { id name folder fileSize }
+      slas { id name folder fileSize }
+      otherFiles { id name folder fileSize }
       license { id name abbreviation content }
     }
   }
@@ -139,17 +142,43 @@ function extractAuthor(user: Record<string, unknown>): ImportedAuthorInfo | null
 }
 
 /** `folder` is the one the designer put it in on the model's Files tab, or null. */
-export type PrintablesPlateFile = { name: string; id: string; folder: string | null };
+/** Which of a model's lists a file is in, as its download link is asked for: "stl" holds every model file and CAD
+ *  file despite its name, "gcode" and "sla" sliced files, "other" the rest. */
+export type PrintablesFileType = "stl" | "gcode" | "sla" | "other";
+export type PrintablesPlateFile = {
+  name: string;
+  id: string;
+  folder: string | null;
+  /** In bytes, as Printables lists it. */
+  size: number | null;
+  fileType: PrintablesFileType;
+};
 export type PrintablesGalleryImage = { name: string; url: string };
 
 export type PrintablesModelResolution = {
   meta: Partial<ImportedPageMetadata>;
-  /** From the `stls` bucket, which holds every model-file type despite its name. Pre-sliced
-   * gcodes/slas are excluded. Download links are resolved separately. */
+  /** From the `stls` list, which holds every model file and CAD file despite its name. Download links are resolved
+   *  separately. */
   plateFiles: PrintablesPlateFile[];
+  /** Its sliced files and other files, from the `gcodes`, `slas` and `otherFiles` lists. */
+  otherFiles: PrintablesPlateFile[];
   /** Includes the cover image. */
   galleryImages: PrintablesGalleryImage[];
 };
+
+/** One of a model's file lists, as Printables answers it. */
+function filesOf(list: unknown, fileType: PrintablesFileType): PrintablesPlateFile[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((f): f is Record<string, unknown> => isRecord(f) && typeof f.name === "string" && f.id != null)
+    .map((f) => ({
+      name: f.name as string,
+      id: String(f.id),
+      folder: typeof f.folder === "string" && f.folder.trim() ? f.folder : null,
+      size: typeof f.fileSize === "number" && Number.isFinite(f.fileSize) && f.fileSize >= 0 ? f.fileSize : null,
+      fileType,
+    }));
+}
 
 /** Null for a model that doesn't exist or isn't public. */
 export async function resolvePrintablesModel(modelId: string): Promise<PrintablesModelResolution | null> {
@@ -196,20 +225,17 @@ export async function resolvePrintablesModel(modelId: string): Promise<Printable
     }
   }
 
-  const plateFiles: PrintablesPlateFile[] = Array.isArray(model.stls)
-    ? model.stls
-        .filter((f): f is Record<string, unknown> => isRecord(f) && typeof f.name === "string" && f.id != null)
-        .map((f) => ({
-          name: f.name as string,
-          id: String(f.id),
-          folder: typeof f.folder === "string" && f.folder.trim() ? f.folder : null,
-        }))
-    : [];
+  const plateFiles = filesOf(model.stls, "stl");
+  const otherFiles = [
+    ...filesOf(model.gcodes, "gcode"),
+    ...filesOf(model.slas, "sla"),
+    ...filesOf(model.otherFiles, "other"),
+  ];
 
   const license = printablesLicenseFrom(model.license);
   if (license !== undefined) meta.license = license;
 
-  return { meta, plateFiles, galleryImages };
+  return { meta, plateFiles, otherFiles, galleryImages };
 }
 
 // Printables' answer to a signed-out request without the Turnstile token its own pages solve in the browser.
@@ -221,15 +247,17 @@ const TURNSTILE_FAILED = "turnstile_verification_failed";
  * with the session code. */
 export async function resolvePrintablesDownloadLinks(
   modelId: string,
-  fileIds: string[],
+  files: readonly Pick<PrintablesPlateFile, "id" | "fileType">[],
   token: string | null,
 ): Promise<Map<string, string>> {
   const links = new Map<string, string>();
-  if (!fileIds.length) return links;
+  if (!files.length) return links;
+  const byType = new Map<PrintablesFileType, string[]>();
+  for (const file of files) byType.set(file.fileType, [...(byType.get(file.fileType) ?? []), file.id]);
 
   const data = (await fetchPrintablesGraphql(
     DOWNLOAD_LINK_MUTATION,
-    { printId: modelId, source: "model_detail", files: [{ fileType: "stl", ids: fileIds }] },
+    { printId: modelId, source: "model_detail", files: [...byType].map(([fileType, ids]) => ({ fileType, ids })) },
     token,
   )) as { data?: { getDownloadLink?: Record<string, unknown> } } | null;
 
@@ -243,9 +271,9 @@ export async function resolvePrintablesDownloadLinks(
     throw new HttpError(400, message || "Printables rejected the download request");
   }
   const output = result.output;
-  const files = isRecord(output) ? output.files : null;
-  if (Array.isArray(files)) {
-    for (const entry of files) {
+  const answered = isRecord(output) ? output.files : null;
+  if (Array.isArray(answered)) {
+    for (const entry of answered) {
       if (isRecord(entry) && entry.id != null && typeof entry.link === "string" && entry.link.trim()) {
         links.set(String(entry.id), entry.link.trim());
       }
