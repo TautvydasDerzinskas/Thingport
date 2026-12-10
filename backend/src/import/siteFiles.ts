@@ -406,7 +406,7 @@ export class SiteFilesSession {
     taken?: readonly { filename: string; folder?: string | null }[];
     gallery?: readonly { url: string; filename: string }[];
     lost?: readonly string[];
-  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
+  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean }> {
     const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
     const takenNames = new Set(
@@ -546,7 +546,7 @@ export class SiteFilesSession {
       });
     }
     if (skipped.length) log.info("left out some of a site's files", { skipped: skipped.length, kept: files.length });
-    return { files, skipped };
+    return { files, skipped, blocked };
   }
 }
 

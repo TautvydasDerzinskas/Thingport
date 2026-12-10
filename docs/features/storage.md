@@ -206,11 +206,13 @@ stop and notification:
 - **Restore missing files.** Each site that lists its files is asked again for the missing ones alone, model by model,
   within the limit an admin set for a site's files. Files that came in a site's zip (MakerWorld, Cults3D and the other
   zip sites) are counted apart: restore those from each model's page, as that downloads the zip again.
-- **Remove missing entries.** The entries of files that can't come back (ones you added, or from a site that can't
-  give them again) are removed. Files that are there are never touched.
+- **Remove missing entries.** The entries of files that can't come back (ones you added, ones from a site that can't
+  give them again, or ones past the limit an admin set for a site's files) are removed. Files that are there are never
+  touched.
 
 A repair of a model's own files keeps the entries of supporting files its site gave, so a restore can fill them later.
-A model with no 3D files, only a CAD file or a script from a site, is repaired by asking the site for those files again.
+A model with no 3D files, only a CAD file or a script from a site, is repaired by asking the site for those files again;
+when the site no longer has its CAD file, the repair says so rather than downloading the model again.
 
 ## How much space it takes
 

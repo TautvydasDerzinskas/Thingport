@@ -11,6 +11,7 @@ import { modelFilesMissing, scanMissingFiles } from "../src/services/missingFile
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
 import { replaceModelFiles } from "../src/services/importService";
 import { addPreviewImage } from "../src/services/previewImageService";
+import { setSiteFilesLimit } from "../src/services/settingsService";
 import { withModel } from "../src/modelFiles/lane";
 
 // Finding the models whose files are gone, and the repair that deletes them. Re-importing is not covered here: it
@@ -210,5 +211,15 @@ describe("supporting files gone from models that still stand", () => {
     const after = await request(app).get("/api/prints/missing-files?refresh=1").set(auth(user.token));
     expect(after.body.supporting).toEqual({ missing: 2, restorable: 1, from_zip: 1, lost: 0, models: 2, sites: 1 });
     expect(await prisma.printFile.count({ where: { filename: "notes.txt", print: { userId: user.id } } })).toBe(0);
+  });
+
+  it("counts a site's file past the admin's limit as one that can't come back, as a restore wouldn't ask for it", async () => {
+    await setSiteFilesLimit("off");
+    try {
+      const res = await request(app).get("/api/prints/missing-files?refresh=1").set(auth(user.token));
+      expect(res.body.supporting).toEqual({ missing: 2, restorable: 0, from_zip: 0, lost: 2, models: 2, sites: 0 });
+    } finally {
+      await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+    }
   });
 });

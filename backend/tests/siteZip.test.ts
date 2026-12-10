@@ -582,6 +582,17 @@ describe("a site's zip", () => {
     expect((await keptSiteFiles(printId)).map((file) => [file.filename, file.folder])).toEqual([["hinge.f3d", "CAD"]]);
   }, 120000);
 
+  it("with sliced 3MFs for its only plates, gives a repair those plates, in the folders its import gave them", async () => {
+    const designId = serveRawZip(
+      await zipOf({ "Plates/hinge_PLA.gcode.3mf": await threeMf("sliced"), "CAD/hinge.f3d": "fusion" }),
+    );
+    const url = `https://makerworld.com/en/models/${designId}-raw`;
+    const files = await downloadLinkedModelFiles(url, { url, makerworld_cookie: "token=test-bearer" });
+    expect(files.inputs.map(({ filename, folder }) => [filename, folder])).toEqual([["hinge_PLA.gcode.3mf", "Plates"]]);
+    for (const input of files.inputs) await fs.rm(input.tempFilePath!, { force: true });
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
   it("with nothing in it to stand on, is the model's file itself, as before", async () => {
     const { printId } = await importDesign(serveRawZip(await zipOf({ "notes.pdf": "%PDF-1.4\n" })));
     expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".zip"]);

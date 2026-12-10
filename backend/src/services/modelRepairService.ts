@@ -286,12 +286,18 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
     if (run.cancelled) break;
     if (run.done) await sleep(ITEM_DELAY_MS);
     try {
-      const { restored, left } = await restoreMissingSiteFiles(userId, model.id, model.files);
+      const { restored, left, blocked } = await restoreMissingSiteFiles(userId, model.id, model.files);
       run.files += restored.length;
       run.left += left.length;
       if (restored.length) run.repaired++;
       else run.skipped++;
       consecutiveFailures = 0;
+      // The site turned a request away for coming too often: the models after this one would be turned away too.
+      if (blocked) {
+        run.stopReason = "rateLimited";
+        run.done++;
+        break;
+      }
     } catch (error) {
       const reason = classifyImportFailure(error);
       run.lastError = messageOf(error);
@@ -362,9 +368,15 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
   const plateless = !(await prisma.plate.count({ where: { printId: model.id } }));
   const restores = plateless && siteFilesRestoreOf(provider) !== null;
   if (restores && !(await hasScripts(model.id))) {
-    const { restored } = await restoreMissingSiteFiles(userId, model.id);
-    // None to restore, as for a model kept before its files remembered their places: the download says what it can.
-    if (restored.length) return "repaired";
+    const { restored, left, blocked } = await restoreMissingSiteFiles(userId, model.id);
+    if (restored.length && (await standsAgain(model.id))) return "repaired";
+    if (blocked) throw new HttpError(429, "The site asked Thingport to wait before it gives more files");
+    // Asked of the site and not given back: a download wouldn't bring a CAD file either, and a zip site's would cost
+    // another of the day's downloads.
+    if (restored.length || left.length) {
+      throw new HttpError(502, "The site didn't give back the CAD files this model stands on");
+    }
+    // None to ask for, as for a model kept before its files remembered their places: the download says what it can.
   }
   // The provider's own pick of files, as a fresh import of the model's page would get: a model that had several of
   // its print profiles comes back with that pick, and the others are added by importing their links again.
@@ -383,6 +395,16 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
     );
   }
   return "repaired";
+}
+
+/** Whether one of the files a model stands on is there again. */
+async function standsAgain(printId: string): Promise<boolean> {
+  const [plates, files] = await Promise.all([
+    prisma.plate.findMany({ where: { printId }, select: { storagePath: true, sourcePath: true } }),
+    prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT }),
+  ]);
+  const standing = filesStoodOn(plates, files);
+  return standing.length > 0 && !(await modelFilesMissing(standing));
 }
 
 /** Whether a model with no plates stands on a script, which a download brings back. */

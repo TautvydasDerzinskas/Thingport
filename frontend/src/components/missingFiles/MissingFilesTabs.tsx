@@ -21,8 +21,12 @@ export default function MissingFilesTabs({
   onTabChange?: (tab: MissingFilesTab) => void;
 }) {
   const { t } = useTranslation("app");
-  const { summary } = useModelRepair();
+  const { summary, refresh } = useModelRepair();
   const broken = summary?.broken ?? 0;
+  // The counts as the server keeps them now: a restore or removal on a model's page since the last look changed them.
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
   const supporting = summary?.supporting;
   const [tab, setTab] = useState<MissingFilesTab | null>(null);
   // Chosen once there's something to choose by, and left to the owner after.

@@ -1,6 +1,5 @@
 import type { PrintFile } from "@prisma/client";
 import { prisma } from "../db";
-import { kindOfStored } from "../files/kinds";
 import { createLogger } from "../logger";
 import { disposeSiteFiles, type SkippedFile } from "../import/siteFiles";
 import { withModel } from "../modelFiles/lane";
@@ -10,7 +9,12 @@ import { isProviderId, type ProviderId } from "../providers/index.generated";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { HttpError } from "../utils/fileUtils";
 import { fetchSiteFilesAgain } from "./importService";
-import { forgetMissingFilesScan, missingSupportingIds, siteFilesRestoreOf } from "./missingFilesService";
+import {
+  forgetMissingFilesScan,
+  missingSupportingIds,
+  siteFilesAskable,
+  siteFilesRestoreOf,
+} from "./missingFilesService";
 import { printFileThere, refillFileRowIn, removeMissingPrintFilesIn } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
@@ -29,6 +33,8 @@ export type RestoreOutcome = {
   restored: string[];
   /** The wanted files that didn't come back, by where each was on the site, and why. */
   left: SkippedFile[];
+  /** The site turned a request away for coming too often, or challenged it, so the files after it weren't asked for. */
+  blocked?: boolean;
 };
 
 /**
@@ -99,19 +105,10 @@ async function restoreWanted(
 ): Promise<RestoreOutcome> {
   // A design with no mesh or laser file brought its CAD files as the model's own (K3), whatever the limit: from its zip
   // (importService's cadBeside) or as its site lists them. With one, they were the site's other files, within it.
-  const meshPlate = print.plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
-  const own = new Set(
-    meshPlate ? [] : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
-  );
   const limit = siteFilesLimitBytes(await getSiteFilesLimit());
-  // What the model keeps of its site's files counts against the limit, as it did when it was imported.
-  const keeping = print.files
-    .filter((row) => row.role === "SUPPORTING" && row.importedFrom !== null && !missing.has(row.id) && !own.has(row.id))
-    .reduce((sum, row) => sum + row.size, 0);
-  const left = limit - keeping;
+  const { own, fits, left } = siteFilesAskable(print.files, print.plates, missing, limit);
   // With none of the limit left, the site's files aren't asked for: they'd all be left out, and a zip site would have
   // spent a download on them. The model's own still are.
-  const fits = limit > 0 && left > 0;
   const outside: SkippedFile[] = fits
     ? []
     : wanted
@@ -144,7 +141,7 @@ async function restoreWanted(
       restored: restored.length,
       left: fetched.skipped.length,
     });
-    return { restored, left: [...outside, ...fetched.skipped] };
+    return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked };
   } finally {
     // Those filled before a later one failed are back too, and may be what the model stands on.
     if (restored.length) forgetMissingFilesScan(userId);

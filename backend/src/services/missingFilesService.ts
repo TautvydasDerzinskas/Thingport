@@ -2,6 +2,7 @@ import path from "node:path";
 import type { PrintFile } from "@prisma/client";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
+import { kindOfStored } from "../files/kinds";
 import { SITE_FILES_RESTORE } from "../import/siteFilesCoverage";
 import { createLogger } from "../logger";
 import { PENDING_STORAGE_PATH, withPlace } from "../modelFiles/pending";
@@ -12,6 +13,7 @@ import { isProviderId } from "../providers/index.generated";
 import { PROVIDERS } from "../providers/registry";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { printFileThere } from "./printFileService";
+import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 
 // Finding the models whose files are gone. An instance moved without its storage volume, or a deleted folder,
 // leaves every row in place with nothing behind it: the library lists models that can't be opened, printed or
@@ -61,7 +63,8 @@ export type MissingSupporting = {
   restorable: string[];
   /** From a site's zip: restored from the model's page only, as each costs the zip's download again. */
   fromZip: string[];
-  /** Added by someone, or from a site that can't give them back: they can only be removed. */
+  /** Added by someone, from a site that can't give them back, or past the admin's limit on a model's site files while
+   *  it holds: they can only be removed. */
   lost: string[];
 };
 
@@ -121,6 +124,31 @@ export type SiteFilesRestore = "listed" | "zip";
 /** How a model's site files come back, by where it came from; null for an upload, or a site that keeps none. */
 export function siteFilesRestoreOf(provider: string | null): SiteFilesRestore | null {
   return provider && isProviderId(provider) ? (SITE_FILES_RESTORE[provider] ?? null) : null;
+}
+
+type SiteFileRow = Pick<PrintFile, "id" | "filename" | "role" | "importedFrom" | "size">;
+
+/**
+ * Which of a model's missing site files a restore asks for (siteFilesRestore.ts): the CAD files a design with no mesh or
+ * laser plate brought, its `own`, whatever the limit (K3); the rest only while the model keeps less of its site's files
+ * than the admin's limit (`fits`), with `left` of it to fill.
+ */
+export function siteFilesAskable(
+  files: readonly SiteFileRow[],
+  plates: readonly { filename: string }[],
+  missing: ReadonlySet<string>,
+  limitBytes: number,
+): { own: Set<string>; fits: boolean; left: number } {
+  const meshPlate = plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
+  const own = new Set(
+    meshPlate ? [] : files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
+  );
+  // What the model keeps of its site's files counts against the limit, as it did when it was imported.
+  const keeping = files
+    .filter((row) => row.role === "SUPPORTING" && row.importedFrom !== null && !missing.has(row.id) && !own.has(row.id))
+    .reduce((sum, row) => sum + row.size, 0);
+  const left = limitBytes - keeping;
+  return { own, fits: limitBytes > 0 && left > 0, left };
 }
 
 type LookedAt = Pick<PrintFile, "id" | "role" | "storagePath">;
@@ -184,8 +212,8 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
       title: true,
       sourceProvider: true,
       sourceExternalId: true,
-      plates: { select: { storagePath: true, sourcePath: true } },
-      files: { select: { ...KEPT_FILE_SELECT, importedFrom: true } },
+      plates: { select: { storagePath: true, sourcePath: true, filename: true } },
+      files: { select: { ...KEPT_FILE_SELECT, importedFrom: true, size: true } },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -216,11 +244,15 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
   const standing = prints.filter((print) => !brokenIds.has(print.id));
   const missing = await missingSupportingIds(standing.flatMap((print) => print.files));
   const supporting: MissingSupporting[] = [];
+  const limit = siteFilesLimitBytes(await getSiteFilesLimit());
   for (const print of standing) {
     const gone = print.files.filter((row) => missing.has(row.id));
     if (!gone.length) continue;
     const restore = siteFilesRestoreOf(print.sourceProvider);
-    const from = (row: (typeof gone)[number]) => (row.importedFrom === null ? null : restore);
+    // As a restore would ask: one past the limit can't come back while it holds.
+    const { own, fits } = siteFilesAskable(print.files, print.plates, missing, limit);
+    const from = (row: (typeof gone)[number]) =>
+      row.importedFrom === null || !(fits || own.has(row.id)) ? null : restore;
     supporting.push({
       id: print.id,
       provider: print.sourceProvider,

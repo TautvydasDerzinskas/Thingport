@@ -65,7 +65,8 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
  *  folder, beside the document, and "untidy" the same with its folder typed untidily; "nomesh" a CAD file and a script
  *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file, and
  *  "slicedbroken" the same, its 3MF's link leading nowhere; "cadtwice" two CAD files of one name in one folder; "apart"
- *  a CAD file and a G-code, each in a folder of its own. */
+ *  a CAD file and a G-code, each in a folder of its own. "cadbroken" is "cad" with its CAD file's link leading nowhere,
+ *  and "throttled" is "files" with every file turned away for coming too often. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -129,6 +130,9 @@ const LISTS: Record<string, Lists> = {
   },
 };
 
+const LISTS_LIKE: Record<string, string> = { slicedbroken: "slicedonly", cadbroken: "cad", throttled: "files" };
+const listsOf = (scenario: string): Lists | undefined => LISTS[LISTS_LIKE[scenario] ?? scenario];
+
 /** Download links for what `asked` names, from `lists`, each with the list it's in, as Printables answers. */
 function linksFor(lists: Lists, asked: { fileType: string; ids: string[] }[]) {
   const byType: Record<string, ListedFile[]> = {
@@ -151,6 +155,8 @@ function handlerFor(scenario: string): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname === "files.printables.com") {
       if (scenario === "slicedbroken" && url.pathname.endsWith(".gcode.3mf")) return text("Not found", 404);
+      if (scenario === "cadbroken" && url.pathname.endsWith(".f3d")) return text("Not found", 404);
+      if (scenario === "throttled") return text("Too many requests", 429);
       return url.pathname.endsWith(".3mf")
         ? binary(await threeMf(url.pathname))
         : binary(Buffer.from(`bytes of ${url.pathname}\n`));
@@ -166,7 +172,7 @@ function handlerFor(scenario: string): FetchHandler {
       if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
       assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
-      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
+      const lists = listsOf(scenario);
       if (lists) return json(linksFor(lists, asked.files as { fileType: string; ids: string[] }[]));
       assertThat(
         JSON.stringify(asked.files) === JSON.stringify([{ fileType: "stl", ids: [FILE_ID] }]),
@@ -188,7 +194,7 @@ function handlerFor(scenario: string): FetchHandler {
       assertThat(asked.id === MODEL_ID, "the model is asked by its id");
       if (scenario === "missing") return json({ data: { print: null } });
       const recorded = loadFixture("printables", "model");
-      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
+      const lists = listsOf(scenario);
       return json(lists ? { data: { print: { ...recorded.data.print, ...lists } } } : recorded);
     }
     return undefined;
@@ -444,6 +450,34 @@ describe("its other files", () => {
     const run = await runRepair("reimport");
     expect([run.total, run.repaired, run.failed]).toEqual([1, 1, 0]);
     expect(await stored(await prisma.printFile.findUniqueOrThrow({ where: { id: cad.id } }))).toBe(true);
+  });
+
+  it("stops a restore of the library's site files once the site turns one away for coming too often", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("throttled");
+    const run = await runRepair("restore");
+    expect([run.total, run.done, run.files, run.stopReason]).toEqual([1, 1, 0, "rateLimited"]);
+  });
+
+  it("fails the repair of a model of only a CAD file the site doesn't give back, never downloading it again", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    for (const row of rows) await fs.rm(path.join(STORAGE, row.storagePath));
+    const stub = ctx.stub("cadbroken");
+    const run = await runRepair("reimport");
+    // The guide came back, but not what the model stands on.
+    expect([run.total, run.repaired, run.failed]).toEqual([1, 0, 1]);
+    const guide = rows.find((row) => row.filename === "assembly.pdf")!;
+    expect(await stored(guide)).toBe(true);
+    expect(linksAsked(stub)).toHaveLength(1);
   });
 
   it("keeps none with the limit Off, never asking their links", async () => {

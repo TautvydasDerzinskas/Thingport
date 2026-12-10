@@ -737,8 +737,12 @@ async function siteZipFiles(
   if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
   if (!session) {
     // A repair stores scripts into their rows and plates in place of the old; a no-mesh zip's CAD files come back
-    // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here.
-    const taken = files.filter((input) => plates.includes(input) || isGeneratorScript(input.filename));
+    // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here. Plates
+    // by what they are, as a zip of sliced 3MFs alone reads them again over its CAD files' folders, as its import did.
+    const taken = files.filter(
+      (input) =>
+        MULTI_FILE_PLATE_EXTS.has(path.extname(input.filename).toLowerCase()) || isGeneratorScript(input.filename),
+    );
     await remove(files.filter((input) => !taken.includes(input)));
     return { files: taken, held: false };
   }
@@ -1565,7 +1569,8 @@ export async function downloadLinkedModelFiles(
  * now. A provider that lists them (SourcedImport.listSiteFiles) is asked for those files alone; for one whose zip held
  * them the zip is downloaded again, which a site may count against the day's downloads, and the model files it brings
  * are let go, but for the wanted CAD files: a zip with no mesh brings those as model files. Each wanted file that isn't
- * kept is in `skipped`, "fetch" when the site no longer has it. The caller removes the kept files' temp files.
+ * kept is in `skipped`, "fetch" when the site no longer has it, and `blocked` says the site turned a request away for
+ * coming too often, or challenged it. The caller removes the kept files' temp files.
  */
 export async function fetchSiteFilesAgain(
   userId: string,
@@ -1573,7 +1578,7 @@ export async function fetchSiteFilesAgain(
   wanted: ReadonlySet<string>,
   limitBytes: number,
   own: ReadonlySet<string> = new Set(),
-): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
+): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean }> {
   const session = new SiteFilesSession(limitBytes, {
     only: wanted,
     own,
@@ -1659,7 +1664,11 @@ export async function fetchSiteFilesAgain(
     );
     const said = new Set(skipped.map((file) => file.name));
     const gone = [...wanted].filter((name) => !got.has(name) && !said.has(name));
-    return { files, skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };
+    return {
+      files,
+      skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))],
+      blocked: kept.blocked,
+    };
   } catch (err) {
     await disposeSiteFiles(files);
     throw err;
