@@ -51,16 +51,18 @@ all** leaves it out. A band over the list counts them. One that came with an imp
 Makerables, Pinshape, YouMagine, Redpah, CGTrader, GrabCAD, MakerWorld, Cults3D, Toymakr3D, PIXUP, Fab365, Thangs,
 MyMiniFactory or 3DExport, and remembers where it was on the site, can come back (a script that came out of a site's zip
 with the model's files doesn't, nor does a file someone added): **Restore from** the site fetches the missing files
-again and puts each back in its own place, under the name and folder it had, within the limit an admin set for a site's
-files. Thingiverse, Printables, Makerables, Pinshape, YouMagine, Redpah, CGTrader and GrabCAD are asked for those files
-alone; the other sites hand them over in the model's zip or archives, so a restore downloads those again, which the site
-may count against your downloads for the day, as it does for a Pinshape model that came as a zip, its page listing no
-files. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A removal that would
-take every script or CAD file a model with no 3D files stands on keeps their entries instead. A CAD file that a site
-brought as such a model's own comes back with **Restore from** here, whatever the limit; one beside a model's 3D files
-is one of the site's files like the rest, and counts against it. A script comes back with [the
-repair](storage.md#when-the-files-are-gone) once every file its model stands on is gone, when the model's site can still
-give it; an uploaded one has no site to come from, and one beside plates that are still there stays missing.
+again and puts each back in its own place, under the name and folder it had (where a folder has taken that place on
+disk, beside it under a numbered name, the entry keeping its name and folder), within the limit an admin set for a
+site's files. Thingiverse, Printables, Makerables, Pinshape, YouMagine, Redpah, CGTrader and GrabCAD are asked for those
+files alone; the other sites hand them over in the model's zip or archives, so a restore downloads those again, which
+the site may count against your downloads for the day, as it does for a Pinshape model that came as a zip, its page
+listing no files. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A removal that
+would take every script or CAD file a model with no 3D files stands on keeps their entries instead. A CAD file that a
+site brought as such a model's own comes back with **Restore from** here, whatever the limit, while the model still has
+no mesh or laser plate; one beside a model's 3D files is one of the site's files like the rest, and counts against it. A
+script comes back with [the repair](storage.md#when-the-files-are-gone) once every file its model stands on is gone,
+when the model's site can still give it; an uploaded one has no site to come from, and one beside plates that are still
+there stays missing.
 
 ## Models you can generate again
 

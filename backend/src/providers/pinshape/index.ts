@@ -45,6 +45,7 @@ import {
 import { getUserPinshapeCookie, markPinshapeSessionRejected, PINSHAPE_CONNECT } from "./session";
 
 const SESSION_CODE = MANIFESTS.pinshape.errorCodes.session;
+const FILE_FAILED = "Pinshape didn't hand over one of this model's files. Try the import again in a while.";
 const BLOCKED =
   "Pinshape blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
 
@@ -63,16 +64,21 @@ async function pinshapeFailure(userId: string, err: unknown): Promise<unknown> {
 
 const isZip = (file: PinshapeFile) => /\.zip$/i.test(file.name);
 
-/** What the model stands on (K3): its mesh files and scripts, and zips of them; with no mesh file or zip, its CAD,
- *  sliced and script files. */
-function ownFilesOf(
+/** The design: its mesh files and scripts, and zips of them. */
+const designOf = (files: readonly PinshapeFile[], kit: Pick<ImportKit, "isImportableFile">) =>
+  files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
+
+/** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
+ *  sliced files, as they are. */
+const standingOf = (
   files: readonly PinshapeFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
-) {
-  const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
-  return files.filter((file) => kit.isOwnWithoutMesh(file.name));
-}
+  design: readonly PinshapeFile[],
+  downloaded: readonly NewPlateInput[],
+  kit: Pick<ImportKit, "isMeshFile" | "isOwnWithoutMesh">,
+) =>
+  downloaded.some((input) => kit.isMeshFile(input.filename))
+    ? []
+    : files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name));
 
 /** `files` offered as a site's other files, each one's signed link asked for only once the import plans to keep it. */
 function offersOf(files: readonly PinshapeFile[], cookie: string): OfferedFile[] {
@@ -112,21 +118,21 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
     }
     // Where it lists no files, the zip of them all, whose other files are offered from it.
     const listed = resolved.files.length || !resolved.zipPath;
-    const own = listed
-      ? ownFilesOf(resolved.files, kit)
+    const design: PinshapeFile[] = listed
+      ? designOf(resolved.files, kit)
       : [{ name: `pinshape-${resolved.modelId}.zip`, path: resolved.zipPath! }];
     const downloaded: NewPlateInput[] = [];
-    const failed: PinshapeFile[] = [];
-    try {
-      for (const file of own) {
+    const fetchEach = async (files: readonly PinshapeFile[]) => {
+      for (const file of files) {
         const url = await resolvePinshapeDownload(file.path, cookie);
         if (!kit.isImportableFile(file.name) && !isZip(file)) {
-          // A CAD or sliced file of a design with no mesh, as it is.
+          // A CAD or sliced file of a design with no mesh, as it is. One that doesn't come fails the import, rather
+          // than leave the model in the library without what it stands on, looking whole.
           const got = await kit.downloadFile(url, file.name);
           if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
+          if (!got) throw new HttpError(502, FILE_FAILED);
           // Remembered by where it was on the site, as a restore's offer names it.
-          if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
-          else failed.push(file);
+          downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
           continue;
         }
         downloaded.push(
@@ -135,20 +141,27 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
           })) ?? []),
         );
       }
+    };
+    let own = design;
+    try {
+      await fetchEach(design);
+      if (listed) {
+        const standing = standingOf(resolved.files, design, downloaded, kit);
+        await fetchEach(standing);
+        own = [...design, ...standing];
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
     if (listed) {
       const kept = new Set(own);
-      kit.offerFiles([
-        ...offersOf(
+      kit.offerFiles(
+        offersOf(
           resolved.files.filter((file) => !kept.has(file)),
           cookie,
         ),
-        // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
-        ...offersOf(failed, cookie).map((offer) => ({ ...offer, own: true })),
-      ]);
+      );
     }
     return downloaded;
   },

@@ -47,6 +47,7 @@ import { getUserThreedexportSession, THREEDEXPORT_CONNECT, threedexportRejection
 
 const SESSION_CODE = MANIFESTS.threedexport.errorCodes.session;
 const RATE_LIMITED = "3DExport rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "3DExport didn't hand over one of this model's formats. Try the import again in a while.";
 
 /** 3DExport's errors as the HttpErrors an import reports. A turned-down sign-in is remembered as such, only while it's
  *  still the one stored (`threedexportRejection`), so the app can say so. */
@@ -60,7 +61,8 @@ async function threedexportFailure(userId: string, err: unknown): Promise<unknow
   return err;
 }
 
-/** `others`: a zip with no mesh in it brings its CAD, sliced and script files as the model's own (K3). */
+/** `others`: a zip with no mesh in it brings its CAD, sliced and script files as the model's own (K3), and one that
+ *  doesn't come fails the import, rather than leave the model without what it stands on, looking whole. */
 async function download(
   files: ThreedexportFile[],
   visit: ThreedexportVisit,
@@ -71,9 +73,9 @@ async function download(
   for (const file of files) {
     const url = await resolveThreedexportDownload(file, visit);
     const name = new URL(url).pathname.split("/").pop() || `3dexport-${file.ext ?? "files"}.zip`;
-    into.push(
-      ...((await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED, { others })) ?? []),
-    );
+    const got = await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED, { others });
+    if (got === null && others) throw new HttpError(502, FILE_FAILED);
+    into.push(...(got ?? []));
   }
 }
 
@@ -139,7 +141,8 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
     }
     const { first, fallback } = threedexportFilePicks(resolved.files);
     const named = resolved.files.filter((file) => file.ext && !kit.isImportableFile(sampleOf(file)));
-    const standing = named.filter((file) => kit.isOwnWithoutMesh(sampleOf(file)));
+    // Its CAD, sliced and script formats: neither pick takes a script, which a design with no mesh stands on too.
+    const standing = resolved.files.filter((file) => file.ext && kit.isOwnWithoutMesh(sampleOf(file)));
     const downloaded: NewPlateInput[] = [];
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     let stood = false;

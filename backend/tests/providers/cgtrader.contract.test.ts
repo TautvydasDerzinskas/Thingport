@@ -271,20 +271,11 @@ describe("its other files", () => {
     expect(stub.calls.some((call) => call.url.pathname.endsWith("/can-download-item-files"))).toBe(true);
   });
 
-  it("asks once more for a CAD file the model stands on that didn't come, whatever the limit, and says so", async () => {
-    await setSiteFilesLimit("off");
+  it("fails the import when a CAD file the model stands on doesn't come, rather than keep it without", async () => {
     await connect(ctx.userId);
     ctx.install(handlerFor("ok", { files: ["Lotus.3dm", "Lotus.f3d", "Manual.pdf"], broken: ["Lotus.f3d"] }));
-    const res = await ctx.importUrl();
-    expectStatus(res, 200);
-    const [print] = await ctx.prints();
-    expect((await keptSiteFiles(print.id)).map((file) => file.filename)).toEqual(["Lotus.3dm"]);
-    expect(
-      res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted(),
-    ).toEqual([
-      ["Lotus.f3d", "fetch"],
-      ["Manual.pdf", "off"],
-    ]);
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 
   it("remembers a CAD file the model stands on by its name as listed, which a restore finds it by", async () => {

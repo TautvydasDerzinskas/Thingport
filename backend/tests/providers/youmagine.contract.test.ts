@@ -125,6 +125,9 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       if (scenario === "file-fails" && name === Object.values(DOWNLOADS)[1]) {
         return html("<!doctype html><title>Error</title>", 500);
       }
+      if (scenario === "cad-zip" && name === Object.values(DOWNLOADS)[1]) {
+        return binary(await zip("youmagine-cad-zip", { "readme.txt": Buffer.from("Read me first.\n") }));
+      }
       if (scenario === "zip-name" && name === Object.values(DOWNLOADS)[0]) {
         return binary(await zip("youmagine-zip-name", { "shock mount.stl": stl("shock mount") }));
       }
@@ -173,6 +176,13 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
         const named = body
           .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
           .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">mount guide.pdf<");
+        return answer(html(named), call);
+      }
+      // Its models named as a CAD file and a zip of a readme alone: a design with no model file in its zip either.
+      if (scenario === "cad-zip") {
+        const named = body
+          .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
+          .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">instructions.zip<");
         return answer(html(named), call);
       }
       // Its first file, named as a zip with a trailing dot, which normalises to `….zip`.
@@ -306,6 +316,18 @@ describe("its other files", () => {
       ["mount.f3d", "off"],
     ]);
     expect(downloadsAsked(stub)).toEqual(PLATES);
+  });
+
+  it("stands a design on its CAD file when its zip brings no model file, whatever the limit", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    ctx.stub("cad-zip");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["mount.f3d", "mount.f3d"],
+    ]);
   });
 
   it("makes a design of only a CAD file a model with no plates, standing on it", async () => {

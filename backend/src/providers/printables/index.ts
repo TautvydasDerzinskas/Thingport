@@ -10,6 +10,7 @@
 //   the others.
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
+import fs from "node:fs/promises";
 import { siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
@@ -111,6 +112,11 @@ function offersOf(target: ImportTarget, files: readonly PrintablesPlateFile[], t
   }));
 }
 
+const PRINTABLES_BLOCKED =
+  "Printables blocked a file download (rate limit or Cloudflare challenge). This usually clears after a while -- wait, then retry the same import.";
+const PRINTABLES_FILE_FAILED =
+  "Printables didn't hand over one of this model's files. Try the import again in a while.";
+
 /** Its details read from Printables' public API; each model file a plate of its own, from the download links the API
  *  hands out to signed-in users, with the sign-in Thingport Grab sends. Without one, the import fails asking for it. */
 export const printablesImport: SourcedImport<string | null, Model> = {
@@ -148,11 +154,15 @@ export const printablesImport: SourcedImport<string | null, Model> = {
         : [],
     );
     const blocked = results.some(({ result }) => result !== null && "rateLimited" in result);
+    // A CAD or sliced file a design with no mesh stands on that didn't come fails the import, rather than leave the
+    // model in the library without it, looking whole.
+    const came = new Set(results.flatMap(({ result, file }) => (result !== null && "input" in result ? [file] : [])));
+    if (own.some((file) => !kit.isImportableFile(file.name) && !came.has(file))) {
+      await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+      throw blocked ? new HttpError(429, PRINTABLES_BLOCKED) : new HttpError(502, PRINTABLES_FILE_FAILED);
+    }
     if (!downloaded.length && blocked) {
-      throw new HttpError(
-        429,
-        "Printables blocked a file download (rate limit or Cloudflare challenge). This usually clears after a while -- wait, then retry the same import.",
-      );
+      throw new HttpError(429, PRINTABLES_BLOCKED);
     }
     // The rest -- its other files, sliced files and CAD files beside its meshes -- for the import to keep within its
     // limit, unless Printables has just turned a download away.

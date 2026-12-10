@@ -87,6 +87,8 @@ function handlerFor(scenario: string, files = "model-files"): FetchHandler {
     // Its NC Files and CAM Files tabs.
     if (path === "/api/projects/files" || path === "/api/projects/cam-files") {
       assertThat(url.searchParams.get("project_id") === PROJECT_ID, "a project's files are asked for by its id");
+      // "cam-fails": its CAM Files tab can't be read.
+      if (scenario === "cam-fails" && path.endsWith("cam-files")) return json({ error: "Internal error" }, 500);
       return json(loadFixture("makerables", path.endsWith("cam-files") ? "cam-files" : "nc-files"));
     }
     if (path === "/api/projects/query") return json(loadFixture("makerables", "popular"));
@@ -193,6 +195,13 @@ describe("Makerables specifics", () => {
       ],
       ["Acrylic knife.mks", "CAM Files", "CAM Files/Acrylic knife.mks"],
     ]);
+  });
+
+  it("keeps its NC files when its CAM Files tab can't be read", async () => {
+    ctx.stub("cam-fails");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map(({ folder }) => folder)).toEqual(["NC Files", "NC Files"]);
   });
 
   it("gives its NC and CAM files back by asking for those files alone", async () => {

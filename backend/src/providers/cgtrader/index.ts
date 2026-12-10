@@ -51,6 +51,7 @@ import { CGTRADER_CONNECT, getUserCgtraderSession, markCgtraderSessionRejected }
 
 const { session: SESSION_CODE, downloadLimit: DOWNLOAD_LIMIT_CODE } = MANIFESTS.cgtrader.errorCodes;
 const RATE_LIMITED = "CGTrader rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "CGTrader didn't hand over one of this model's files. Try the import again in a while.";
 
 /** CGTrader's errors as the HttpErrors an import reports; a rejected sign-in is remembered, so the app can say so. */
 async function cgtraderFailure(userId: string, err: unknown): Promise<unknown> {
@@ -169,7 +170,6 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
     // As the site asks before every download: its free downloads are limited.
     await checkCgtraderDownloadLimit(resolved.itemId, auth);
     const downloaded: NewPlateInput[] = [];
-    const failed: CgtraderFile[] = [];
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     try {
       await download(first, auth, kit, downloaded);
@@ -178,23 +178,23 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
         // As it is: a CAD or sliced file isn't opened.
         const got = await kit.downloadFile(await resolveCgtraderFileUrl(file.path, auth), file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+        // One that doesn't come fails the import, rather than leave the model in the library without what it stands on,
+        // looking whole.
+        if (!got) throw new HttpError(502, FILE_FAILED);
         // Remembered by where it was on the site, as a restore's offer names it.
-        if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
-        else failed.push(file);
+        downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
     const own = new Set(meshed() ? [] : standing);
-    kit.offerFiles([
-      ...offersOf(
+    kit.offerFiles(
+      offersOf(
         files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
         auth,
       ),
-      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
-      ...offersOf(failed, auth).map((offer) => ({ ...offer, own: true })),
-    ]);
+    );
     return downloaded;
   },
   // All it lists: the restore keeps the ones it asks for.

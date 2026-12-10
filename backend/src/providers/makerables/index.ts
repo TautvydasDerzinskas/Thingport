@@ -42,6 +42,7 @@ import {
 
 const log = createLogger("makerables");
 const SESSION_CODE = MANIFESTS.makerables.errorCodes.session;
+const FILE_FAILED = "Makerables didn't hand over one of this project's files. Try the import again in a while.";
 const BLOCKED =
   "Makerables blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
 
@@ -66,16 +67,21 @@ type Project = MakerablesModelResolution & {
 
 const isZip = (file: MakerablesFile) => /\.zip$/i.test(file.name);
 
-/** What the project stands on (K3): the mesh files and scripts of its Model Files tab, and zips of them; with no mesh
- *  file or zip there, its CAD, sliced and script files. */
-function ownFilesOf(
+/** The design on its Model Files tab: its mesh files and scripts, and zips of them. */
+const designOf = (files: readonly MakerablesFile[], kit: Pick<ImportKit, "isImportableFile">) =>
+  files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
+
+/** What else the project stands on (K3) when no mesh or laser file came of its design, a zip's included: the CAD and
+ *  sliced files of its Model Files tab, as they are. */
+const standingOf = (
   files: readonly MakerablesFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
-) {
-  const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
-  return files.filter((file) => kit.isOwnWithoutMesh(file.name));
-}
+  design: readonly MakerablesFile[],
+  downloaded: readonly NewPlateInput[],
+  kit: Pick<ImportKit, "isMeshFile" | "isOwnWithoutMesh">,
+) =>
+  downloaded.some((input) => kit.isMeshFile(input.filename))
+    ? []
+    : files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name));
 
 const offerOf = (file: MakerablesFile & { folder?: string }): OfferedFile => ({
   name: file.name,
@@ -109,36 +115,39 @@ export const makerablesImport: SourcedImport<null, Project> = {
   noFilesMessage: "This Makerables project has no model files Thingport can import.",
   async downloadModel(_target, project, _auth, _requested, kit) {
     // Its tab also holds pictures and the odd native CAD file, which are kept beside the model like its other files.
-    const own = ownFilesOf(project.modelFiles, kit);
+    const design = designOf(project.modelFiles, kit);
     const downloaded: NewPlateInput[] = [];
-    const failed: MakerablesFile[] = [];
-    try {
-      for (const file of own) {
+    const fetchEach = async (files: readonly MakerablesFile[]) => {
+      for (const file of files) {
         if (!kit.isImportableFile(file.name) && !isZip(file)) {
-          // A CAD or sliced file of a design with no mesh, as it is.
+          // A CAD or sliced file of a design with no mesh, as it is. One that doesn't come fails the import, rather
+          // than leave the model in the library without what it stands on, looking whole.
           const got = await kit.downloadFile(file.url, file.name);
           if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
+          if (!got) throw new HttpError(502, FILE_FAILED);
           // Remembered by where it was on the site, as a restore's offer names it.
-          if (got) downloaded.push({ ...got.input, importedFrom: siteFilePlace(offerOf(file)) });
-          else failed.push(file);
+          downloaded.push({ ...got.input, importedFrom: siteFilePlace(offerOf(file)) });
           continue;
         }
         const inputs = (await kit.downloadSignedFile(file, isMakerablesFileHost, BLOCKED)) ?? [];
         // A designer's uploads are often zips named for what's in them ("Replacement Jaws"): with more than one file
         // on the tab, each zip's files keep its name as their folder.
-        const folder = own.length > 1 && isZip(file) ? file.name.replace(/\.zip$/i, "") : null;
+        const folder = design.length > 1 && isZip(file) ? file.name.replace(/\.zip$/i, "") : null;
         downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(folder, input.folder) })));
       }
+    };
+    let own = design;
+    try {
+      await fetchEach(design);
+      const standing = standingOf(project.modelFiles, design, downloaded, kit);
+      await fetchEach(standing);
+      own = [...design, ...standing];
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
     const kept = new Set(own);
-    kit.offerFiles([
-      ...[...project.modelFiles.filter((file) => !kept.has(file)), ...project.machineFiles].map(offerOf),
-      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
-      ...failed.map((file) => ({ ...offerOf(file), own: true })),
-    ]);
+    kit.offerFiles([...project.modelFiles.filter((file) => !kept.has(file)), ...project.machineFiles].map(offerOf));
     return downloaded;
   },
   listSiteFiles: (project, kit) =>

@@ -76,17 +76,21 @@ type ImportAuth = { userId: string; auth: RedpahAuth | null };
 // `parts.zip.` is a zip too, as isImportableFile reads names.
 const isZip = (file: RedpahFile) => /\.zip$/i.test(normalizeFileName(file.name));
 
-/** What the model stands on (K3): its model files and scripts, and zips of them; with no model file or zip, its CAD,
- *  sliced and script files. What a computer left beside them (`._parts.zip`) never is. */
-function ownFilesOf(
+/** The design: its model files and scripts, and zips of them. What a computer left beside them (`._parts.zip`) never is. */
+const designOf = (files: readonly RedpahFile[], kit: Pick<ImportKit, "isImportableFile">) =>
+  files.filter((file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || isZip(file)));
+
+/** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
+ *  sliced files, as they are. */
+const standingOf = (
   files: readonly RedpahFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
-): RedpahFile[] {
-  const usable = files.filter((file) => !isJunk(file.name));
-  const design = usable.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
-  return usable.filter((file) => kit.isOwnWithoutMesh(file.name));
-}
+  design: readonly RedpahFile[],
+  downloaded: readonly NewPlateInput[],
+  kit: Pick<ImportKit, "isMeshFile" | "isOwnWithoutMesh">,
+) =>
+  downloaded.some((input) => kit.isMeshFile(input.filename))
+    ? []
+    : files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name));
 
 /** A file's link, signed by its own download call with the user's sign-in. One Redpah turns down is remembered unless
  *  `remember` is false, and the link asked for without it: a free model's files come without one. */
@@ -150,10 +154,11 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
   noFilesMessage: "This Redpah model has no files Thingport can import.",
   async downloadModel({ userId }, resolved, who, _requested, kit) {
     if (resolved.price > 0 && !resolved.purchased) throw paidRefusal(resolved.price, Boolean(who.auth));
-    const own = ownFilesOf(resolved.files, kit);
+    const design = designOf(resolved.files, kit);
+    let own = design;
     const downloaded: NewPlateInput[] = [];
-    try {
-      for (const file of own) {
+    const fetchEach = async (files: readonly RedpahFile[]) => {
+      for (const file of files) {
         const url = await linkFor(resolved.productId, file.id, who);
         // A model that's free, or the user's: a paid one they haven't bought was refused above.
         if (url === "refused") {
@@ -175,6 +180,12 @@ export const redpahImport: SourcedImport<ImportAuth, RedpahModelResolution> = {
         if (got === null) throw new HttpError(502, FILE_FAILED);
         downloaded.push(...got);
       }
+    };
+    try {
+      await fetchEach(design);
+      const standing = standingOf(resolved.files, design, downloaded, kit);
+      await fetchEach(standing);
+      own = [...design, ...standing];
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw await redpahFailure(userId, err, who.auth);

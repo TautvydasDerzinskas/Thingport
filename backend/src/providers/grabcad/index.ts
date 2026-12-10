@@ -44,6 +44,7 @@ import { getUserGrabcadSession, GRABCAD_CONNECT, markGrabcadSessionRejected } fr
 
 const SESSION_CODE = MANIFESTS.grabcad.errorCodes.session;
 const RATE_LIMITED = "GrabCAD rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "GrabCAD didn't hand over one of this model's files. Try the import again in a while.";
 
 /** GrabCAD's errors as the HttpErrors an import reports; a rejected sign-in is remembered, so the app can say so. */
 async function grabcadFailure(userId: string, err: unknown): Promise<unknown> {
@@ -139,7 +140,6 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
     const downloaded: NewPlateInput[] = [];
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     const own = new Set<GrabcadFile>();
-    const failed: GrabcadFile[] = [];
     try {
       await download(first, session, kit, downloaded);
       if (!meshed()) await download(fallback, session, kit, downloaded);
@@ -149,21 +149,21 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
         own.add(file);
         const got = await kit.downloadFile(await resolveGrabcadFileUrl(file, session), file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
-        if (got) downloaded.push({ ...got.input, folder: file.folder, importedFrom: siteFilePlace(file) });
-        else failed.push(file);
+        // One that doesn't come fails the import, rather than leave the model in the library without what it stands on,
+        // looking whole.
+        if (!got) throw new HttpError(502, FILE_FAILED);
+        downloaded.push({ ...got.input, folder: file.folder, importedFrom: siteFilePlace(file) });
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
-    kit.offerFiles([
-      ...offersOf(
+    kit.offerFiles(
+      offersOf(
         files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
         session,
       ),
-      // One of the model's own that didn't come is asked for once more, whatever the limit, and reported if it doesn't.
-      ...offersOf(failed, session).map((offer) => ({ ...offer, own: true })),
-    ]);
+    );
     return downloaded;
   },
   // All it lists: the restore keeps the ones it asks for.

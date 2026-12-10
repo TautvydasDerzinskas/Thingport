@@ -351,20 +351,11 @@ describe("an NSFW Thing (#470)", () => {
       await expectSiteFilesRestored(ctx, print.id);
     });
 
-    it("says so when a CAD file the model stands on doesn't come, asked for once more whatever the limit", async () => {
-      await setSiteFilesLimit("off");
+    it("fails the import when a CAD file the model stands on doesn't come, rather than keep it without", async () => {
       await spec.connect(ctx.userId);
       ctx.stub("script-cad-broken");
-      const res = await ctx.importUrl();
-      expectStatus(res, 200);
-      const [print] = await ctx.prints();
-      expect((await filesOf(print.id)).map((file) => file.filename)).toEqual(["box.scad"]);
-      expect(
-        res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted(),
-      ).toEqual([
-        ["design.f3d", "fetch"],
-        ["instructions.pdf", "off"],
-      ]);
+      expectStatus(await ctx.importUrl(), 502);
+      expect(await ctx.prints()).toHaveLength(0);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {

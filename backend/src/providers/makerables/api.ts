@@ -272,12 +272,15 @@ const MACHINE_TABS = [
 
 /** The files of its NC Files and CAM Files tabs, each with its tab's name as its folder. */
 export async function fetchMakerablesMachineFiles(projectId: string): Promise<(MakerablesFile & { folder: string })[]> {
-  const tabs = await Promise.all(
+  const tabs = await Promise.allSettled(
     MACHINE_TABS.map(async ({ path, folder }) =>
       filesIn(await get(`${path}?${query({ project_id: projectId })}`)).map((file) => ({ ...file, folder })),
     ),
   );
-  return tabs.flat();
+  // One tab that can't be read leaves the other's files; only both failing fails.
+  const read = tabs.flatMap((tab) => (tab.status === "fulfilled" ? [tab.value] : []));
+  if (!read.length) throw (tabs[0] as PromiseRejectedResult).reason;
+  return read.flat();
 }
 
 /** Its files are on its own CDN, open to anyone with the link. */

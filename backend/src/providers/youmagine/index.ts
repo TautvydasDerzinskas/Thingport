@@ -77,18 +77,22 @@ const isZip = (file: YoumagineFile) => /\.zip$/i.test(normalizeFileName(file.nam
 /** A file's name as Thingport keeps it: normalised, without the upload number some older ones start with. */
 const keptName = (file: YoumagineFile) => withoutUploadNumber(normalizeFileName(file.name));
 
-/** What the model stands on (K3): its model files and scripts, and zips of them; with no model file or zip, its CAD,
- *  sliced and script files. What a computer left beside them (`._models.zip`, a Mac's) never is: it isn't a zip, and
- *  unpacking it would fail the import. */
-function ownFilesOf(
+/** The design: its model files and scripts, and zips of them. What a computer left beside them (`._models.zip`, a Mac's)
+ *  never is: it isn't a zip, and unpacking it would fail the import. */
+const designOf = (files: readonly YoumagineFile[], kit: Pick<ImportKit, "isImportableFile">) =>
+  files.filter((file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || isZip(file)));
+
+/** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
+ *  sliced files, as they are. */
+const standingOf = (
   files: readonly YoumagineFile[],
-  kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
-): YoumagineFile[] {
-  const usable = files.filter((file) => !isJunk(file.name));
-  const design = usable.filter((file) => kit.isImportableFile(file.name) || isZip(file));
-  if (design.some((file) => kit.isMeshFile(file.name) || isZip(file))) return design;
-  return usable.filter((file) => kit.isOwnWithoutMesh(file.name));
-}
+  design: readonly YoumagineFile[],
+  downloaded: readonly NewPlateInput[],
+  kit: Pick<ImportKit, "isMeshFile" | "isOwnWithoutMesh">,
+) =>
+  downloaded.some((input) => kit.isMeshFile(input.filename))
+    ? []
+    : files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name));
 
 /** `files` offered as the design's other files, each one's download link asked for only once the import plans to keep
  *  it. Only the user's own copy of the page lists the links, so where `files` came from another (a restore's), it's
@@ -156,31 +160,36 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
       if (!page) return [];
       // A page that isn't a signed-in user's lists no downloads at all: the sign-in didn't take.
       if (!page.signedIn) throw new YoumagineAuthError();
-      const own = ownFilesOf(page.files, kit);
-      const wanted = own.filter((file) => file.download);
-      if (!wanted.length) {
+      const fetchEach = async (files: readonly YoumagineFile[]) => {
+        for (const file of files) {
+          const url = await resolveYoumagineDownload(file.download!, session);
+          const name = keptName(file);
+          if (!kit.isImportableFile(file.name) && !isZip(file)) {
+            // A CAD or sliced file of a design with no model file, as it is.
+            const got = await kit.downloadFile(url, name);
+            if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+            if (!got) throw new HttpError(502, FILE_FAILED);
+            downloaded.push(got.input);
+            continue;
+          }
+          // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
+          // fails the import, rather than leave the design in the library without it, looking whole.
+          const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);
+          if (got === null) throw new HttpError(502, FILE_FAILED);
+          downloaded.push(...got);
+        }
+      };
+      const design = designOf(page.files, kit);
+      const wanted = design.filter((file) => file.download);
+      await fetchEach(wanted);
+      const standing = standingOf(page.files, design, downloaded, kit).filter((file) => file.download);
+      await fetchEach(standing);
+      if (!wanted.length && !standing.length) {
         // A sold design's page offers its files for sale until it's bought, in place of each download.
         if (page.price && page.files.some((file) => !file.download)) throw paidRefusal(page.price);
         return [];
       }
-      for (const file of wanted) {
-        const url = await resolveYoumagineDownload(file.download!, session);
-        const name = keptName(file);
-        if (!kit.isImportableFile(file.name) && !isZip(file)) {
-          // A CAD or sliced file of a design with no model file, as it is.
-          const got = await kit.downloadFile(url, name);
-          if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
-          if (!got) throw new HttpError(502, FILE_FAILED);
-          downloaded.push(got.input);
-          continue;
-        }
-        // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
-        // fails the import, rather than leave the design in the library without it, looking whole.
-        const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);
-        if (got === null) throw new HttpError(502, FILE_FAILED);
-        downloaded.push(...got);
-      }
-      const kept = new Set(own);
+      const kept = new Set([...design, ...standing]);
       kit.offerFiles(
         offersOf(
           userId,
