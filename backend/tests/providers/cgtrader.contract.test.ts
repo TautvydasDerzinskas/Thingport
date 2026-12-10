@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import { cgtraderModelFromPage, cgtraderProductFromScript } from "../../src/providers/cgtrader/api";
 import { cgtraderBrowse } from "../../src/providers/cgtrader/browse";
@@ -12,8 +12,13 @@ import {
   setUserCgtraderSession,
 } from "../../src/providers/cgtrader/session";
 import { forgetCgtraderWafToken } from "../../src/providers/cgtrader/waf";
-import { setFlaresolverrUrl } from "../../src/services/settingsService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setFlaresolverrUrl, setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   assertThat,
   binary,
@@ -210,6 +215,63 @@ const spec: ProviderContractSpec = {
 
 const ctx = describeProviderContract(spec);
 
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  const fetched = (stub: { callsTo(host: string): { url: URL }[] }) =>
+    stub.callsTo(FILE_HOST).map((call) => decodeURIComponent(call.url.pathname).split("/").pop());
+
+  it("keeps its documents and drawings beside the model, never the same model in its other formats", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Lotus.fbx", "Lotus_textures.zip", "Lotus.blend", "Manual.pdf", "Lotus.dxf"];
+    const stub = ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Lotus.dxf", "Lotus.dxf"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+    expect(fetched(stub)).toEqual(["Lotus.stl", "Manual.pdf", "Lotus.dxf"]);
+  });
+
+  it("makes a model of only a CAD file a model with no plates, standing on it", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.3dm", "Lotus.fbx", "Manual.pdf"] }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Lotus.3dm", "Lotus.3dm"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+  });
+
+  it("gives lost ones back by asking for those files alone, as the site asks before a download", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Manual.pdf"];
+    ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.install(handlerFor("ok", { files }));
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(fetched(stub)).toEqual(["Manual.pdf"]);
+    expect(stub.calls.some((call) => call.url.pathname.endsWith("/can-download-item-files"))).toBe(true);
+  });
+
+  it("keeps none with the limit Off, never asking for their links", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    const stub = ctx.install(handlerFor("ok", { files: ["Lotus.stl", "Manual.pdf"] }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files).toMatchObject([{ name: "Manual.pdf", reason: "off" }]);
+    expect(fetched(stub)).toEqual(["Lotus.stl"]);
+    expect(stub.calls.filter((call) => call.url.pathname.endsWith("free-downloads/101"))).toEqual([]);
+  });
+});
+
 describe("CGTrader specifics", () => {
   it("keeps a link by the model's number under its slug, as every other link to it is", async () => {
     await connect(ctx.userId);
@@ -293,7 +355,8 @@ describe("CGTrader specifics", () => {
 
   it("says so for a model whose files are only in archives Thingport can't open", async () => {
     await connect(ctx.userId);
-    ctx.install(handlerFor("ok", { files: ["Lotus.rar", "Lotus.3dm"] }));
+    // An FBX is a CG scene, which nothing prints from.
+    ctx.install(handlerFor("ok", { files: ["Lotus.rar", "Lotus.fbx"] }));
     const res = await ctx.importUrl();
     expect(res.status).toBe(400);
     expect(res.body.detail).toContain(".rar");

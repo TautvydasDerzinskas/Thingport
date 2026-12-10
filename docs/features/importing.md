@@ -68,17 +68,16 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   which opens their names and why. Each one kept remembers where it was on the site, so one lost later
   [comes back](supporting-files.md#when-a-file-is-missing) from the model's page. So far these come from what
   **Thingiverse**, **Printables**, **Makerables**, **Pinshape**, **YouMagine** and **Redpah** list (Printables' G-codes,
-  SLA files and CAD files, Makerables' NC and CAM files and YouMagine's "Other files" among them), and from what the zip
-  of **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP**, **Fab365** and **Thangs**, and the archives or library files
-  of **MyMiniFactory**, hold beside the design. Where a site hands over a model's files in one archive (a `.zip`,
-  `.tar`, `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file. A zip from
-  one of those seven with no model or laser file in it still imports when it holds a CAD, sliced or script file: its
-  sliced files are plates, and its CAD files and scripts make a model with no plates. A Thingiverse, Printables,
-  Makerables, Pinshape, YouMagine or Redpah design with no model or laser file imports the same way from the ones it
-  lists. A zip with none of those, only a PDF say, doesn't import from the zip sites, and from MakerWorld it's the
-  model's file
-  itself.
-  PIXUP still leaves out a variant of nothing but sliced files before downloading it.
+  SLA files and CAD files, Makerables' NC and CAM files and YouMagine's "Other files" among them), from what the zip of
+  **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP**, **Fab365** and **Thangs**, and the archives or library files of
+  **MyMiniFactory**, hold beside the design, and from the documents and pictures of the catalogue sites, **CGTrader**,
+  **GrabCAD** and **3DExport**, never the design in its other formats. Where a site hands over a model's files in one
+  archive (a `.zip`, `.tar`, `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a
+  file. A zip from one of those seven with no model or laser file in it still imports when it holds a CAD, sliced or
+  script file: its sliced files are plates, and its CAD files and scripts make a model with no plates. A design with no
+  model or laser file from one of the sites that list their files, or the catalogue sites, imports the same way from the
+  ones it lists. A zip with none of those, only a PDF say, doesn't import from the zip sites, and from MakerWorld it's
+  the model's file itself. PIXUP still leaves out a variant of nothing but sliced files before downloading it.
 - The OpenSCAD script it was generated from, where its creator shared one, whichever site it came from, so it can be
   [customised and generated again](supporting-files.md#models-you-can-generate-again). MakerWorld also says when a
   creator kept the script back, and the model is marked **Script not shared**. On a MakerWorld page, Thingport Grab

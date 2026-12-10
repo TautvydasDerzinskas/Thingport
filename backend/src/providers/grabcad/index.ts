@@ -11,6 +11,7 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { joinFolders } from "../../utils/fileFolder";
@@ -89,8 +90,39 @@ async function download(
   }
 }
 
+/** Where a file is on the model's Files tab: its folder and name. */
+const placeOf = (file: GrabcadFile) => (file.folder ? `${file.folder}/${file.name}` : file.name);
+
+/** What stands alone with no model file (K3): a CAD, sliced or script file. A zip of a CAD system's parts isn't. */
+const standsAlone = (file: GrabcadFile, kit: Pick<ImportKit, "isImportableFile" | "isOwnWithoutMesh">) =>
+  !kit.isImportableFile(file.name) && kit.isOwnWithoutMesh(file.name);
+
+/** `files` offered as the model's other files, in their folders, each one's link asked for only once the import plans
+ *  to keep it. */
+function offersOf(userId: string, files: readonly GrabcadFile[], session: GrabcadSession): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.downloadUrl === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolveGrabcadFileUrl(file, session));
+      } catch (err) {
+        // Turned away for coming too often, or the sign-in turned down: none of the rest is asked for.
+        if (err instanceof GrabcadRateLimitError || err instanceof GrabcadAuthError) {
+          throw await grabcadFailure(userId, err);
+        }
+        // A file GrabCAD doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({ name: file.name, url: sign, id: file.downloadUrl, folder: file.folder }));
+}
+
 /** A model's details and its file list are anyone's to read, from its API; downloading a file needs the user's
- *  sign-in, its download link answering them with where the file is. */
+ *  sign-in, its download link answering them with where the file is. The rest it lists is offered as its other
+ *  files, of which a catalogue site's documents and pictures are kept: never the same part in its other CAD formats. */
 export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution> = {
   async requireAuth(userId) {
     const session = await getUserGrabcadSession(userId);
@@ -103,20 +135,40 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
   noFilesMessage:
     "This GrabCAD model has no files Thingport can import: it takes STL, 3MF, STEP and OBJ files, not a CAD " +
     "system's own.",
-  async downloadModel(_target, resolved, session, _requested, kit) {
+  async downloadModel({ userId }, resolved, session, _requested, kit) {
     const files = await fetchGrabcadFiles(resolved.slug);
     if (files === null) throw new HttpError(404, grabcadImport.missingMessage);
     const { first, fallback } = grabcadFilePicks(files, kit);
     const downloaded: NewPlateInput[] = [];
+    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
+    const own = new Set<GrabcadFile>();
     try {
       await download(first, session, kit, downloaded);
-      if (!downloaded.some((input) => kit.isModelFile(input.filename)))
-        await download(fallback, session, kit, downloaded);
+      if (!meshed()) await download(fallback, session, kit, downloaded);
+      // With no model file among what came, its CAD, sliced and script files are the model's own (K3), as they are,
+      // each remembering where it was on the site.
+      for (const file of meshed() ? [] : files.filter((one) => standsAlone(one, kit))) {
+        own.add(file);
+        const got = await kit.downloadFile(await resolveGrabcadFileUrl(file, session), file.name);
+        if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+        if (got) downloaded.push({ ...got.input, folder: file.folder, importedFrom: placeOf(file) });
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    kit.offerFiles(
+      offersOf(
+        userId,
+        files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
+        session,
+      ),
+    );
     return downloaded;
+  },
+  // All it lists: the restore keeps the ones it asks for.
+  async listSiteFiles(resolved, _kit, session, { userId }) {
+    return offersOf(userId, (await fetchGrabcadFiles(resolved.slug)) ?? [], session);
   },
 };
 

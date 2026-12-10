@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import { IMPORT_TIMEOUT_SECONDS } from "../../config";
+import { listedSizeBytes } from "../../files/listedFiles";
 import { absoluteHttpUrl, htmlToMarkdown } from "../../services/descriptionMarkdown";
 import { noteImportActivity } from "../../services/importActivity";
 import type { ImportedAuthorInfo, ImportedPageMetadata } from "../../services/importResolvers";
@@ -239,14 +240,6 @@ function categoryIdsIn($: cheerio.CheerioAPI, header: Selection): number[] {
   return [...subs, top.id];
 }
 
-const BYTES_PER: Record<string, number> = { byte: 1, bytes: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
-
-/** A size as a file table writes it ("826 Bytes", "92.8 KB", "11.5 MB"), in bytes; null when it reads otherwise. */
-export function youmagineSizeBytes(text: string | null | undefined): number | null {
-  const match = text?.trim().match(/^(\d+(?:\.\d+)?)\s*(bytes?|kb|mb|gb)$/i);
-  return match ? Math.round(Number(match[1]) * BYTES_PER[match[2].toLowerCase()]) : null;
-}
-
 /** Its "Files and Archives" table (its models and zips) and its "Other files" one (the rest): each file the designer
  *  uploaded, with its download link where there is one, and its size. */
 function filesIn($: cheerio.CheerioAPI, slug: string): YoumagineFile[] {
@@ -264,7 +257,7 @@ function filesIn($: cheerio.CheerioAPI, slug: string): YoumagineFile[] {
         .toArray()
         .map((a) => sitePath($(a).attr("href")))
         .find((path) => path?.startsWith(`/designs/${slug}/download/`));
-      return [{ name, download: href ?? null, size: youmagineSizeBytes(clean(cells.eq(1).text())) }];
+      return [{ name, download: href ?? null, size: listedSizeBytes(clean(cells.eq(1).text())) }];
     });
 }
 

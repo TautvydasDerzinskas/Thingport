@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import {
   grabcadCategoryIds,
@@ -15,7 +15,13 @@ import {
   setUserGrabcadSession,
 } from "../../src/providers/grabcad/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import { binary, expectStatus, html, json, loadFixture, loadFixtureHtml, stl, zip, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -171,6 +177,93 @@ const spec: ProviderContractSpec = {
 
 const ctx = describeProviderContract(spec);
 
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  // The files asked for, by name, in the order they were.
+  const asked = (stub: { calls: { url: URL }[] }, rows: FileRow[]) =>
+    stub.calls
+      .filter((call) => call.url.pathname.endsWith("/files/download"))
+      .map(
+        (call) => rows.find((row) => row.download_url.endsWith(`cadid=${call.url.searchParams.get("cadid")}`))?.name,
+      );
+
+  // A part's STL beside its SOLIDWORKS part, a drawing as a PDF, and one as a DXF in a folder of its own.
+  const withDrawings = () => {
+    const rows = [
+      fileRow("frame.stl", "STL", "a".repeat(32)),
+      fileRow("frame.SLDPRT", "SOLIDWORKS", "b".repeat(32)),
+      fileRow("frame drawing.pdf", "Other", "c".repeat(32)),
+      fileRow("frame.dxf", "AutoCAD", "d".repeat(32)),
+    ];
+    const folders = {
+      root: { files: rows.slice(0, 3), folders: [{ id: 7, name: "Drawings" }] },
+      7: {
+        folder_path: [
+          { id: 1, name: "Arduino Uno R3" },
+          { id: 7, name: "Drawings" },
+        ],
+        files: [rows[3]],
+        folders: [],
+      },
+    } as Record<string, Folder>;
+    return { rows, folders };
+  };
+
+  it("keeps its documents and drawings, in their folders, never the same part in its other CAD formats", async () => {
+    await connect(ctx.userId);
+    const { rows, folders } = withDrawings();
+    const stub = ctx.install(handlerFor("ok", { folders }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "frame drawing.pdf", folder: null, role: "SUPPORTING", importedFrom: "frame drawing.pdf" },
+      { filename: "frame.dxf", folder: "Drawings", role: "SUPPORTING", importedFrom: "Drawings/frame.dxf" },
+    ]);
+    expect(asked(stub, rows)).toEqual(["frame.stl", "frame drawing.pdf", "frame.dxf"]);
+  });
+
+  it("keeps none with the limit Off, never asking for them", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    const { rows, folders } = withDrawings();
+    const stub = ctx.install(handlerFor("ok", { folders }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      // The same part in another CAD format isn't kept from a catalogue site at all.
+      ["frame.SLDPRT", "kind"],
+      ["frame drawing.pdf", "off"],
+      ["Drawings/frame.dxf", "off"],
+    ]);
+    expect(asked(stub, rows)).toEqual(["frame.stl"]);
+  });
+
+  it("makes a part of CAD files alone a model with no plates standing on them, and gives them back", async () => {
+    await connect(ctx.userId);
+    const rows = [
+      fileRow("frame.SLDPRT", "SOLIDWORKS", "e".repeat(32)),
+      fileRow("frame.x_t", "Parasolid", "f".repeat(32)),
+      fileRow("notes.pdf", "Other", "0".repeat(32)),
+    ];
+    const folders = { root: { files: rows, folders: [] } } as Record<string, Folder>;
+    ctx.install(handlerFor("ok", { folders }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["frame.SLDPRT", "frame.SLDPRT"],
+      ["frame.x_t", "frame.x_t"],
+      ["notes.pdf", "notes.pdf"],
+    ]);
+    const stub = ctx.install(handlerFor("ok", { folders }));
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(asked(stub, rows).toSorted()).toEqual(["frame.SLDPRT", "frame.x_t", "notes.pdf"]);
+  });
+});
+
 describe("GrabCAD specifics", () => {
   it("answers a model GrabCAD doesn't have with 404", async () => {
     await connect(ctx.userId);
@@ -187,7 +280,8 @@ describe("GrabCAD specifics", () => {
     expect(print.notes).toContain("## Model details");
     expect(print.notes).toContain("**Formats:** STEP / IGES, SOLIDWORKS, Parasolid");
     const downloads = stub.calls.filter((call) => call.url.pathname.endsWith("/files/download"));
-    expect(downloads.map((call) => call.headers.cookie)).toEqual([`_grabcad_session=${SESSION}`]);
+    // Its STEP, then its renderings, offered as its pictures.
+    expect(downloads.map((call) => call.headers.cookie)).toEqual(Array(3).fill(`_grabcad_session=${SESSION}`));
     // The file list is read without it, every folder of it.
     const lists = stub.calls.filter((call) => call.url.pathname.endsWith("/files"));
     expect(lists.map((call) => call.url.searchParams.get("folder_id"))).toEqual([null, String(RENDERINGS)]);

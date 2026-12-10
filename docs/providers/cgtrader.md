@@ -26,7 +26,12 @@ model's page hands its components, and the small script a model's page loads to 
 - **Files.** CGTrader lists a model's files one by one, often the same mesh in several formats. Thingport takes the
   ones a plate takes (STL, 3MF, STEP) and the zips that may hold some, skipping zips named for a format nothing prints
   from (a Blender scene, textures). OBJs come only when nothing else brought a model, as a CG model's OBJ can run to
-  gigabytes. A model whose files are only in .rar or .7z archives can't be imported.
+  gigabytes. With none of those, its CAD files (`.3dm`, `.skp`, …) make a model with no plates, standing on them. A model
+  whose files are only in .rar or .7z archives can't be imported.
+- **Other files.** Its documents and pictures -- a manual, a DXF drawing -- come in as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); never the same model in its other
+  formats. A lost one comes back from the model's page, asked for alone.
 - **Free models.** They still need your sign-in. Each import counts as a download on CGTrader, as it would if you
   pressed Download yourself, and CGTrader limits free downloads: past the limit an import says when it resets.
 - **Paid models.** Thingport imports one you have already bought. One you haven't is refused before anything is

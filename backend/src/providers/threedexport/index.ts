@@ -10,6 +10,8 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import { kindOfStored } from "../../files/kinds";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
@@ -58,22 +60,60 @@ async function threedexportFailure(userId: string, err: unknown): Promise<unknow
   return err;
 }
 
+/** `others`: a zip with no mesh in it brings its CAD, sliced and script files as the model's own (K3). */
 async function download(
   files: ThreedexportFile[],
   visit: ThreedexportVisit,
   kit: ImportKit,
   into: NewPlateInput[],
+  others = false,
 ): Promise<void> {
   for (const file of files) {
     const url = await resolveThreedexportDownload(file, visit);
     const name = new URL(url).pathname.split("/").pop() || `3dexport-${file.ext ?? "files"}.zip`;
-    into.push(...((await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED)) ?? []));
+    into.push(
+      ...((await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED, { others })) ?? []),
+    );
   }
+}
+
+/** A format's name as its files would be: `x.dxf` for "Autodesk ArchiCAD (.dxf)". */
+const sampleOf = (file: ThreedexportFile) => `x.${file.ext}`;
+
+/** `files`, formats each downloading as a zip of its files, offered whole as the model's other files: judged by the
+ *  kind of files they hold, each one's link asked for only once the import plans to keep it. */
+function offersOf(userId: string, files: readonly ThreedexportFile[], visit: ThreedexportVisit): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.href === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolveThreedexportDownload(file, visit));
+      } catch (err) {
+        // Turned away, or the sign-in turned down: none of the rest is asked for.
+        if (err instanceof ThreedexportAuthError || err instanceof ThreedexportRateLimitError) {
+          throw await threedexportFailure(userId, err);
+        }
+        // A format 3DExport doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({
+    name: `${file.ext!.toUpperCase()} files.zip`,
+    url: sign,
+    id: file.href,
+    size: file.size,
+    holds: kindOfStored(sampleOf(file)),
+  }));
 }
 
 /** A model's page, read with the user's sign-in, links each of its formats' downloads when it's free or theirs: a zip
  *  of that format's files, each from a signed link. The formats a plate takes come first, an OBJ or GLB only when
- *  those bring nothing. A paid model they haven't bought links none, and is refused: Thingport never buys anything. */
+ *  those bring nothing, then its CAD, sliced and script formats, which the model stands on (K3). Its other formats are
+ *  offered as its other files, of which a catalogue site's documents and pictures are kept. A paid model they haven't
+ *  bought links none, and is refused: Thingport never buys anything. */
 export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportModelResolution> = {
   async requireAuth(userId) {
     const session = await getUserThreedexportSession(userId);
@@ -86,7 +126,7 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
   noFilesMessage:
     "This 3DExport model has no files Thingport can import: none of its formats is one a slicer or LightBurn opens " +
     "(STL, 3MF, STEP, LightBurn, OBJ or GLB).",
-  async downloadModel(_target, resolved, visit, _requested, kit) {
+  async downloadModel({ userId }, resolved, visit, _requested, kit) {
     if (!resolved.files.length) {
       if (resolved.price > 0) {
         throw new HttpError(
@@ -98,15 +138,29 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
       return [];
     }
     const { first, fallback } = threedexportFilePicks(resolved.files);
+    const named = resolved.files.filter((file) => file.ext && !kit.isImportableFile(sampleOf(file)));
+    const standing = named.filter((file) => kit.isOwnWithoutMesh(sampleOf(file)));
     const downloaded: NewPlateInput[] = [];
+    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
+    let stood = false;
     try {
       await download(first, visit, kit, downloaded);
-      if (!downloaded.some((input) => kit.isModelFile(input.filename)))
-        await download(fallback, visit, kit, downloaded);
+      if (!meshed()) await download(fallback, visit, kit, downloaded);
+      if (!meshed()) {
+        stood = true;
+        await download(standing, visit, kit, downloaded, true);
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    kit.offerFiles(
+      offersOf(
+        userId,
+        named.filter((file) => !(stood && standing.includes(file))),
+        visit,
+      ),
+    );
     return downloaded;
   },
 };

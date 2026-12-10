@@ -11,6 +11,8 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import { listedSizeBytes } from "../../files/listedFiles";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
@@ -101,8 +103,35 @@ async function download(
   }
 }
 
+/** `files` offered as the model's other files, each one's link signed only once the import plans to keep it. */
+function offersOf(userId: string, files: readonly CgtraderFile[], auth: CgtraderSession): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.path === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolveCgtraderFileUrl(file.path, auth));
+      } catch (err) {
+        // Turned away, or the sign-in turned down: none of the rest is asked for.
+        if (err instanceof CgtraderRateLimitError || err instanceof CgtraderAuthError) {
+          throw await cgtraderFailure(userId, err);
+        }
+        // A file CGTrader doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({ name: file.name, url: sign, id: file.path, size: listedSizeBytes(file.size) }));
+}
+
+/** What stands alone with no model file (K3): a CAD, sliced or script file. */
+const standsAlone = (file: CgtraderFile, kit: Pick<ImportKit, "isImportableFile" | "isOwnWithoutMesh">) =>
+  !kit.isImportableFile(file.name) && kit.isOwnWithoutMesh(file.name);
+
 /** A model's details are anyone's to read, from its page; its files need the user's sign-in, each file's download
- *  redirecting to a signed link to it -- a free model's, or one they bought. */
+ *  redirecting to a signed link to it -- a free model's, or one they bought. The rest it lists is offered as its other
+ *  files, of which a catalogue site's documents and pictures are kept. */
 export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolution> = {
   async requireAuth(userId) {
     const session = await getUserCgtraderSession(userId);
@@ -115,7 +144,7 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
   mapError: cgtraderFailure,
   missingMessage: "This CGTrader model could not be found, or isn't on sale any more.",
   noFilesMessage: "This CGTrader model has no files Thingport can import.",
-  async downloadModel(_target, resolved, auth, _requested, kit) {
+  async downloadModel({ userId }, resolved, auth, _requested, kit) {
     if (resolved.price && !resolved.purchased) {
       throw new HttpError(
         403,
@@ -125,25 +154,51 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
     const files = await fetchCgtraderFiles(resolved.itemId, auth);
     if (files === null) throw new HttpError(404, cgtraderImport.missingMessage);
     const { first, fallback } = cgtraderFilePicks(files, kit);
-    if (!first.length && !fallback.length && files.some((file) => UNOPENABLE_ARCHIVE.test(file.name))) {
+    // With no model file among what comes, its CAD, sliced and script files are the model's own (K3).
+    const standing = files.filter((file) => standsAlone(file, kit));
+    const picked = first.length + fallback.length + standing.length;
+    if (!picked && files.some((file) => UNOPENABLE_ARCHIVE.test(file.name))) {
       throw new HttpError(
         400,
         "This CGTrader model's files come only in archives Thingport can't open (.rar, .7z). Download them from " +
           "CGTrader and upload the models inside.",
       );
     }
-    if (!first.length && !fallback.length) return [];
+    if (!picked) return [];
     // As the site asks before every download: its free downloads are limited.
     await checkCgtraderDownloadLimit(resolved.itemId, auth);
     const downloaded: NewPlateInput[] = [];
+    const meshed = () => downloaded.some((input) => kit.isModelFile(input.filename));
     try {
       await download(first, auth, kit, downloaded);
-      if (!downloaded.some((input) => kit.isModelFile(input.filename))) await download(fallback, auth, kit, downloaded);
+      if (!meshed()) await download(fallback, auth, kit, downloaded);
+      for (const file of meshed() ? [] : standing) {
+        // As it is: a CAD or sliced file isn't opened.
+        const got = await kit.downloadFile(await resolveCgtraderFileUrl(file.path, auth), file.name);
+        if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+        if (got) downloaded.push(got.input);
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    const own = new Set(meshed() ? [] : standing);
+    kit.offerFiles(
+      offersOf(
+        userId,
+        files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
+        auth,
+      ),
+    );
     return downloaded;
+  },
+  // All it lists: the restore keeps the ones it asks for.
+  async listSiteFiles(resolved, _kit, auth, { userId }) {
+    const files = await fetchCgtraderFiles(resolved.itemId, auth);
+    if (!files) return [];
+    // As the site asks before every download: its free downloads are limited.
+    await checkCgtraderDownloadLimit(resolved.itemId, auth);
+    return offersOf(userId, files, auth);
   },
 };
 

@@ -101,10 +101,10 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
    *  one; one whose zip holds them is restored by downloading the zip again. `target`, whose restore it is. */
   listSiteFiles?(
     model: Model,
-    kit: Pick<ImportKit, "isImportableFile" | "isModelFile">,
+    kit: Pick<ImportKit, "isImportableFile" | "isModelFile" | "isOwnWithoutMesh">,
     auth: Auth,
     target: ImportTarget,
-  ): readonly OfferedFile[];
+  ): readonly OfferedFile[] | Promise<readonly OfferedFile[]>;
   /** For a provider with print profiles. */
   profiles?: {
     /** One profile's file, tagged with it, for an existing print; null when the model has no such profile. `model`

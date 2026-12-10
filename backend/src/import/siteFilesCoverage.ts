@@ -19,9 +19,9 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   makerables: "offers",
   pinshape: "offers",
   myminifactory: "offers",
-  cgtrader: "not-yet",
-  grabcad: "not-yet",
-  threedexport: "not-yet",
+  cgtrader: "offers",
+  grabcad: "offers",
+  threedexport: "offers",
   youmagine: "offers",
   redpah: "offers",
   // The print-profile sites: what a profile, or a design's zip without one, brings beyond its first file.
@@ -40,6 +40,10 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   },
 };
 
+/** The catalogue sites, whose models list one design in many formats: only their documents and pictures are kept
+ *  (the kind table's fromCatalogue), never the design again in another format. */
+export const SITE_FILES_CATALOGUE: ReadonlySet<string> = new Set<ProviderId>(["cgtrader", "grabcad", "threedexport"]);
+
 /** How a model's site files come back once they're gone (services/siteFilesRestore.ts), for each provider that offers
  *  them: "listed" asks the site for those files alone (SourcedImport.listSiteFiles); "zip" downloads the zip that held
  *  them again, which a site may count against the day's downloads, so it's done for one model at a time. */
@@ -50,6 +54,8 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   pinshape: "listed",
   youmagine: "listed",
   redpah: "listed",
+  cgtrader: "listed",
+  grabcad: "listed",
   makerworld: "zip",
   cults3d: "zip",
   toymakr3d: "zip",
@@ -57,4 +63,5 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   fab365: "zip",
   thangs: "zip",
   myminifactory: "zip",
+  threedexport: "zip",
 };

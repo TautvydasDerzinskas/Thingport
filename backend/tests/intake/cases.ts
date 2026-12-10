@@ -264,7 +264,7 @@ export const CASES: Case[] = [
   { family: "E", shape: "3", way: "site", today: ["Thing: P Frog.stl, S Assembly.pdf, S notes.txt, 2 photos"] },
   { family: "E", shape: "5", way: "site", today: ["✕ 400 None of this Thing's files could be downloaded."], changes: [STEP.siteFiles] },
   { family: "E", shape: "6", way: "site", today: ["Thing: S box.scad, 2 photos"] },
-  { family: "E", shape: "7", way: "site", today: ["✕ 400 None of this Thing's files could be downloaded."], changes: [STEP.siteFiles] },
+  { family: "E", shape: "7", way: "site", today: ["Thing: S Bracket.f3d, S Clamp.iges, 2 photos"] },
   { family: "E", shape: "8", way: "site", today: ["Thing: P Benchy.gcode.3mf, S Tower.gcode, 2 photos"] },
   { family: "E", shape: "9", way: "site", today: ["Thing: P Benchy.stl, P Benchy.gcode.3mf, S Benchy_PETG.gcode, S Benchy_PLA.gcode, 2 photos"] },
   { family: "E", shape: "10", way: "site", today: ["✕ 400 None of this Thing's files could be downloaded."] },

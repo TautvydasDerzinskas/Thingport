@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
-import {
-  youmagineFeaturedFromPage,
-  youmagineModelFromPage,
-  youmagineSizeBytes,
-} from "../../src/providers/youmagine/api";
+import { youmagineFeaturedFromPage, youmagineModelFromPage } from "../../src/providers/youmagine/api";
 import { youmagineBrowse } from "../../src/providers/youmagine/browse";
 import { youmagineConnection } from "../../src/providers/youmagine/connection";
 import {
@@ -508,12 +504,6 @@ describe("YouMagine specifics", () => {
 });
 
 describe("YouMagine pages", () => {
-  it("reads a file's size as its table writes it", () => {
-    expect(
-      ["826 Bytes", "1 Byte", "92.8 KB", "11.5 MB", "2 GB", "0 Bytes", "big", "", "1,2 KB"].map(youmagineSizeBytes),
-    ).toEqual([826, 1, Math.round(92.8 * 1024), Math.round(11.5 * 1024 ** 2), 2 * 1024 ** 3, 0, null, null, null]);
-  });
-
   it("reads a sold design's price and its zip, which the page offers for sale rather than to download", () => {
     const page = youmagineModelFromPage(loadFixtureHtml("youmagine", "paid-page"), PAID_SLUG);
     expect(page?.price).toBe("$20.00");

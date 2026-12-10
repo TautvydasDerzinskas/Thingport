@@ -7,7 +7,7 @@ import {
   IMPORT_MAX_BYTES,
 } from "../config";
 import { createLogger } from "../logger";
-import { fromSiteOf, kindOfStored } from "../files/kinds";
+import { fromSiteOf, kindOfStored, type Kind } from "../files/kinds";
 import { isJunk, keptFileName, normalizeFileName } from "../files/names";
 import { assertNoLane } from "../modelFiles/lane";
 import { stagingPath } from "../modelFiles/staging";
@@ -54,6 +54,9 @@ export type OfferedFile = {
   size?: number | null;
   /** The folder it's in on the site. */
   folder?: string | null;
+  /** What a zip offered whole holds, where its name can't say (one of 3DExport's formats): what's kept is judged by
+   *  that kind instead of the zip's. */
+  holds?: Kind;
   /** The model's own file, asked for again only by a restore: a CAD file a design with no mesh brought, which its
    *  import kept whatever the limit, and so does the restore. */
   own?: boolean;
@@ -149,7 +152,7 @@ export function planSiteFiles(
     // entries are placed so already (importService's otherZipEntries). Where it was on the site stays as it was.
     const folder = "zip" in file ? normalizeFolder(file.folder) : withoutLost(file.folder, lost);
     const filename = keptFileName(normalizeFileName(file.name), folder);
-    const kind = kindOfStored(filename);
+    const kind = file.holds ?? kindOfStored(filename);
     const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
     const key = `${folder ?? ""}/${filename}`.toLowerCase();
     if (file.own) {
@@ -178,7 +181,13 @@ export function planSiteFiles(
     }
     names.add(key);
     if (file.size != null) budget.take(file.size);
-    fetch.push({ ...file, filename, folderKept: folder, picture: kind === "picture", from: fromOf(file) });
+    fetch.push({
+      ...file,
+      filename,
+      folderKept: folder,
+      picture: !file.holds && kind === "picture",
+      from: fromOf(file),
+    });
   }
   return { fetch, skipped };
 }

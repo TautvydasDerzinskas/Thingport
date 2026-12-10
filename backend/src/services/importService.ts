@@ -28,6 +28,7 @@ import {
   type SkippedFile,
   type ZipEntryOffer,
 } from "../import/siteFiles";
+import { SITE_FILES_CATALOGUE } from "../import/siteFilesCoverage";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 import { noteSkippedFiles } from "./importSkipped";
 
@@ -1192,7 +1193,9 @@ async function importSourced(
   }
   const requested = body.resolved_instance_id ?? requestedProfileOf(source.provider, url);
   // What the site lists beside the model's files, kept up to the admin's limit once the model's own are in.
-  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
+  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()), {
+    catalogue: SITE_FILES_CATALOGUE.has(source.provider),
+  });
   let downloaded: NewPlateInput[];
   let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
   try {
@@ -1555,7 +1558,11 @@ export async function fetchSiteFilesAgain(
   limitBytes: number,
   own: ReadonlySet<string> = new Set(),
 ): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
-  const session = new SiteFilesSession(limitBytes, { only: wanted, own });
+  const session = new SiteFilesSession(limitBytes, {
+    only: wanted,
+    own,
+    catalogue: SITE_FILES_CATALOGUE.has(model.provider),
+  });
   const impl = PROVIDERS[model.provider].sourcedImport;
   let downloaded: NewPlateInput[] = [];
   let tempPath: string | null = null;
@@ -1572,7 +1579,11 @@ export async function fetchSiteFilesAgain(
       }
       if (!resolved) throw new HttpError(404, impl.missingMessage);
       if (impl.listSiteFiles) {
-        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId }));
+        try {
+          session.offer(await impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId }));
+        } catch (err) {
+          throw await impl.mapError(userId, err, auth);
+        }
       } else {
         try {
           downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {
