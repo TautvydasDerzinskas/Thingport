@@ -35,6 +35,8 @@ export type RestoreOutcome = {
   left: SkippedFile[];
   /** The site turned a request away for coming too often, or challenged it, so the files after it weren't asked for. */
   blocked?: boolean;
+  /** What the site's signer threw otherwise, as a sign-in it turned down, so no links came for the files. */
+  refused?: unknown;
 };
 
 /**
@@ -141,7 +143,7 @@ async function restoreWanted(
       restored: restored.length,
       left: fetched.skipped.length,
     });
-    return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked };
+    return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked, refused: fetched.refused };
   } finally {
     // Those filled before a later one failed are back too, and may be what the model stands on.
     if (restored.length) forgetMissingFilesScan(userId);

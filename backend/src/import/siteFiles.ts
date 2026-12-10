@@ -406,7 +406,7 @@ export class SiteFilesSession {
     taken?: readonly { filename: string; folder?: string | null }[];
     gallery?: readonly { url: string; filename: string }[];
     lost?: readonly string[];
-  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean }> {
+  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean; refused?: unknown }> {
     const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
     const takenNames = new Set(
@@ -434,6 +434,9 @@ export class SiteFilesSession {
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
     // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.
     let blocked = false;
+    // What the site's signer threw otherwise, as a sign-in it turned down: an import goes on without those files, and a
+    // restore of many models stops on it.
+    let refused: unknown;
     const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
     const downloads = { left: () => downloadLeft, read: (bytes: number) => (downloadLeft -= bytes) };
     // Links a site hands out on request, asked of its signer as the files come up, a few at a time from the one in
@@ -469,6 +472,7 @@ export class SiteFilesSession {
           for (const [one, link] of await Promise.race([asking, lateness])) signed.set(one, link);
         } catch (err) {
           if (err instanceof HttpError && err.status === 429) blocked = true;
+          else refused ??= err;
           log.warn("a site gave no links to its other files", { files: batch.length, err });
         } finally {
           clearTimeout(timer);
@@ -546,7 +550,7 @@ export class SiteFilesSession {
       });
     }
     if (skipped.length) log.info("left out some of a site's files", { skipped: skipped.length, kept: files.length });
-    return { files, skipped, blocked };
+    return { files, skipped, blocked, refused };
   }
 }
 

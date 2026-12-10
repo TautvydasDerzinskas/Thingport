@@ -66,7 +66,9 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
  *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file, and
  *  "slicedbroken" the same, its 3MF's link leading nowhere; "cadtwice" two CAD files of one name in one folder; "apart"
  *  a CAD file and a G-code, each in a folder of its own. "cadbroken" is "cad" with its CAD file's link leading nowhere,
- *  and "throttled" is "files" with every file turned away for coming too often. */
+ *  and "throttled" is "files" with every file turned away for coming too often, "guidethrottled" "cad" with only its
+ *  document turned away so, and "signedout" "files" with the download links wanting the browser's check again, as an
+ *  expired sign-in gets. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -130,7 +132,13 @@ const LISTS: Record<string, Lists> = {
   },
 };
 
-const LISTS_LIKE: Record<string, string> = { slicedbroken: "slicedonly", cadbroken: "cad", throttled: "files" };
+const LISTS_LIKE: Record<string, string> = {
+  slicedbroken: "slicedonly",
+  cadbroken: "cad",
+  throttled: "files",
+  guidethrottled: "cad",
+  signedout: "files",
+};
 const listsOf = (scenario: string): Lists | undefined => LISTS[LISTS_LIKE[scenario] ?? scenario];
 
 /** Download links for what `asked` names, from `lists`, each with the list it's in, as Printables answers. */
@@ -157,6 +165,7 @@ function handlerFor(scenario: string): FetchHandler {
       if (scenario === "slicedbroken" && url.pathname.endsWith(".gcode.3mf")) return text("Not found", 404);
       if (scenario === "cadbroken" && url.pathname.endsWith(".f3d")) return text("Not found", 404);
       if (scenario === "throttled") return text("Too many requests", 429);
+      if (scenario === "guidethrottled" && url.pathname.endsWith(".pdf")) return text("Too many requests", 429);
       return url.pathname.endsWith(".3mf")
         ? binary(await threeMf(url.pathname))
         : binary(Buffer.from(`bytes of ${url.pathname}\n`));
@@ -169,7 +178,9 @@ function handlerFor(scenario: string): FetchHandler {
     if (query.includes("getDownloadLink")) {
       // As Printables answers: a token it doesn't take is a 401; signed out, it wants the browser's Turnstile token.
       if (headers.authorization && scenario === "rejected") return text("Token is invalid", 401);
-      if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
+      if (!headers.authorization || scenario === "signedout") {
+        return json(loadFixture("printables", "download-link-turnstile"));
+      }
       assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
       const lists = listsOf(scenario);
@@ -462,6 +473,30 @@ describe("its other files", () => {
     ctx.stub("throttled");
     const run = await runRepair("restore");
     expect([run.total, run.done, run.files, run.stopReason]).toEqual([1, 1, 0, "rateLimited"]);
+  });
+
+  it("stops a restore of the library's site files once the site turns the sign-in down", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("signedout");
+    const run = await runRepair("restore");
+    expect([run.total, run.done, run.files, run.stopReason]).toEqual([1, 1, 0, "auth"]);
+  });
+
+  it("repairs a model of only a CAD file, and stops after it when the site turns its other files away", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    for (const row of rows) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("guidethrottled");
+    const run = await runRepair("reimport");
+    expect([run.total, run.repaired, run.failed, run.stopReason]).toEqual([1, 1, 0, "rateLimited"]);
   });
 
   it("fails the repair of a model of only a CAD file the site doesn't give back, never downloading it again", async () => {

@@ -72,6 +72,8 @@ export async function replaceModelPlates(
   const scriptsOnly = !print.plates.length && !plateInputs.length && scripts.length > 0;
   if (!plateInputs.length && !scriptsOnly) throw new HttpError(400, "The source gave nothing to print");
 
+  // Read before the swap: a failure here leaves the old plates, and the model the scan offers to repair again.
+  const fromSite = await siteFileRows(printId);
   const plates = scriptsOnly ? [] : await replacePlatesIn(lane, print, plateInputs);
 
   // The old plates' pictures go once the new files are stored, not before, so an attempt that threw halfway takes
@@ -90,7 +92,6 @@ export async function replaceModelPlates(
   // A file its site gave stays through it all, missing, for a restore of the model's site files to fill
   // (siteFilesRestore.ts): the library's own run of those, or the repair of a model with no plates, which gets its CAD
   // files back so.
-  const fromSite = await siteFileRows(printId);
   const standing = scriptsOnly ? await stoodOn(printId) : new Set<string>();
   const gone = await removeMissingPrintFilesIn(lane, printId, new Set([...standing, ...fromSite])).catch(
     (error: unknown) => {

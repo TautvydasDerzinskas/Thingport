@@ -4571,7 +4571,7 @@
             "detail_one": "Vėl parsisiunčia 1 failą iš {{sites}}, neviršijant ribos.",
             "detail_few": "Vėl parsisiunčia {{count}} failus iš {{sites}}, neviršijant ribos.",
             "detail_other": "Vėl parsisiunčia {{count}} failų iš {{sites}}, neviršijant ribos.",
-            "none": "Nė vienas jų nėra iš svetainės, kuri pateikia savo failų sąrašą."
+            "none": "Nė vieno jų negalima vėl parsisiųsti iš svetainės, kuri pateikia savo failų sąrašą, neviršijant ribos."
           },
           "remove": {
             "title": "Pašalinti trūkstamus įrašus",

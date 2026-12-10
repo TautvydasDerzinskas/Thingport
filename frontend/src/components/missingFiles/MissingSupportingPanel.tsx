@@ -28,7 +28,7 @@ export default function MissingSupportingPanel({
   onStarted?: () => void;
 }) {
   const { t } = useTranslation(["app", "common"]);
-  const { running, start } = useModelRepair();
+  const { running, start, checkFailed } = useModelRepair();
   const confirm = useConfirm();
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
@@ -54,17 +54,24 @@ export default function MissingSupportingPanel({
     }
   };
 
+  // The counts are from the last look that worked: one since that failed says so.
+  const stale = checkFailed && <Alert severity="warning">{t("missingFiles.checkFailedStale")}</Alert>;
+
   if (!missing) {
     return (
-      <Stack alignItems="center" spacing={1.25} sx={{ py: 4, textAlign: "center" }}>
-        <TaskAltIcon sx={{ fontSize: 34, color: "success.main" }} />
-        <Typography variant="subtitle2">{t("missingFiles.supporting.allWell")}</Typography>
+      <Stack spacing={2}>
+        {stale}
+        <Stack alignItems="center" spacing={1.25} sx={{ py: 4, textAlign: "center" }}>
+          <TaskAltIcon sx={{ fontSize: 34, color: "success.main" }} />
+          <Typography variant="subtitle2">{t("missingFiles.supporting.allWell")}</Typography>
+        </Stack>
       </Stack>
     );
   }
 
   return (
     <Stack spacing={2}>
+      {stale}
       <Typography variant="body2">
         {t("missingFiles.supporting.lead", { count: missing })}
         <HelpTip text={t("missingFiles.supporting.leadHelp")} />

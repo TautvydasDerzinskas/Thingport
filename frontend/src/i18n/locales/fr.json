@@ -4471,7 +4471,7 @@
             "detail_one": "Récupère à nouveau 1 fichier depuis {{sites}}, dans la limite.",
             "detail_other": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
             "detail_many": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
-            "none": "Aucun ne vient d'un site qui liste ses fichiers."
+            "none": "Aucun ne peut être récupéré à nouveau depuis un site qui liste ses fichiers, dans la limite."
           },
           "remove": {
             "title": "Supprimer les entrées manquantes",

@@ -88,18 +88,21 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   (`siteFilesAskable`, which the restore reads too); they never open the missing-files prompt. The library repair
   restores the first kind model by model (`restore`, from a listing site only), pausing between models as a reimport
   does and stopping on a rate limit, a download limit, a sign-in or a block, a file the site turns away for coming too
-  often included, and removes the entries of the last (`remove`). A repair keeps the entry of a file a site gave whose
+  often and a sign-in its link signer turns down included (`blocked`, `refused`), and removes the entries of the last
+  (`remove`). A repair keeps the entry of a file a site gave whose
   file is gone, for a restore to fill, and drops the owner's own (`replaceModelPlates`); a model with no plates from a
   site that restores is repaired through the restore: a CAD file alone it stands on comes back by the restore, which
   fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
-  by a download and the rest by the restore after it. Pinned by
+  by a download and the rest by the restore after it. What a repair's restore hears that would stop a run stops it,
+  the model counted repaired. Pinned by
   `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own"),
   `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
   mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",
   "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file
   kept some other way"), `tests/missingFiles.test.ts` ("supporting files gone from models that still stand"),
   `tests/repairKeeps.test.ts` ("for a restore to fill"), `tests/providers/printables.contract.test.ts` ("the library's
-  missing site files in one run", "only a CAD file", "coming too often"), `tests/providers/thingiverse.contract.test.ts` ("a script and a
+  missing site files in one run", "only a CAD file", "coming too often", "turns the sign-in down",
+  "turns its other files away"), `tests/providers/thingiverse.contract.test.ts` ("a script and a
   CAD file") and each zip or listing site's contract test (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.

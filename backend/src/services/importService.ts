@@ -1570,7 +1570,8 @@ export async function downloadLinkedModelFiles(
  * them the zip is downloaded again, which a site may count against the day's downloads, and the model files it brings
  * are let go, but for the wanted CAD files: a zip with no mesh brings those as model files. Each wanted file that isn't
  * kept is in `skipped`, "fetch" when the site no longer has it, and `blocked` says the site turned a request away for
- * coming too often, or challenged it. The caller removes the kept files' temp files.
+ * coming too often, or challenged it, and `refused` what its signer threw otherwise. The caller removes the kept files'
+ * temp files.
  */
 export async function fetchSiteFilesAgain(
   userId: string,
@@ -1578,7 +1579,7 @@ export async function fetchSiteFilesAgain(
   wanted: ReadonlySet<string>,
   limitBytes: number,
   own: ReadonlySet<string> = new Set(),
-): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean }> {
+): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean; refused?: unknown }> {
   const session = new SiteFilesSession(limitBytes, {
     only: wanted,
     own,
@@ -1668,6 +1669,7 @@ export async function fetchSiteFilesAgain(
       files,
       skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))],
       blocked: kept.blocked,
+      refused: kept.refused,
     };
   } catch (err) {
     await disposeSiteFiles(files);

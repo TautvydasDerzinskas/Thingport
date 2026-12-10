@@ -65,7 +65,15 @@ export function ActionTile({
           bgcolor: (theme) => (destructive ? theme.palette.error.main : theme.palette.primary.main) + "0f",
           transform: "translateY(-1px)",
         },
+        "&.Mui-focusVisible": {
+          outline: (theme) => `2px solid ${destructive ? theme.palette.error.main : theme.palette.primary.main}`,
+          outlineOffset: 2,
+        },
         "&.Mui-disabled": { opacity: 0.5 },
+        "@media (prefers-reduced-motion: reduce)": {
+          transition: "none",
+          "&:hover:not(.Mui-disabled)": { transform: "none" },
+        },
       }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ minWidth: 0 }}>

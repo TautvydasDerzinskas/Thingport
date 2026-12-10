@@ -4269,7 +4269,7 @@
             "title": "Fehlende Dateien wiederherstellen",
             "detail_one": "Holt 1 Datei erneut von {{sites}}, innerhalb des Limits.",
             "detail_other": "Holt {{count}} Dateien erneut von {{sites}}, innerhalb des Limits.",
-            "none": "Keine davon stammt von einer Website, die ihre Dateien auflistet."
+            "none": "Keine davon lässt sich innerhalb des Limits erneut von einer Website holen, die ihre Dateien auflistet."
           },
           "remove": {
             "title": "Fehlende Einträge entfernen",

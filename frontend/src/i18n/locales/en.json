@@ -4266,7 +4266,7 @@
             "title": "Restore missing files",
             "detail_one": "Fetches 1 file again from {{sites}}, within the limit.",
             "detail_other": "Fetches {{count}} files again from {{sites}}, within the limit.",
-            "none": "None of them comes from a site that lists its files."
+            "none": "None of them can be fetched again from a site that lists its files, within the limit."
           },
           "remove": {
             "title": "Remove missing entries",

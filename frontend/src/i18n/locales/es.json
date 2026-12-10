@@ -4458,7 +4458,7 @@
             "detail_one": "Vuelve a descargar 1 archivo de {{sites}}, dentro del límite.",
             "detail_other": "Vuelve a descargar {{count}} archivos de {{sites}}, dentro del límite.",
             "detail_many": "Vuelve a descargar {{count}} archivos de {{sites}}, dentro del límite.",
-            "none": "Ninguno viene de un sitio que liste sus archivos."
+            "none": "Ninguno puede volver a descargarse de un sitio que liste sus archivos dentro del límite."
           },
           "remove": {
             "title": "Quitar entradas que faltan",

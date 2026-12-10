@@ -29,7 +29,7 @@ import {
 import { deletePrint, pruneWhatModelsLeft } from "./printEditService";
 import { lookAtPrintFiles } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
-import { removeMissingSupportingFiles, restoreMissingSiteFiles } from "./siteFilesRestore";
+import { removeMissingSupportingFiles, restoreMissingSiteFiles, type RestoreOutcome } from "./siteFilesRestore";
 
 // Putting a library back together once its files are gone (what missingFilesService.ts found): either fetching
 // every broken model's files from the site it came from, or deleting the models whose files aren't coming back.
@@ -220,7 +220,7 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
     }
     if (run.done) await sleep(ITEM_DELAY_MS);
     try {
-      const outcome = await repairModel(userId, provider, model);
+      const { outcome, stop } = await repairModel(userId, provider, model);
       if (outcome === "repaired") {
         run.repaired++;
       } else if (outcome === "queued") {
@@ -231,6 +231,12 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
         run.skipped++;
       }
       consecutiveFailures = 0;
+      // Repaired, but the site said something on the way that the models after it would hear too.
+      if (stop) {
+        run.stopReason = stop;
+        run.done++;
+        break;
+      }
     } catch (error) {
       const reason = classifyImportFailure(error);
       run.lastError = messageOf(error);
@@ -286,15 +292,15 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
     if (run.cancelled) break;
     if (run.done) await sleep(ITEM_DELAY_MS);
     try {
-      const { restored, left, blocked } = await restoreMissingSiteFiles(userId, model.id, model.files);
-      run.files += restored.length;
-      run.left += left.length;
-      if (restored.length) run.repaired++;
+      const outcome = await restoreMissingSiteFiles(userId, model.id, model.files);
+      run.files += outcome.restored.length;
+      run.left += outcome.left.length;
+      if (outcome.restored.length) run.repaired++;
       else run.skipped++;
       consecutiveFailures = 0;
-      // The site turned a request away for coming too often: the models after this one would be turned away too.
-      if (blocked) {
-        run.stopReason = "rateLimited";
+      const stop = stopOfRestore(outcome);
+      if (stop) {
+        run.stopReason = stop;
         run.done++;
         break;
       }
@@ -347,18 +353,27 @@ function stopReasonOf(reason: ImportFailureReason): StopReason | null {
   return stopping.includes(reason) ? (reason as StopReason) : null;
 }
 
+/** A restore that came back, for the models after it: a site that turned a request away, or a sign-in it turned down,
+ *  would do the same to them. */
+function stopOfRestore({ blocked, refused }: RestoreOutcome): StopReason | null {
+  if (blocked) return "rateLimited";
+  return refused === undefined ? null : stopReasonOf(classifyImportFailure(refused));
+}
+
 /** What became of one model: its files fetched and put in place of the missing ones, parked for Thingport Grab's
  *  next visit to the site, or whole again by the time the files were in -- a Grab import of the same model, or an
- *  upload, got there first, and importService leaves such a model exactly as it found it. */
+ *  upload, got there first, and importService leaves such a model exactly as it found it. `stop`: the run stops
+ *  after it, for what the site said on the way. */
 type RepairOutcome = "repaired" | "queued" | "whole";
+type RepairResult = { outcome: RepairOutcome; stop?: StopReason | null };
 
-async function repairModel(userId: string, provider: ProviderId, model: BrokenModel): Promise<RepairOutcome> {
+async function repairModel(userId: string, provider: ProviderId, model: BrokenModel): Promise<RepairResult> {
   const url = model.sourceUrl!;
   await assertUrlProviderEnabled(url);
   const backend = PROVIDERS[provider];
   if (backend.grabQueue) {
     await backend.grabQueue.queue(userId, url);
-    return "queued";
+    return { outcome: "queued" };
   }
   // A disk that can't answer for one of the model's other files stops the repair before it removes anything, so the
   // download would be spent for nothing: sites count them against a daily allowance.
@@ -368,9 +383,15 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
   const plateless = !(await prisma.plate.count({ where: { printId: model.id } }));
   const restores = plateless && siteFilesRestoreOf(provider) !== null;
   if (restores && !(await hasScripts(model.id))) {
-    const { restored, left, blocked } = await restoreMissingSiteFiles(userId, model.id);
-    if (restored.length && (await standsAgain(model.id))) return "repaired";
-    if (blocked) throw new HttpError(429, "The site asked Thingport to wait before it gives more files");
+    const restore = await restoreMissingSiteFiles(userId, model.id);
+    const { restored, left } = restore;
+    const stop = stopOfRestore(restore);
+    if (restored.length && (await standsAgain(model.id))) return { outcome: "repaired", stop };
+    if (stop) {
+      throw restore.blocked
+        ? new HttpError(429, "The site asked Thingport to wait before it gives more files")
+        : restore.refused;
+    }
     // Asked of the site and not given back: a download wouldn't bring a CAD file either, and a zip site's would cost
     // another of the day's downloads.
     if (restored.length || left.length) {
@@ -386,15 +407,18 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
         // One with no plates stands on its scripts, and a repair never gives it a plate it didn't have.
         plateless,
       });
-  if (!(await replaceModelFiles(userId, model.id, files))) return "whole";
+  if (!(await replaceModelFiles(userId, model.id, files))) return { outcome: "whole" };
   // Its scripts are back; the CAD files beside them come back as a restore brings them. One that doesn't is left
-  // missing on the model's page, which still stands on its scripts.
+  // missing on the model's page, which still stands on its scripts, but what the site said on the way stops the run.
   if (restores) {
-    await restoreMissingSiteFiles(userId, model.id).catch((error: unknown) =>
-      log.warn("couldn't restore a repaired model's CAD files", { user: userId, print: model.id, error }),
-    );
+    try {
+      return { outcome: "repaired", stop: stopOfRestore(await restoreMissingSiteFiles(userId, model.id)) };
+    } catch (error) {
+      log.warn("couldn't restore a repaired model's CAD files", { user: userId, print: model.id, error });
+      return { outcome: "repaired", stop: stopReasonOf(classifyImportFailure(error)) };
+    }
   }
-  return "repaired";
+  return { outcome: "repaired" };
 }
 
 /** Whether one of the files a model stands on is there again. */
