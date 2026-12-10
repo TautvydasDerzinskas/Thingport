@@ -7398,7 +7398,7 @@
       "removeMissingOne": "{{name}} įrašas pašalinamas iš modelio. Paties failo jau nebėra.",
       "removeMissingConfirm": "Įrašų be failų: {{count}}. Jie pašalinami iš modelio.",
       "removedMissing": "Pašalinta įrašų: {{count}}",
-      "removeMissingKeeps": "Failų, kuriais modelis remiasi, įrašai lieka, kol trūksta jų visų, kad bibliotekos taisymas galėtų juos atsiųsti iš naujo.",
+      "removeMissingKeeps": "Jei taip būtų pašalinti visi failai, kuriais modelis remiasi, jų įrašai lieka, kad bibliotekos taisymas galėtų juos atsiųsti iš naujo.",
       "keptMissing": "Palikta bibliotekos taisymui: {{count}}",
       "restored": "Atkurta failų: {{count}}",
       "notRestored": "Neatkurta ({{reason}}): {{names}}",

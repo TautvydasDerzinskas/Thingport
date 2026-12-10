@@ -7269,7 +7269,7 @@
       "removeMissingOne": "L'entrée de {{name}} est retirée du modèle. Son fichier a déjà disparu.",
       "removeMissingConfirm": "Entrées sans fichier : {{count}}. Elles sont retirées du modèle.",
       "removedMissing": "Entrées retirées : {{count}}",
-      "removeMissingKeeps": "Les entrées des fichiers sur lesquels repose le modèle restent tant qu'ils manquent tous, pour que la réparation de la bibliothèque puisse les récupérer.",
+      "removeMissingKeeps": "Si cela retire tous les fichiers sur lesquels repose le modèle, leurs entrées restent, pour que la réparation de la bibliothèque puisse les récupérer.",
       "keptMissing": "Gardées pour la réparation de la bibliothèque : {{count}}",
       "restored": "Fichiers restaurés : {{count}}",
       "notRestored": "Non restaurés ({{reason}}) : {{names}}",
