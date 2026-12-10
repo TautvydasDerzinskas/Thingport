@@ -2,8 +2,9 @@ name: Extension store release
 
 # Versioned releases of Thingport Grab via semantic-release (extension/.releaserc.json), started by hand only. Only
 # commits touching extension/ count; with a releasable one it bumps the version, writes the changelog, tags, creates a
-# GitHub release with the store zips, publishes to the Chrome Web Store, Edge Add-ons and addons.mozilla.org, and moves
-# the extension-latest release to the same build. Per-merge checks are in extension-release.yml.
+# GitHub release with the store zips, publishes to the Chrome Web Store, Edge Add-ons and addons.mozilla.org, attaches
+# the Safari app (signed and notarized when the Apple credentials are set up), and moves the extension-latest release
+# to the same build. Per-merge checks are in extension-release.yml.
 on:
   workflow_dispatch: {}
 
@@ -184,12 +185,95 @@ jobs:
             --channel listed \
             --approval-timeout 0
 
+  # Its own job so it can be re-run alone. Safari has no add-on store outside the App Store: the app is attached to
+  # the release. Signed with a Developer ID and notarized when the Apple credentials exist, unsigned otherwise; see
+  # extension/CONTRIBUTING.md, "Safari app signing".
+  publish-safari:
+    needs: release
+    if: needs.release.outputs.version != ''
+    runs-on: macos-latest
+    permissions:
+      contents: write # attaches the app to the release
+    outputs:
+      signed: ${{ steps.creds.outputs.signed }}
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - name: Credentials set up?
+        id: creds
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$CERT_P12" ]; then
+            echo "::notice::APPLE_DEVELOPER_ID_P12_BASE64 isn't set -- attaching an unsigned Safari app (see extension/CONTRIBUTING.md)."
+            exit 0
+          fi
+          if [ -z "$CERT_PASSWORD" ] || [ -z "$TEAM_ID" ]; then
+            echo "::error::APPLE_DEVELOPER_ID_P12_BASE64 is set, but APPLE_DEVELOPER_ID_P12_PASSWORD or the APPLE_TEAM_ID variable isn't."
+            exit 1
+          fi
+          # A throwaway keychain, first in the search list so codesign finds the certificate; deleted at the end.
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$CERT_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo "SAFARI_SIGN_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
+            printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary-key.p8"
+            {
+              echo "SAFARI_NOTARY_KEY_PATH=$RUNNER_TEMP/notary-key.p8"
+              echo "SAFARI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "SAFARI_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Signing without notarizing (APPLE_NOTARY_KEY_P8_BASE64, APPLE_NOTARY_KEY_ID or APPLE_NOTARY_ISSUER_ID isn't set): Gatekeeper blocks a downloaded copy."
+          fi
+      - name: Build, sign and notarize the Safari app
+        run: npm run zip:safari
+      - name: Remove the signing keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/notary-key.p8"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.release.outputs.tag }}" dist/zips/thingport-grab-safari.zip --repo "${{ github.repository }}" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thingport-grab-safari
+          path: extension/dist/zips/thingport-grab-safari.zip
+          if-no-files-found: error
+
   # The builds for installing by hand, on the fixed "extension-latest" tag rather than GitHub's single
   # repo-wide "latest" release, which older Download pages link Bridge through.
   # Runs after publish-firefox, even if it failed: both sign with the same AMO key, and in parallel they hit
-  # AMO's rate limit.
+  # AMO's rate limit. Also after publish-safari, for its app; without it (failed), the other builds still move.
   publish-latest:
-    needs: [release, publish-firefox]
+    needs: [release, publish-firefox, publish-safari]
     if: ${{ !cancelled() && needs.release.outputs.version != '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -210,6 +294,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: thingport-grab-store-zips
+          path: extension/dist/zips
+      - uses: actions/download-artifact@v4
+        continue-on-error: true # publish-safari failed: move the rest without it
+        with:
+          name: thingport-grab-safari
           path: extension/dist/zips
       # AMO rejects a version it has seen on any channel, and publish-firefox submits this one as listed, so the
       # self-distributed copy gets the run number as an extra segment (e.g. 1.1.0.456).
@@ -239,7 +328,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release.outputs.version }}
           TAG: ${{ needs.release.outputs.tag }}
+          SAFARI_SIGNED: ${{ needs.publish-safari.outputs.signed }}
         run: |
+          if [ "$SAFARI_SIGNED" = true ]; then
+            safari_trust="It's signed and notarized."
+          else
+            safari_trust="It's unsigned: remove the quarantine flag first, and turn on Safari → Settings → Developer → **Allow unsigned extensions**, which Safari turns off each time it quits (see \`extension/README.md\`)."
+          fi
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Thingport Grab $VERSION ([release notes](https://github.com/${{ github.repository }}/releases/tag/$TAG)),
           for installing by hand. The store versions keep themselves up to date; see \`extension/README.md\`:
@@ -251,8 +346,12 @@ jobs:
             \`thingport-grab-firefox.xpi\` is Mozilla-signed; open it directly, or drag it onto a Firefox window.
           - **Edge**: [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/kahfidpmojfocohinlmglnfoaimocbol).
             \`thingport-grab-edge.zip\` loads by hand (\`edge://extensions\` → **Developer mode** → **Load unpacked**).
+          - **Safari** (macOS 14 or newer, Safari 18 or newer): \`thingport-grab-safari.zip\` holds the Thingport Grab app;
+            move it to Applications, open it once, then turn the extension on in Safari → Settings → Extensions.
+            $safari_trust
           EOF
           files="dist/zips/thingport-grab-chrome.zip dist/zips/thingport-grab-edge.zip dist/signed/thingport-grab-firefox.xpi"
+          if [ -f dist/zips/thingport-grab-safari.zip ]; then files="$files dist/zips/thingport-grab-safari.zip"; fi
           # Updated in place: deleting and recreating it would 404 the Download page's links in between.
           if gh release view extension-latest >/dev/null 2>&1; then
             gh release upload extension-latest $files --clobber

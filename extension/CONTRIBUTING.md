@@ -23,6 +23,27 @@ Load the build output as an unpacked extension, and reload it (the circular arro
   (or `dist/edge`).
 - **Firefox**: `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on** ->
   `dist/firefox/manifest.json`.
+- **Safari** (macOS, Safari 18 or newer, Xcode): Safari runs the Chrome build, but only from inside a Mac app. Make
+  the app once with Xcode's converter, which references the files in `dist/chrome` instead of copying them (it
+  warns that Safari has no `downloads`, which Grab does without):
+
+  ```bash
+  xcrun safari-web-extension-converter dist/chrome --project-location ../../thingport-grab-safari \
+    --app-name "Thingport Grab" --bundle-identifier net.thingport.ThingportGrab --macos-only --swift --no-open --no-prompt
+  ```
+
+  Check that the app's bundle identifier is a prefix of the extension's (the converter can write them
+  differently), build and run the app in Xcode (Sign to Run Locally is enough), then in Safari: **Settings ->
+  Advanced -> Show features for web developers**, **Settings -> Developer -> Allow unsigned extensions** (Safari turns
+  it off again when it quits), and tick Thingport Grab under **Settings -> Extensions**. Safari runs content scripts
+  only on sites the user allows, so choose **Always Allow on This Website** on the provider sites and the instance.
+  After a rebuild, build the app again and reload the pages already open. The converter's project isn't part of
+  this repository: keep it outside the checkout, as above.
+
+  Without Xcode's editor, `npm run zip:safari` does the same from the command line: it builds `dist/chrome`, converts
+  it into a throwaway project in `dist/safari` (fixing the app's bundle identifier), builds the app unsigned into
+  `dist/safari-build/Build/Products/Release/Thingport Grab.app` and zips it to `dist/zips/thingport-grab-safari.zip`.
+  To sign it, see [Safari app signing](#one-time-setup-safari-app-signing-optional).
 
 ### Layout
 
@@ -137,6 +158,7 @@ rejects notes of 2,000 characters or more (`npm run check:edge-notes`).
 | `npm run build:chrome` / `build:firefox` / `build:edge` | Builds one browser                                                        |
 | `npm run zip`                                           | Builds everything and packages the store zips (below)                     |
 | `npm run zip:chrome` / `zip:firefox` / `zip:edge`       | Same for one store                                                        |
+| `npm run zip:safari`                                    | Builds the Safari app from the Chrome build (macOS with Xcode)            |
 | `npm run typecheck`                                     | `tsc --noEmit`                                                            |
 | `npm run lint`                                          | oxlint (also run on commit by the repo's pre-commit hook)                 |
 | `npm run lint:firefox`                                  | Builds for Firefox and runs `web-ext lint` on the result                  |
@@ -147,8 +169,11 @@ rejects notes of 2,000 characters or more (`npm run check:edge-notes`).
 
 The only difference between the browser builds is `manifest.json` (see `scripts/manifest.ts`):
 Chrome and Edge run the background as a service worker, Firefox as an event page
-(`background.scripts`) with its `browser_specific_settings.gecko` block. The version comes from
-`package.json`.
+(`background.scripts`) with its `browser_specific_settings.gecko` block. Safari runs the Chrome build as it is: it
+has no downloads API (`background/downloadCapture.ts` does without it), and doesn't report the approval tab's
+`#fragment` through `tabs.onUpdated`, so pairing also watches that tab itself (`watchPendingPairing` in
+`background/pairing.ts`). Safari 18 is the first whose cookies API returns the HttpOnly cookies the sign-ins Grab
+sends on need. The version comes from `package.json`.
 
 ## Store submission
 
@@ -251,8 +276,8 @@ pages are the live sites -- by default the first models linked from each site's 
 Two workflows, for two different jobs.
 
 **Every merge -- `.github/workflows/extension-release.yml`.** Runs on every push and pull request
-touching this folder: typecheck, lint, the Chrome/Edge build, and `web-ext lint` on the Firefox
-build. It publishes nothing.
+touching this folder: typecheck, lint, the Chrome/Edge build, `web-ext lint` on the Firefox
+build, and an unsigned build of the Safari app on macOS. It publishes nothing.
 
 **Versioned releases -- `.github/workflows/extension-store-release.yml`.** Only when you start it on
 `main` (**Actions > Extension store release > Run workflow**, with `main` picked as the branch, or
@@ -263,7 +288,9 @@ the version, writes `CHANGELOG.md`, commits both to `main`, tags it, creates a G
 the store zips, and publishes to the Chrome Web Store, Edge Add-ons and Firefox Add-ons. It also
 moves the `extension-latest` release to the same build -- `thingport-grab-chrome.zip`,
 `thingport-grab-edge.zip` and a `thingport-grab-firefox.xpi` signed through AMO's unlisted channel --
-for installing by hand (the in-app Download page links the store listings instead). AMO rejects a
+for installing by hand (the in-app Download page links the store listings instead). The Safari app,
+`thingport-grab-safari.zip`, goes to both releases too: signed and notarized once the
+[Apple credentials](#one-time-setup-safari-app-signing-optional) are set up, unsigned until then. AMO rejects a
 version number it has already seen, and the listed submission takes the real one, so the `.xpi`
 carries the run number as an extra segment (e.g. `1.1.2.456`). If nothing releasable changed, the
 run just ends.
@@ -452,6 +479,67 @@ it controls_ -- the credentials/cookies this extension sends to your own self-ho
 instance don't count, since that's a destination you configure and control, not the developer. If
 that ever changes (e.g. adding telemetry to a Thingport-operated service), update this declaration
 to match.
+
+### One-time setup: Safari app signing (optional)
+
+Safari extensions ship inside a Mac app. Without these credentials, releases attach an unsigned app: it works, but
+macOS blocks it when downloaded until the quarantine flag is removed, and Safari runs it only with **Settings ->
+Developer -> Allow unsigned extensions** on, which Safari turns off each time it quits. An app signed with a Developer
+ID and notarized by Apple opens normally and needs neither. (Distributing through the Mac App Store instead is a
+different process, not covered here.)
+
+What it takes:
+
+- A paid [Apple Developer Program](https://developer.apple.com/programs/) membership (US$99/year). Only the
+  membership's **Account Holder** can create a Developer ID certificate; a free Apple account or an "Apple
+  Development" certificate can't sign apps for distribution.
+- Nothing to register for the app itself: its bundle identifiers (`net.thingport.ThingportGrab` and
+  `net.thingport.ThingportGrab.Extension`, in `scripts/safari.sh`) need no App ID, and its entitlements (sandbox,
+  outgoing connections, user-selected files) need no provisioning profile.
+
+1. **Developer ID certificate.** In Xcode: **Settings -> Accounts**, add the Apple ID, select the team -> **Manage
+   Certificates** -> **+** -> **Developer ID Application**. (Or on the web: Keychain Access -> Certificate Assistant
+   -> Request a Certificate From a Certificate Authority, saved to disk; upload it at
+   [Certificates](https://developer.apple.com/account/resources/certificates/add) as **Developer ID Application**,
+   download the `.cer` and open it.) Keychain Access -> **My Certificates** then shows "Developer ID Application:
+   _Name_ (_TEAMID_)" with its private key. The 10-character team ID is also under
+   [Membership details](https://developer.apple.com/account).
+2. **Export it for CI.** In Keychain Access, right-click that certificate -> **Export**, format **.p12**, with a strong
+   password. This file is the private key: keep it out of the repository and delete it once it's in GitHub.
+3. **Notarization key.** [App Store Connect -> Users and Access -> Integrations -> Team Keys](https://appstoreconnect.apple.com/access/integrations/api)
+   -> **+**, access **Developer**. Download the `AuthKey_<KEY ID>.p8` (Apple offers it only once) and note the
+   **Key ID** and the **Issuer ID** above the list.
+4. **Add them to the repository** (**Settings > Secrets and variables > Actions**), here with `gh`, which reads each
+   value from stdin or a prompt so it never lands in the shell history:
+
+   ```bash
+   gh variable set APPLE_TEAM_ID --body TEAMID
+   base64 -i DeveloperID.p12 | gh secret set APPLE_DEVELOPER_ID_P12_BASE64
+   gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD # prompts for the .p12 password
+   base64 -i AuthKey_KEYID.p8 | gh secret set APPLE_NOTARY_KEY_P8_BASE64
+   gh secret set APPLE_NOTARY_KEY_ID    # prompts
+   gh secret set APPLE_NOTARY_ISSUER_ID # prompts
+   ```
+
+The next versioned release signs, notarizes and staples the app (`publish-safari` in
+`extension-store-release.yml`): it imports the certificate into a throwaway keychain, runs `npm run zip:safari` with
+the `SAFARI_*` variables below, and deletes the keychain and key afterwards. With the certificate but no notarization
+key it signs only and warns, since Gatekeeper still blocks a downloaded copy. A certificate that doesn't match
+`APPLE_TEAM_ID` fails the job. The per-change builds in `extension-release.yml` never sign: they run pull request code.
+
+**Signing locally**, with the certificate in your login keychain: store the notarization key once, then build:
+
+```bash
+xcrun notarytool store-credentials thingport-notary --key AuthKey_KEYID.p8 --key-id KEYID --issuer ISSUER-ID
+SAFARI_SIGN_TEAM_ID=TEAMID SAFARI_NOTARY_PROFILE=thingport-notary npm run zip:safari
+```
+
+`scripts/safari.sh` lists the variables: `SAFARI_SIGN_TEAM_ID` picks the team's Developer ID certificate
+(`SAFARI_SIGN_IDENTITY` picks one by name or SHA-1 instead), and `SAFARI_NOTARY_PROFILE` or
+`SAFARI_NOTARY_KEY_PATH`/`_KEY_ID`/`_ISSUER` turn on notarization. Xcode builds the app signed ad hoc and the
+script signs it again, extension first, with the hardened runtime and a secure timestamp, keeping Xcode's sandbox
+entitlements but dropping `get-task-allow` (which notarization rejects). It then submits it with `notarytool`,
+staples the ticket and checks it with `spctl`.
 
 ## Regenerating the icons
 

@@ -16,6 +16,7 @@
     "zip:chrome": "npm run build:chrome && tsx scripts/zip.ts chrome",
     "zip:firefox": "npm run build:firefox && tsx scripts/zip.ts firefox sources",
     "zip:edge": "npm run build:edge && tsx scripts/zip.ts edge",
+    "zip:safari": "npm run build:chrome && bash scripts/safari.sh",
     "screenshots": "npm run build:chrome && tsx scripts/screenshots.ts",
     "test": "vitest run",
     "store-assets": "tsx scripts/store-assets.ts",

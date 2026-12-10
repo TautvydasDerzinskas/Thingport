@@ -13,6 +13,11 @@ let onNextUpdate: (() => Promise<void>) | null = null;
 let claimHeld: Promise<void> | null = null;
 let claimRefused = false;
 const fetchUrls: string[] = [];
+// What tabs.get reports for a tab id (a tab not listed is gone), and what a page read in it finds.
+const tabState = new Map<number, { url?: string; status?: string }>();
+let pageAddress: string | (() => Promise<string>) = "";
+let pageReads = 0;
+const pageAnswers: unknown[] = [];
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
 const storageListeners: StorageListener[] = [];
 
@@ -98,10 +103,37 @@ vi.stubGlobal("chrome", {
     remove: async (tabId: number) => {
       operations.push(`remove-tab:${tabId}`);
     },
+    get: async (tabId: number) => {
+      const state = tabState.get(tabId);
+      if (!state) throw new Error(`No tab with id: ${tabId}`);
+      return { id: tabId, ...state };
+    },
+  },
+  scripting: {
+    // Runs the injected function against a page at pageAddress, as the browser would.
+    executeScript: async ({ func, args = [] }: { func: (...a: unknown[]) => unknown; args?: unknown[] }) => {
+      pageReads++;
+      const address = typeof pageAddress === "function" ? await pageAddress() : pageAddress;
+      vi.stubGlobal("location", new URL(address));
+      const result = func(...args);
+      pageAnswers.push(result);
+      return [{ result }];
+    },
+  },
+  alarms: {
+    create: async () => undefined,
+    clear: async () => true,
   },
 });
 
-const { onPairingStorageChanged, onPairingTabClosed, onPairingTabUrl, resumePairingIntent } = await import("./pairing");
+const {
+  browserName,
+  watchPendingPairing,
+  onPairingStorageChanged,
+  onPairingTabClosed,
+  onPairingTabUrl,
+  resumePairingIntent,
+} = await import("./pairing");
 const { getState } = await import("./config");
 
 function intent(instanceUrl = "https://thingport.example.com"): PairingIntent {
@@ -120,6 +152,10 @@ beforeEach(() => {
   claimHeld = null;
   claimRefused = false;
   storageListeners.length = 0;
+  tabState.clear();
+  pageAddress = "";
+  pageReads = 0;
+  pageAnswers.length = 0;
 });
 
 const tabsOpened = () => operations.filter((operation) => operation === "create:about:blank:false");
@@ -426,5 +462,126 @@ describe("pairing permission continuity", () => {
     expect(fetchUrls.filter((url) => url.endsWith("/api/grab/pairings/claim"))).toHaveLength(1);
     expect(store[STORAGE_KEYS.connectionToken]).toBe("connection");
     expect(store[STORAGE_KEYS.pendingPairing]).toBeUndefined();
+  });
+});
+
+const claims = () => fetchUrls.filter((url) => url.endsWith("/api/grab/pairings/claim"));
+
+describe("watching the approval tab where the browser doesn't report its fragment (Safari)", () => {
+  const instance = "https://thingport.example.com";
+  const page = `${instance}/connect-grab?challenge=c&name=Safari+on+macOS`;
+  const approved = `${page}#grab_code=approved`;
+
+  beforeEach(() => {
+    store[STORAGE_KEYS.pendingPairing] = {
+      instanceUrl: instance,
+      verifier: "secret",
+      tabId: 7,
+      startedAt: Date.now(),
+    } satisfies PendingPairing;
+  });
+
+  it("claims the code the page holds when the tab's reported address lacks the fragment", async () => {
+    tabState.set(7, { url: page, status: "complete" });
+    pageAddress = approved;
+
+    await watchPendingPairing();
+
+    expect(claims()).toHaveLength(1);
+    expect(store[STORAGE_KEYS.connectionToken]).toBe("connection");
+    expect(store[STORAGE_KEYS.pendingPairing]).toBeUndefined();
+    expect(operations).toContain("remove-tab:7");
+  });
+
+  it("takes the fragment straight from the tab when the browser reports it", async () => {
+    tabState.set(7, { url: approved, status: "complete" });
+
+    await watchPendingPairing();
+
+    expect(pageReads).toBe(0);
+    expect(claims()).toHaveLength(1);
+  });
+
+  it("claims once when the browser's own report and a look at the tab arrive together", async () => {
+    tabState.set(7, { url: page, status: "complete" });
+    pageAddress = approved;
+
+    await Promise.all([onPairingTabUrl(7, approved), watchPendingPairing()]);
+
+    expect(claims()).toHaveLength(1);
+  });
+
+  it("asks the page when the browser reports no address, and only the approval page answers", async () => {
+    tabState.set(7, { status: "complete" });
+    for (const other of [
+      "https://sso.example.com/callback?code=other&state=s",
+      `${instance}/login?next=%2Fconnect-grab#token=t`,
+    ]) {
+      pageAddress = other;
+      await watchPendingPairing();
+    }
+    expect(pageReads).toBe(2);
+    expect(pageAnswers).toEqual([null, null]);
+    expect(claims()).toHaveLength(0);
+
+    pageAddress = approved;
+    await watchPendingPairing();
+    expect(claims()).toHaveLength(1);
+  });
+
+  it("never asks a page the browser says is on another site, as a stale tab id may be", async () => {
+    pageAddress = approved;
+    for (const url of ["https://mail.example.com/inbox", "https://sso.example.com/callback#state=s"]) {
+      tabState.set(7, { url, status: "complete" });
+      await watchPendingPairing();
+    }
+
+    expect(pageReads).toBe(0);
+    expect(claims()).toHaveLength(0);
+    expect(store[STORAGE_KEYS.pendingPairing]).toBeDefined();
+  });
+
+  it("doesn't read a page that is still loading", async () => {
+    tabState.set(7, { url: page, status: "loading" });
+    pageAddress = approved;
+
+    await watchPendingPairing();
+
+    expect(pageReads).toBe(0);
+    expect(claims()).toHaveLength(0);
+  });
+
+  // Real time: the read is given 3 s, and the next look comes 2 s after the one before.
+  it("gives up on a page that doesn't answer, and tries again on the next look", { timeout: 10_000 }, async () => {
+    tabState.set(7, { url: page, status: "complete" });
+    pageAddress = () => new Promise<string>(() => undefined);
+    const started = Date.now();
+    await watchPendingPairing();
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(claims()).toHaveLength(0);
+
+    pageAddress = approved;
+    await vi.waitFor(() => expect(claims()).toHaveLength(1), { timeout: 4000 });
+  });
+
+  it("stops once nothing is waiting", async () => {
+    delete store[STORAGE_KEYS.pendingPairing];
+    tabState.set(7, { url: page, status: "complete" });
+
+    await watchPendingPairing();
+
+    expect(pageReads).toBe(0);
+  });
+});
+
+describe("browser name", () => {
+  it("tells Safari from the Chromium browsers whose agents also say Safari", () => {
+    const safari =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
+    const chrome =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+    expect(browserName(safari)).toBe("Safari on macOS");
+    expect(browserName(chrome)).toBe("Chrome on macOS");
+    expect(browserName(`${chrome} Edg/130.0.0.0`)).toBe("Edge on macOS");
   });
 });
