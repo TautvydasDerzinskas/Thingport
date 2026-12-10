@@ -57,7 +57,8 @@ const FROM_SITE = new Map(KINDS.map((row) => [row.kind, row] as const));
 export function fromSiteOf(kind: Kind, { catalogue = false } = {}): FromSite {
   const row = FROM_SITE.get(kind);
   if (!row) return "skip";
-  if (catalogue && row.fromSite === "keep" && !row.fromCatalogue) return "skip";
+  // A catalogue site's are kept only as documents and pictures: anything else is the design again, a model file too.
+  if (catalogue && !row.fromCatalogue) return "skip";
   return row.fromSite;
 }
 

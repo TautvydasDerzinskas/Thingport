@@ -14,16 +14,16 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   pixup3d: "offers",
   fab365: "offers",
   // The sites that list a design's files one by one.
-  printables: "not-yet",
-  thangs: "not-yet",
-  makerables: "not-yet",
-  pinshape: "not-yet",
-  myminifactory: "not-yet",
-  cgtrader: "not-yet",
-  grabcad: "not-yet",
-  threedexport: "not-yet",
-  youmagine: "not-yet",
-  redpah: "not-yet",
+  printables: "offers",
+  thangs: "offers",
+  makerables: "offers",
+  pinshape: "offers",
+  myminifactory: "offers",
+  cgtrader: "offers",
+  grabcad: "offers",
+  threedexport: "offers",
+  youmagine: "offers",
+  redpah: "offers",
   // The print-profile sites: what a profile, or a design's zip without one, brings beyond its first file.
   nexprint: "not-yet",
   crealitycloud: "not-yet",
@@ -40,14 +40,28 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   },
 };
 
+/** The catalogue sites, whose models list one design in many formats: only their documents and pictures are kept
+ *  (the kind table's fromCatalogue), never the design again in another format. */
+export const SITE_FILES_CATALOGUE: ReadonlySet<string> = new Set<ProviderId>(["cgtrader", "grabcad", "threedexport"]);
+
 /** How a model's site files come back once they're gone (services/siteFilesRestore.ts), for each provider that offers
  *  them: "listed" asks the site for those files alone (SourcedImport.listSiteFiles); "zip" downloads the zip that held
  *  them again, which a site may count against the day's downloads, so it's done for one model at a time. */
 export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> = {
   thingiverse: "listed",
+  printables: "listed",
+  makerables: "listed",
+  pinshape: "listed",
+  youmagine: "listed",
+  redpah: "listed",
+  cgtrader: "listed",
+  grabcad: "listed",
   makerworld: "zip",
   cults3d: "zip",
   toymakr3d: "zip",
   pixup3d: "zip",
   fab365: "zip",
+  thangs: "zip",
+  myminifactory: "zip",
+  threedexport: "zip",
 };

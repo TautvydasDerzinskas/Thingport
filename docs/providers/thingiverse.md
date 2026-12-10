@@ -16,7 +16,9 @@ it through an App Token an admin sets once for the whole instance, or through ea
 - Every model file of the thing, its photos, description, tags, category and author.
 - The thing's other files (instructions, documents, drawings, pictures not in its gallery), up to
   [Site files kept per model](../features/storage.md#site-files-kept-per-model). A thing whose design is only in an
-  archive (`.zip`, `.tar`, `.tar.gz` or `.tgz`) has it opened.
+  archive (`.zip`, `.tar`, `.tar.gz` or `.tgz`) has it opened. A thing with no mesh or laser file takes its G-code, CAD
+  and script files as its own: a G-code becomes a plate, the CAD files kept beside it, and with no G-code either, a
+  script or CAD file makes it a model with no plates, standing on it.
 - Collections, and anyone's **Likes** page, to import or keep in sync.
 - Things marked NSFW, with [Grab or your own account](#nsfw-things).
 

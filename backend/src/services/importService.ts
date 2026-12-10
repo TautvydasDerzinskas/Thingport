@@ -26,9 +26,11 @@ import {
   placesAsked,
   SiteFilesSession,
   type KeptSiteFile,
+  type OfferedFile,
   type SkippedFile,
   type ZipEntryOffer,
 } from "../import/siteFiles";
+import { SITE_FILES_CATALOGUE } from "../import/siteFilesCoverage";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 import { noteSkippedFiles } from "./importSkipped";
 
@@ -1016,7 +1018,7 @@ async function downloadSignedFile(
 
 /** A CAD file a zip with no mesh brought, as the model's own file kept beside its plates: it stands on it (K3), and
  *  remembers where it was in the zip so it can be fetched again. */
-function cadBeside({ tempFilePath, filename, mime, folder }: NewPlateInput): NewModelFile {
+function cadBeside({ tempFilePath, filename, mime, folder, importedFrom }: NewPlateInput): NewModelFile {
   const where = normalizeFolder(folder);
   return {
     tempFilePath: tempFilePath!,
@@ -1024,7 +1026,7 @@ function cadBeside({ tempFilePath, filename, mime, folder }: NewPlateInput): New
     mime,
     folder,
     role: "SUPPORTING",
-    importedFrom: where ? `${where}/${filename}` : filename,
+    importedFrom: importedFrom ?? (where ? `${where}/${filename}` : filename),
   };
 }
 
@@ -1116,6 +1118,8 @@ const IMPORT_KIT: PipelineKit = {
     const ext = path.extname(normalizeFileName(name)).toLowerCase();
     return MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext);
   },
+  isMeshFile: (name) => ["mesh", "laser"].includes(kindOfStored(name)),
+  isOwnWithoutMesh: (name) => ["script", "cad", "sliced"].includes(kindOfStored(name)),
   // Only a new model's import keeps a site's other files (importSourced lends its own); elsewhere they're let go.
   offerFiles: () => undefined,
   createPrint: (userId, source, body, resolved, downloaded, details) =>
@@ -1192,7 +1196,9 @@ async function importSourced(
   }
   const requested = body.resolved_instance_id ?? requestedProfileOf(source.provider, url);
   // What the site lists beside the model's files, kept up to the admin's limit once the model's own are in.
-  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
+  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()), {
+    catalogue: SITE_FILES_CATALOGUE.has(source.provider),
+  });
   let downloaded: NewPlateInput[];
   let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
   try {
@@ -1208,10 +1214,12 @@ async function importSourced(
     }
     if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
     // A folder every file shares says nothing of which is which.
+    const folders = downloaded.map((input) => input.folder);
+    const lost = folderLevels(folders[0]).slice(0, sharedTopLevels(folders));
     downloaded = withoutSharedTop(downloaded);
     // Outside mapError: a site file that doesn't come is left out, and never reads as the provider refusing the import.
     try {
-      kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
+      kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages, lost });
     } catch (err) {
       log.warn("couldn't keep a site's other files", { provider: source.provider, model: source.externalId, err });
     }
@@ -1488,10 +1496,18 @@ export async function downloadSourcedModelFiles(
   } catch (err) {
     throw await impl.mapError(userId, err, auth);
   }
+  // Placed as the import placed them, over every file that came, CAD files included: one gone from beside the plates
+  // mustn't move them up a folder.
+  downloaded = withoutSharedTop(downloaded);
+  // A CAD file is never a plate: one a design with no mesh brought comes back with a restore of the model's site files
+  // (siteFilesRestore.ts), as one from a site's zip does.
+  const cad = downloaded.filter((input) => kindOfStored(input.filename) === "cad");
+  await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  downloaded = downloaded.filter((input) => !cad.includes(input));
   if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
   const profiles = profileDetailsOf(resolved.profiles ?? [], { names: impl.profiles?.namedAlike ?? true });
   return {
-    inputs: nameInputsApart(withoutSharedTop(downloaded), profiles.titles),
+    inputs: nameInputsApart(downloaded, profiles.titles),
     coverImageUrl: resolved.meta.previewImageUrl ?? null,
     galleryImages: resolved.galleryImages,
     profiles,
@@ -1548,7 +1564,11 @@ export async function fetchSiteFilesAgain(
   limitBytes: number,
   own: ReadonlySet<string> = new Set(),
 ): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
-  const session = new SiteFilesSession(limitBytes, { only: wanted, own });
+  const session = new SiteFilesSession(limitBytes, {
+    only: wanted,
+    own,
+    catalogue: SITE_FILES_CATALOGUE.has(model.provider),
+  });
   const impl = PROVIDERS[model.provider].sourcedImport;
   let downloaded: NewPlateInput[] = [];
   let tempPath: string | null = null;
@@ -1564,14 +1584,24 @@ export async function fetchSiteFilesAgain(
         throw await impl.mapError(userId, err, auth);
       }
       if (!resolved) throw new HttpError(404, impl.missingMessage);
+      let listed: readonly OfferedFile[] | null = null;
       if (impl.listSiteFiles) {
-        session.offer(impl.listSiteFiles(resolved, IMPORT_KIT));
+        try {
+          listed = await impl.listSiteFiles(resolved, IMPORT_KIT, auth, { userId, externalId: model.externalId });
+        } catch (err) {
+          throw await impl.mapError(userId, err, auth);
+        }
+      }
+      if (listed) {
+        session.offer(listed);
       } else {
         try {
           downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {
             ...IMPORT_KIT,
             downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
               downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? session : undefined, options),
+            // What it offers outside a zip (MyMiniFactory's library files) as well.
+            offerFiles: session.offer,
           });
         } catch (err) {
           throw await impl.mapError(userId, err, auth);
@@ -1612,8 +1642,11 @@ export async function fetchSiteFilesAgain(
     }
     const kept = await session.collect();
     files.push(...kept.files);
-    const skipped = [...outside, ...kept.skipped];
     const got = new Set(files.map((file) => file.importedFrom));
+    // A second file by the name of one that came back was left out by the import too; it isn't one the restore lost.
+    const skipped = [...outside, ...kept.skipped].filter(
+      (file) => !(file.reason === "same-name" && got.has(file.name)),
+    );
     const said = new Set(skipped.map((file) => file.name));
     const gone = [...wanted].filter((name) => !got.has(name) && !said.has(name));
     return { files, skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };

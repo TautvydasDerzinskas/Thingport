@@ -11,11 +11,20 @@
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { isJunk, normalizeFileName } from "../../files/names";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
+import { firstAtEachPlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
-import type { ProviderDetails, ProviderList, ProviderLists, ProviderTrending, SourcedImport } from "../types";
+import type {
+  ImportKit,
+  ProviderDetails,
+  ProviderList,
+  ProviderLists,
+  ProviderTrending,
+  SourcedImport,
+} from "../types";
 import {
   fetchYoumagineFeatured,
   fetchYoumagineWishlist,
@@ -26,6 +35,7 @@ import {
   withoutUploadNumber,
   YOUMAGINE_WISHLIST_NAME,
   YoumagineAuthError,
+  type YoumagineFile,
   type YoumagineModelResolution,
   YoumagineRateLimitError,
   type YoumagineSession,
@@ -62,6 +72,78 @@ function paidRefusal(price: string): HttpError {
   );
 }
 
+// `models.zip.` is a zip too, as isImportableFile reads names.
+const isZip = (file: YoumagineFile) => /\.zip$/i.test(normalizeFileName(file.name));
+
+/** A file's name as Thingport keeps it: normalised, without the upload number some older ones start with. */
+const keptName = (file: YoumagineFile) => withoutUploadNumber(normalizeFileName(file.name));
+
+/** The design: its model files and scripts, and zips of them. What a computer left beside them (`._models.zip`, a Mac's)
+ *  never is: it isn't a zip, and unpacking it would fail the import. */
+const designOf = (files: readonly YoumagineFile[], kit: Pick<ImportKit, "isImportableFile">) =>
+  files.filter((file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || isZip(file)));
+
+/** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
+ *  sliced files, as they are; of several by one name, the first. */
+const standingOf = (
+  files: readonly YoumagineFile[],
+  design: readonly YoumagineFile[],
+  downloaded: readonly NewPlateInput[],
+  kit: Pick<ImportKit, "isMeshFile" | "isOwnWithoutMesh">,
+) =>
+  downloaded.some((input) => kit.isMeshFile(input.filename))
+    ? []
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name)),
+        keptName,
+      );
+
+/** `files` offered as the design's other files, each one's download link asked for only once the import plans to keep
+ *  it. Only the user's own copy of the page lists the links, so where `files` came from another (a restore's), it's
+ *  read again with their sign-in first. A file is asked for by its name as the page lists it: of several by one name,
+ *  only the first is kept. Whatever newer session YouMagine answers with is kept too. */
+function offersOf(
+  userId: string,
+  slug: string,
+  files: readonly YoumagineFile[],
+  session: YoumagineSession,
+): OfferedFile[] {
+  const sign: LinkSigner = async (planned, { signal }) => {
+    const links = new Map<OfferedFile, string>();
+    const used = session.session;
+    try {
+      let listed = files;
+      if (planned.some((offer) => !files.find((file) => file.name === offer.id)?.download)) {
+        const page = await resolveYoumagineModel(slug, session);
+        if (page && !page.signedIn) throw new YoumagineAuthError();
+        listed = page?.files ?? [];
+      }
+      for (const offer of planned) {
+        if (signal.aborted) break;
+        const file = listed.find((one) => one.name === offer.id && one.download);
+        if (!file) continue;
+        try {
+          links.set(offer, await resolveYoumagineDownload(file.download!, session));
+        } catch (err) {
+          // Turned away for coming too often, or the sign-in turned down: none of the rest is asked for.
+          if (err instanceof YoumagineRateLimitError || err instanceof YoumagineAuthError) throw err;
+          // A file YouMagine doesn't hand over is left out; the import shows it as not come.
+        }
+      }
+      return links;
+    } catch (err) {
+      // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as such:
+      // an import that keeps nothing beside its model mustn't log the user out of YouMagine.
+      if (err instanceof YoumagineRateLimitError) throw new HttpError(429, err.message);
+      if (err instanceof YoumagineAuthError) return links;
+      throw err;
+    } finally {
+      await keepRenewedYoumagineSession(userId, used, session).catch(() => undefined);
+    }
+  };
+  return files.map((file) => ({ name: keptName(file), url: sign, id: file.name, size: file.size }));
+}
+
 /** A design's details are anyone's to read; its files go to a signed-in user, a free design's to anyone and a sold
  *  one's to its buyers, each file as its designer uploaded it, a zip unpacked. Only the user's own copy of its page
  *  lists the download links, so it's read again with their sign-in. */
@@ -79,33 +161,48 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
     const used = session.session;
     const downloaded: NewPlateInput[] = [];
     try {
-      const own = await resolveYoumagineModel(resolved.slug, session);
-      if (!own) return [];
+      const page = await resolveYoumagineModel(resolved.slug, session);
+      if (!page) return [];
       // A page that isn't a signed-in user's lists no downloads at all: the sign-in didn't take.
-      if (!own.signedIn) throw new YoumagineAuthError();
-      // What a computer left beside the files (`._models.zip`, a Mac's) isn't downloaded at all: it isn't a zip, and
-      // unpacking it would fail the import. The rest go by their names as Thingport would keep them, as isImportableFile
-      // reads them: `models.zip.` is a zip too.
-      const wanted = own.files.filter(
-        (file) =>
-          file.download &&
-          !isJunk(file.name) &&
-          (kit.isImportableFile(file.name) || /\.zip$/i.test(normalizeFileName(file.name))),
-      );
-      if (!wanted.length) {
+      if (!page.signedIn) throw new YoumagineAuthError();
+      const fetchEach = async (files: readonly YoumagineFile[]) => {
+        for (const file of files) {
+          const url = await resolveYoumagineDownload(file.download!, session);
+          const name = keptName(file);
+          if (!kit.isImportableFile(file.name) && !isZip(file)) {
+            // A CAD or sliced file of a design with no model file, as it is.
+            const got = await kit.downloadFile(url, name);
+            if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+            if (!got) throw new HttpError(502, FILE_FAILED);
+            downloaded.push(got.input);
+            continue;
+          }
+          // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
+          // fails the import, rather than leave the design in the library without it, looking whole.
+          const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);
+          if (got === null) throw new HttpError(502, FILE_FAILED);
+          downloaded.push(...got);
+        }
+      };
+      const design = designOf(page.files, kit);
+      const wanted = design.filter((file) => file.download);
+      await fetchEach(wanted);
+      const standing = standingOf(page.files, design, downloaded, kit).filter((file) => file.download);
+      await fetchEach(standing);
+      if (!wanted.length && !standing.length) {
         // A sold design's page offers its files for sale until it's bought, in place of each download.
-        if (own.price && own.files.some((file) => !file.download)) throw paidRefusal(own.price);
+        if (page.price && page.files.some((file) => !file.download)) throw paidRefusal(page.price);
         return [];
       }
-      for (const file of wanted) {
-        const url = await resolveYoumagineDownload(file.download!, session);
-        const name = withoutUploadNumber(normalizeFileName(file.name));
-        // Null when it didn't download at all, as against a zip with nothing in it worth importing: one missing file
-        // fails the import, rather than leave the design in the library without it, looking whole.
-        const got = await kit.downloadSignedFile({ url, name }, isYoumagineFileHost, RATE_LIMITED);
-        if (got === null) throw new HttpError(502, FILE_FAILED);
-        downloaded.push(...got);
-      }
+      const kept = new Set([...design, ...standing]);
+      kit.offerFiles(
+        offersOf(
+          userId,
+          resolved.slug,
+          page.files.filter((file) => file.download && !kept.has(file) && !isJunk(file.name)),
+          session,
+        ),
+      );
       return downloaded;
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
@@ -114,6 +211,13 @@ export const youmagineImport: SourcedImport<YoumagineSession, YoumagineModelReso
       await keepRenewedYoumagineSession(userId, used, session).catch(() => undefined);
     }
   },
+  listSiteFiles: (resolved, kit, session, { userId }) =>
+    offersOf(
+      userId,
+      resolved.slug,
+      resolved.files.filter((file) => !isJunk(file.name) && !kit.isImportableFile(file.name) && !isZip(file)),
+      session,
+    ),
 };
 
 export const youmagineTrending: ProviderTrending = { fetch: (_userId, limit) => fetchYoumagineFeatured(limit) };

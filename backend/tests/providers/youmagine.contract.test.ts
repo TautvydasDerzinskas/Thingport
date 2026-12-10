@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import { youmagineFeaturedFromPage, youmagineModelFromPage } from "../../src/providers/youmagine/api";
 import { youmagineBrowse } from "../../src/providers/youmagine/browse";
@@ -9,7 +9,13 @@ import {
   setUserYoumagineSession,
 } from "../../src/providers/youmagine/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   assertThat,
   binary,
@@ -56,6 +62,36 @@ const DOWNLOADS: Record<string, string> = {
   "ef676219-c7f8-4afd-8642-7de6c4b7df9e": "/m3q7/element enduro rear shock mount (countersunk).stl",
 };
 const PLATES = ["element enduro rear shock mount.stl", "element enduro rear shock mount (countersunk).stl"];
+// What its "Other files" table lists below them in "files": a document, a readme twice over (the newer first, as the
+// site lists them) and a CAD file, each with its size as the table writes it.
+const OTHER_FILES = [
+  { id: "5b1f0c2e-1d1a-4f4e-9a52-0c1d2e3f4a01", name: "assembly.pdf", size: "1.2 KB" },
+  { id: "5b1f0c2e-1d1a-4f4e-9a52-0c1d2e3f4a02", name: "notes.txt", size: "826 Bytes" },
+  { id: "5b1f0c2e-1d1a-4f4e-9a52-0c1d2e3f4a03", name: "notes.txt", size: "1.01 KB" },
+  { id: "5b1f0c2e-1d1a-4f4e-9a52-0c1d2e3f4a04", name: "mount.f3d", size: "3.97 MB" },
+];
+const ALL_DOWNLOADS: Record<string, string> = {
+  ...DOWNLOADS,
+  ...Object.fromEntries(OTHER_FILES.map((file, i) => [file.id, `/o${i}/${file.name}`])),
+};
+
+/** The "Other files" table, each row's action a download link to a signed-in user and a sign-in link to anyone else. */
+function otherFilesTable(signedIn: boolean): string {
+  const rows = OTHER_FILES.map(
+    (file) =>
+      `<tr><td><div class="flex flex-col"><div class="font-semibold flex items-center gap-2"><span>${file.name}</span>` +
+      `</div></div></td><td> ${file.size} </td><td><div class="flex flex-col gap-4">` +
+      (signedIn
+        ? `<a class="y-btn-secondary" data-turbo="false" href="/designs/${SLUG}/download/${file.id}">Download</a>`
+        : `<a class="y-btn-secondary" href="/users/sign_in">Sign in to download</a>`) +
+      "</div></td></tr>",
+  ).join("");
+  return (
+    `<div id="files"><div class="my-4"><h3>Other files (${OTHER_FILES.length})</h3><p>Other non-printable files.</p>` +
+    `</div><table class="y-table"><thead><tr><th>File</th><th width="10%">Size</th><th width="10%">Action</th></tr>` +
+    `</thead><tbody>${rows}</tbody></table></div>`
+  );
+}
 
 /** What the site does while a test runs. */
 type State = {
@@ -82,12 +118,15 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
     const { url } = call;
     if (state.before?.path.test(url.pathname)) await state.before.run();
     if (url.hostname === FILES_HOST) {
-      const name = Object.values(DOWNLOADS).find((key) => encodeURI(key) === url.pathname);
+      const name = Object.values(ALL_DOWNLOADS).find((key) => encodeURI(key) === url.pathname);
       assertThat(name, `a file the design's page links: ${url.pathname}`);
       assertThat(!call.headers.cookie, "the file's own address takes no sign-in");
       // The design's second file, which the storage fails to hand over.
       if (scenario === "file-fails" && name === Object.values(DOWNLOADS)[1]) {
         return html("<!doctype html><title>Error</title>", 500);
+      }
+      if (scenario === "cad-zip" && name === Object.values(DOWNLOADS)[1]) {
+        return binary(await zip("youmagine-cad-zip", { "readme.txt": Buffer.from("Read me first.\n") }));
       }
       if (scenario === "zip-name" && name === Object.values(DOWNLOADS)[0]) {
         return binary(await zip("youmagine-zip-name", { "shock mount.stl": stl("shock mount") }));
@@ -98,7 +137,7 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
           Buffer.from([0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00, ...Buffer.from("Mac OS X        ")]),
         );
       }
-      return binary(stl(name));
+      return binary(name.endsWith(".stl") ? stl(name) : Buffer.from(`bytes of ${name}\n`));
     }
     if (url.hostname !== "youmagine.com") return undefined;
     const path = url.pathname;
@@ -106,7 +145,7 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
     const download = path.match(/^\/designs\/([^/]+)\/download\/([^/]+)$/);
     if (download) {
       if (!signedIn(call)) return toSignIn();
-      const key = DOWNLOADS[download[2]];
+      const key = ALL_DOWNLOADS[download[2]];
       assertThat(download[1] === SLUG && key, "a download link the design's page gives");
       return answer(redirect(`https://${FILES_HOST}${encodeURI(key)}`), call);
     }
@@ -125,6 +164,34 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
               : null;
       if (!page) return html("<!doctype html><title>Not found</title>", 404);
       const body = loadFixtureHtml("youmagine", page);
+      // Its "Other files" table below its models.
+      if (scenario === "files") {
+        return answer(
+          html(body.replace(/Files and Archives[\s\S]*?<\/table>/, `$&${otherFilesTable(signedIn(call))}`)),
+          call,
+        );
+      }
+      // Its models named as a CAD file and a document: a design with no model file.
+      if (scenario === "cad") {
+        const named = body
+          .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
+          .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">mount guide.pdf<");
+        return answer(html(named), call);
+      }
+      // Its models both named as one CAD file: two downloads at one place.
+      if (scenario === "cad-twice") {
+        const named = body
+          .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
+          .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">mount.f3d<");
+        return answer(html(named), call);
+      }
+      // Its models named as a CAD file and a zip of a readme alone: a design with no model file in its zip either.
+      if (scenario === "cad-zip") {
+        const named = body
+          .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
+          .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">instructions.zip<");
+        return answer(html(named), call);
+      }
       // Its first file, named as a zip with a trailing dot, which normalises to `….zip`.
       if (scenario === "zip-name") {
         return answer(html(body.replaceAll(">element enduro rear shock mount.stl<", ">shock mounts.zip.<")), call);
@@ -210,6 +277,101 @@ const spec: ProviderContractSpec = {
 };
 
 const ctx = describeProviderContract(spec);
+
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  const downloadsAsked = (stub: { callsTo(host: string): { url: URL }[] }) =>
+    stub
+      .callsTo("youmagine.com")
+      .map((call) => call.url.pathname.match(/\/download\/([^/]+)$/)?.[1])
+      .flatMap((id) => (id ? [ALL_DOWNLOADS[id].split("/").pop()!] : []));
+
+  it("keeps the files it lists beside its models, each one's link asked for once it's planned", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("files");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(2);
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "assembly.pdf", folder: null, role: "SUPPORTING", importedFrom: "assembly.pdf" },
+      { filename: "mount.f3d", folder: null, role: "SUPPORTING", importedFrom: "mount.f3d" },
+      { filename: "notes.txt", folder: null, role: "SUPPORTING", importedFrom: "notes.txt" },
+    ]);
+    // Of the two readmes, the newer, which the site lists first.
+    const notes = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "notes.txt" } });
+    expect(notes.size).toBe(Buffer.byteLength("bytes of /o1/notes.txt\n"));
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["notes.txt", "same-name"],
+    ]);
+    expect(downloadsAsked(stub)).toEqual([...PLATES, "assembly.pdf", "notes.txt", "mount.f3d"]);
+  });
+
+  it("keeps none with the limit Off, never asking their links", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    const stub = ctx.stub("files");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["assembly.pdf", "off"],
+      ["notes.txt", "off"],
+      ["notes.txt", "off"],
+      ["mount.f3d", "off"],
+    ]);
+    expect(downloadsAsked(stub)).toEqual(PLATES);
+  });
+
+  it("stands a design on its CAD file when its zip brings no model file, whatever the limit", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    ctx.stub("cad-zip");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["mount.f3d", "mount.f3d"],
+    ]);
+  });
+
+  it("makes a design of only a CAD file a model with no plates, standing on it", async () => {
+    await connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["mount guide.pdf", "mount guide.pdf"],
+      ["mount.f3d", "mount.f3d"],
+    ]);
+  });
+
+  it("stands on the first of two CAD files of one name, which a restore asks for, leaving the other out", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("cad-twice");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["mount.f3d", "mount.f3d"],
+    ]);
+    expect(res.body.skipped_files).toMatchObject([{ name: "mount.f3d", reason: "same-name" }]);
+    expect(stub.callsTo(FILES_HOST).map((call) => decodeURI(call.url.pathname))).toEqual([Object.values(DOWNLOADS)[0]]);
+  });
+
+  it("gives lost ones back, reading the user's own page for their links", async () => {
+    await connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.stub("files");
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(downloadsAsked(stub)).toEqual(["assembly.pdf", "notes.txt", "mount.f3d"]);
+  });
+});
 
 describe("YouMagine specifics", () => {
   it("answers a design YouMagine doesn't have with 404", async () => {
@@ -388,7 +550,11 @@ describe("YouMagine pages", () => {
     const page = youmagineModelFromPage(loadFixtureHtml("youmagine", "paid-page"), PAID_SLUG);
     expect(page?.price).toBe("$20.00");
     expect(page?.files).toEqual([
-      { name: "606eab52836de_ampro-axial-scx10-ii-ford-f100-super-charger-assembly.zip", download: null },
+      {
+        name: "606eab52836de_ampro-axial-scx10-ii-ford-f100-super-charger-assembly.zip",
+        download: null,
+        size: Math.round(1.89 * 1024 ** 2),
+      },
     ]);
     expect(page?.meta.license).toEqual({ id: "youmagine-premium", raw: "commercial" });
   });

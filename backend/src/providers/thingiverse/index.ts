@@ -13,6 +13,7 @@
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
 import fs from "node:fs/promises";
+import { firstAtEachPlace, siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { mapWithConcurrency } from "../../utils/concurrency";
 import { isOpenedArchiveName } from "../../utils/archiveReader";
@@ -149,13 +150,15 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
       .map((result) => result.input);
     const opened = new Set<string>();
     let blocked = results.some((result) => result !== null && "rateLimited" in result);
+    let failed = results.includes(null);
     for (const archive of wrapping) {
       if (blocked) break;
       let inside: NewPlateInput[] | null = null;
       try {
         inside = await kit.downloadSignedFile(archive, isThingiverseFileHost, THINGIVERSE_BLOCKED);
+        if (!inside) failed = true;
       } catch (err) {
-        // Turned away for coming too often: like a model file, that fails the import only if nothing came.
+        // Turned away for coming too often: like a model file, that fails the import only if no mesh came.
         if (err instanceof HttpError && err.status === 429) blocked = true;
         // A disk's error, or any other refusal, stops the import, letting go of what came; one that isn't the
         // archive it's named like is kept as a file instead, like any other.
@@ -171,14 +174,42 @@ export const thingiverseImport: SourcedImport<ThingiverseImportAuth, Thing> = {
         opened.add(archive.url);
       }
     }
+    const meshed = downloaded.some((input) => kit.isMeshFile(input.filename));
+    // With no mesh or laser file among what came, one of the design's that didn't may have been it, or a sliced file
+    // the model stands on: rather than keep the rest as all there is, looking whole, the import fails.
+    if (!meshed && (failed || blocked)) {
+      await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+      throw blocked ? new HttpError(429, THINGIVERSE_BLOCKED) : new HttpError(502, THINGIVERSE_FILE_FAILED);
+    }
+    // With no mesh or laser file among what came, its CAD and sliced files are the model's own too (K3), as they are.
+    const standing = meshed
+      ? []
+      : firstAtEachPlace(
+          others.filter((file) => !opened.has(file.url) && kit.isOwnWithoutMesh(file.name)),
+          siteFilePlace,
+        );
+    for (const file of standing) {
+      const got = await kit.downloadFile(file.url, file.name);
+      // One that doesn't come fails the import, rather than leave the model in the library without what it stands on,
+      // looking whole.
+      if (!got || "rateLimited" in got) {
+        await Promise.all(
+          downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)),
+        );
+        throw got ? new HttpError(429, THINGIVERSE_BLOCKED) : new HttpError(502, THINGIVERSE_FILE_FAILED);
+      }
+      // Remembered by where it was on the site, as a restore's offer names it.
+      downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
+    }
     // The rest -- instructions, pictures, archives of something else -- for the import to keep within its limit,
     // unless Thingiverse has just turned a request away for coming too often.
-    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url)));
-    if (!downloaded.length && blocked) throw new HttpError(429, THINGIVERSE_BLOCKED);
+    if (!blocked) kit.offerFiles(others.filter((file) => !opened.has(file.url) && !standing.includes(file)));
     return downloaded;
   },
 };
 
+const THINGIVERSE_FILE_FAILED =
+  "Thingiverse didn't hand over one of this Thing's files. Try the import again in a while.";
 const THINGIVERSE_BLOCKED =
   "Thingiverse blocked a file download with a rate-limit challenge (Cloudflare). This usually clears after a while -- wait, then retry the same import.";
 

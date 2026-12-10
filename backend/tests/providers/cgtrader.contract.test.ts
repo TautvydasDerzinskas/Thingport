@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import { cgtraderModelFromPage, cgtraderProductFromScript } from "../../src/providers/cgtrader/api";
 import { cgtraderBrowse } from "../../src/providers/cgtrader/browse";
@@ -12,8 +12,13 @@ import {
   setUserCgtraderSession,
 } from "../../src/providers/cgtrader/session";
 import { forgetCgtraderWafToken } from "../../src/providers/cgtrader/waf";
-import { setFlaresolverrUrl } from "../../src/services/settingsService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setFlaresolverrUrl, setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   assertThat,
   binary,
@@ -90,7 +95,15 @@ function downloadPageWith(files: string[]): string {
   return page.replace(attribute, `data-react-props="${encoded}"`);
 }
 
-type Variant = { files?: string[]; product?: (body: string) => string; zips?: Record<string, Record<string, Buffer>> };
+type Variant = {
+  files?: string[];
+  product?: (body: string) => string;
+  zips?: Record<string, Record<string, Buffer>>;
+  /** Files whose download CGTrader answers as for someone not signed in. */
+  refused?: string[];
+  /** Files whose signed link leads nowhere. */
+  broken?: string[];
+};
 
 function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
   return async ({ url, headers, method, json: sent }) => {
@@ -103,6 +116,7 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
     }
     if (url.hostname === FILE_HOST) {
       const name = decodeURIComponent(url.pathname).split("/").pop()!;
+      if (variant.broken?.includes(name)) return new Response(null, { status: 404 });
       const zipped = variant.zips?.[name];
       if (zipped) return binary(await zip(`cgtrader:${name}`, zipped));
       return binary(/\.obj$/i.test(name) ? Buffer.from("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n") : stl(name));
@@ -131,8 +145,10 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
     if (file) {
       // The bot check stands before the site: a request without a token never reaches the sign-in.
       if (!token) return challenge();
-      if (!signedIn) return html("<title>The change you requested was unauthorized (401)</title>", 401);
       const name = variant.files?.[Number(file[1]) - 100] ?? "stl.stl";
+      if (!signedIn || variant.refused?.includes(name)) {
+        return html("<title>The change you requested was unauthorized (401)</title>", 401);
+      }
       return redirect(
         `https://${FILE_HOST}/uploads%2Ffiles%2F6890774%2F${encodeURIComponent(name)}?Expires=1793296908&Signature=c2ln&Key-Pair-Id=K30`,
       );
@@ -209,6 +225,104 @@ const spec: ProviderContractSpec = {
 };
 
 const ctx = describeProviderContract(spec);
+
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  const fetched = (stub: { callsTo(host: string): { url: URL }[] }) =>
+    stub.callsTo(FILE_HOST).map((call) => decodeURIComponent(call.url.pathname).split("/").pop());
+
+  it("keeps its documents and drawings beside the model, never the same model in its other formats", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Lotus.fbx", "Lotus_textures.zip", "Lotus.blend", "Manual.pdf", "Lotus.dxf"];
+    const stub = ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Lotus.dxf", "Lotus.dxf"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+    expect(fetched(stub)).toEqual(["Lotus.stl", "Manual.pdf", "Lotus.dxf"]);
+  });
+
+  it("makes a model of only a CAD file a model with no plates, standing on it", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.3dm", "Lotus.fbx", "Manual.pdf"] }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Lotus.3dm", "Lotus.3dm"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+  });
+
+  it("gives lost ones back by asking for those files alone, as the site asks before a download", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Manual.pdf"];
+    ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.install(handlerFor("ok", { files }));
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(fetched(stub)).toEqual(["Manual.pdf"]);
+    expect(stub.calls.some((call) => call.url.pathname.endsWith("/can-download-item-files"))).toBe(true);
+  });
+
+  it("fails the import when a CAD file the model stands on doesn't come, rather than keep it without", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.3dm", "Lotus.f3d", "Manual.pdf"], broken: ["Lotus.f3d"] }));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("fails the import when its model file doesn't come, rather than keep the model as its CAD file alone", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.stl", "Lotus.f3d", "Manual.pdf"], broken: ["Lotus.stl"] }));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("remembers a CAD file the model stands on by its name as listed, which a restore finds it by", async () => {
+    await connect(ctx.userId);
+    const files = ["Cafe\u0301.3dm", "Manual.pdf"];
+    ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Caf\u00e9.3dm", "Cafe\u0301.3dm"],
+      ["Manual.pdf", "Manual.pdf"],
+    ]);
+    ctx.install(handlerFor("ok", { files }));
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("leaves the rest out when a file's sign-in is turned down, without logging the user out", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Manual.pdf", "Lotus.dxf"];
+    ctx.install(handlerFor("ok", { files, refused: ["Manual.pdf"] }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["Manual.pdf", "fetch"],
+      ["Lotus.dxf", "fetch"],
+    ]);
+    expect((await getCgtraderConnection(ctx.userId)).state).toBe("connected");
+  });
+
+  it("keeps none with the limit Off, never asking for their links", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    const stub = ctx.install(handlerFor("ok", { files: ["Lotus.stl", "Manual.pdf"] }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files).toMatchObject([{ name: "Manual.pdf", reason: "off" }]);
+    expect(fetched(stub)).toEqual(["Lotus.stl"]);
+    expect(stub.calls.filter((call) => call.url.pathname.endsWith("free-downloads/101"))).toEqual([]);
+  });
+});
 
 describe("CGTrader specifics", () => {
   it("keeps a link by the model's number under its slug, as every other link to it is", async () => {
@@ -293,7 +407,8 @@ describe("CGTrader specifics", () => {
 
   it("says so for a model whose files are only in archives Thingport can't open", async () => {
     await connect(ctx.userId);
-    ctx.install(handlerFor("ok", { files: ["Lotus.rar", "Lotus.3dm"] }));
+    // An FBX is a CG scene, which nothing prints from.
+    ctx.install(handlerFor("ok", { files: ["Lotus.rar", "Lotus.fbx"] }));
     const res = await ctx.importUrl();
     expect(res.status).toBe(400);
     expect(res.body.detail).toContain(".rar");

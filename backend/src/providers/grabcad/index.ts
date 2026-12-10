@@ -11,9 +11,10 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders } from "../../utils/fileFolder";
+import { firstAtEachPlace, joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
 import type {
@@ -43,6 +44,7 @@ import { getUserGrabcadSession, GRABCAD_CONNECT, markGrabcadSessionRejected } fr
 
 const SESSION_CODE = MANIFESTS.grabcad.errorCodes.session;
 const RATE_LIMITED = "GrabCAD rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "GrabCAD didn't hand over one of this model's files. Try the import again in a while.";
 
 /** GrabCAD's errors as the HttpErrors an import reports; a rejected sign-in is remembered, so the app can say so. */
 async function grabcadFailure(userId: string, err: unknown): Promise<unknown> {
@@ -80,17 +82,51 @@ async function download(
   session: GrabcadSession,
   kit: ImportKit,
   into: NewPlateInput[],
-): Promise<void> {
+): Promise<boolean> {
+  let whole = true;
   for (const file of files) {
     const url = await resolveGrabcadFileUrl(file, session);
-    const inputs = (await kit.downloadSignedFile({ url, name: file.name }, isGrabcadFileHost, RATE_LIMITED)) ?? [];
+    const inputs = await kit.downloadSignedFile({ url, name: file.name }, isGrabcadFileHost, RATE_LIMITED);
+    if (!inputs) {
+      whole = false;
+      continue;
+    }
     // A zip's own folders go inside the one it was in.
     into.push(...inputs.map((input) => ({ ...input, folder: joinFolders(file.folder, input.folder) })));
   }
+  return whole;
+}
+
+/** What stands alone with no model file (K3): a CAD, sliced or script file. A zip of a CAD system's parts isn't. */
+const standsAlone = (file: GrabcadFile, kit: Pick<ImportKit, "isImportableFile" | "isOwnWithoutMesh">) =>
+  !kit.isImportableFile(file.name) && kit.isOwnWithoutMesh(file.name);
+
+/** `files` offered as the model's other files, in their folders, each one's link asked for only once the import plans
+ *  to keep it. */
+function offersOf(files: readonly GrabcadFile[], session: GrabcadSession): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.downloadUrl === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolveGrabcadFileUrl(file, session));
+      } catch (err) {
+        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
+        // such: an import that keeps nothing beside its model mustn't log the user out of GrabCAD.
+        if (err instanceof GrabcadRateLimitError) throw new HttpError(429, err.message);
+        if (err instanceof GrabcadAuthError) break;
+        // A file GrabCAD doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({ name: file.name, url: sign, id: file.downloadUrl, folder: file.folder }));
 }
 
 /** A model's details and its file list are anyone's to read, from its API; downloading a file needs the user's
- *  sign-in, its download link answering them with where the file is. */
+ *  sign-in, its download link answering them with where the file is. The rest it lists is offered as its other
+ *  files, of which a catalogue site's documents and pictures are kept: never the same part in its other CAD formats. */
 export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution> = {
   async requireAuth(userId) {
     const session = await getUserGrabcadSession(userId);
@@ -108,15 +144,41 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
     if (files === null) throw new HttpError(404, grabcadImport.missingMessage);
     const { first, fallback } = grabcadFilePicks(files, kit);
     const downloaded: NewPlateInput[] = [];
+    const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
+    const own = new Set<GrabcadFile>();
     try {
-      await download(first, session, kit, downloaded);
-      if (!downloaded.some((input) => kit.isModelFile(input.filename)))
-        await download(fallback, session, kit, downloaded);
+      let whole = await download(first, session, kit, downloaded);
+      if (!meshed()) whole = (await download(fallback, session, kit, downloaded)) && whole;
+      // With no mesh among what came, one that didn't may have been it: rather than keep the model as its CAD alone,
+      // looking whole, the import fails.
+      if (!whole && !meshed()) throw new HttpError(502, FILE_FAILED);
+      // With no model file among what came, its CAD, sliced and script files are the model's own (K3), as they are,
+      // each remembering where it was on the site.
+      const standing = meshed() ? [] : files.filter((one) => standsAlone(one, kit));
+      for (const file of firstAtEachPlace(standing, siteFilePlace)) {
+        own.add(file);
+        const got = await kit.downloadFile(await resolveGrabcadFileUrl(file, session), file.name);
+        if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);
+        // One that doesn't come fails the import, rather than leave the model in the library without what it stands on,
+        // looking whole.
+        if (!got) throw new HttpError(502, FILE_FAILED);
+        downloaded.push({ ...got.input, folder: file.folder, importedFrom: siteFilePlace(file) });
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    kit.offerFiles(
+      offersOf(
+        files.filter((file) => !kit.isImportableFile(file.name) && !own.has(file)),
+        session,
+      ),
+    );
     return downloaded;
+  },
+  // All it lists: the restore keeps the ones it asks for.
+  async listSiteFiles(resolved, _kit, session) {
+    return offersOf((await fetchGrabcadFiles(resolved.slug)) ?? [], session);
   },
 };
 

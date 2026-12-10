@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app";
 import { prisma } from "../../src/db";
@@ -20,7 +20,13 @@ import {
   setUserThreedexportSession,
 } from "../../src/providers/threedexport/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   binary,
   expectStatus,
@@ -90,6 +96,8 @@ type State = {
   before?: { path: RegExp; run: () => Promise<void> };
   /** The model page's downloads, edited: to leave a format out, or add one. */
   page?: (html: string) => string;
+  /** A format whose zip holds only a readme. */
+  hollow?: string;
 };
 
 function handlerFor(scenario: string, state: State = {}): FetchHandler {
@@ -117,6 +125,8 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
     if (state.before?.path.test(url.pathname)) await state.before.run();
     if (url.hostname === "netrinofiles.s3.amazonaws.com") {
       const format = url.pathname.match(/3dexport_elephant(\w+)_/)?.[1] ?? "stl";
+      if (format === state.hollow)
+        return binary(await zip(`3dexport:${format}:hollow`, { "readme.txt": Buffer.from("Hi\n") }));
       return binary(
         await zip(`3dexport:${format}`, { [`Elephant.${format.toUpperCase()}`]: stl(`elephant-${format}`) }),
       );
@@ -258,18 +268,24 @@ describe("3DExport specifics", () => {
     expect(await ctx.prints()).toHaveLength(0);
   });
 
-  it("downloads only the formats a plate takes, each from its signed link, with the sign-in only on the site", async () => {
+  it("downloads the formats a plate takes, each from its signed link, with the sign-in only on the site", async () => {
     await connect(ctx.userId);
     const stub = ctx.stub("ok");
     expectStatus(await ctx.importUrl(), 200);
     const downloads = callsTo(stub.calls, "/download");
-    expect(downloads.map((call) => call.url.searchParams.get("nf"))).toEqual(["2401620", "2401622"]);
+    // Its STEP and STL, then its DXF and SVG, kept as its other files.
+    expect(downloads.map((call) => call.url.searchParams.get("nf"))).toEqual([
+      "2401620",
+      "2401622",
+      "2401621",
+      "2401623",
+    ]);
     // One session for the whole import: the page started it, and the downloads sent it back.
     expect(downloads.map((call) => call.headers.cookie)).toEqual(
-      Array(2).fill(`nm_language=english; nm_userid=${USER_ID}; nm_hash=${HASH}; sessionid=${SID}`),
+      Array(4).fill(`nm_language=english; nm_userid=${USER_ID}; nm_hash=${HASH}; sessionid=${SID}`),
     );
     const files = stub.calls.filter((call) => call.url.hostname === "netrinofiles.s3.amazonaws.com");
-    expect(files).toHaveLength(2);
+    expect(files).toHaveLength(4);
     expect(files.every((call) => !call.headers.cookie)).toBe(true);
     const [print] = await ctx.prints();
     expect(print.notes).toContain("## Model details");
@@ -290,12 +306,15 @@ describe("3DExport specifics", () => {
     expect(callsTo(stub.calls, "/download").map((call) => call.url.searchParams.get("nf"))).toEqual([
       "2401620",
       "2401622",
+      "2401621",
+      "2401623",
     ]);
   });
 
   it("imports nothing of a model with no format a slicer opens", async () => {
     await connect(ctx.userId);
-    const none = (page: string) => page.replace(/STEP \(\.step\)|Stereolithography \(\.stl\)/g, "Autodesk FBX (.fbx)");
+    const none = (page: string) =>
+      page.replace(/STEP \(\.step\)|Stereolithography \(\.stl\)|Parasolid \(\.x_t\)/g, "Autodesk FBX (.fbx)");
     const stub = ctx.install(handlerFor("ok", { page: none }));
     const res = await ctx.importUrl();
     expect(res.status).toBe(400);
@@ -492,6 +511,67 @@ describe("3DExport specifics", () => {
     ctx.stub("rejected");
     await expect(fetchListing(sync as never)).rejects.toThrow(/didn't accept your sign-in/);
     expect((await getThreedexportConnection(ctx.userId)).state).toBe("expired");
+  });
+});
+
+describe("3DExport's other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  const nfs = (stub: { calls: RecordedCall[] }) =>
+    callsTo(stub.calls, "/download").map((call) => FORMAT_OF[call.url.searchParams.get("nf") ?? ""]);
+
+  it("keeps its document and picture formats' zips whole, never the design in another CAD format", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("ok");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "DXF files.zip", folder: null, role: "SUPPORTING", importedFrom: "DXF files.zip" },
+      { filename: "SVG files.zip", folder: null, role: "SUPPORTING", importedFrom: "SVG files.zip" },
+    ]);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["X_T files.zip", "kind"],
+    ]);
+    expect(nfs(stub)).toEqual(["step", "stl", "dxf", "svg"]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("keeps none with the limit Off, never asking for their links", async () => {
+    await setSiteFilesLimit("off");
+    await connect(ctx.userId);
+    const stub = ctx.stub("ok");
+    expectStatus(await ctx.importUrl(), 200);
+    expect(nfs(stub)).toEqual(["step", "stl"]);
+  });
+
+  it("makes a model with no format a plate takes stand on its CAD format, and gives that back", async () => {
+    await connect(ctx.userId);
+    const cadOnly = (page: string) =>
+      page.replace(/STEP \(\.step\)|Stereolithography \(\.stl\)/g, "Autodesk FBX (.fbx)");
+    const stub = ctx.install(handlerFor("ok", { page: cadOnly }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["DXF files.zip", "DXF files.zip"],
+      ["Elephant.X_T", "Elephant.X_T"],
+      ["SVG files.zip", "SVG files.zip"],
+    ]);
+    expect(nfs(stub)).toEqual(["x_t", "dxf", "svg"]);
+    ctx.install(handlerFor("ok", { page: cadOnly }));
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("fails the import when its CAD format's zip brings nothing, rather than keep the model without it", async () => {
+    await connect(ctx.userId);
+    const cadOnly = (page: string) =>
+      page.replace(/STEP \(\.step\)|Stereolithography \(\.stl\)/g, "Autodesk FBX (.fbx)");
+    ctx.install(handlerFor("ok", { page: cadOnly, hollow: "x_t" }));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 });
 

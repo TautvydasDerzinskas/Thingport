@@ -22,8 +22,12 @@ model's only once it's theirs.
 - **Formats.** 3DExport packs each of a model's formats into a zip of its own, and a CG model often comes in a dozen,
   scenes and textures among them. Thingport downloads the ones a slicer or LightBurn opens -- STL, 3MF, STEP (`.step`
   or `.stp`) and LightBurn projects (`.lbrn`, `.lbrn2`) -- first. Its OBJ or GLB, and any download whose format the
-  page doesn't say, come only when those brought no model file: when none is offered, or their zips held none. A model
-  with none of them has nothing to import.
+  page doesn't say, come only when those brought no model file: when none is offered, or their zips held none. With
+  none of them, its CAD formats (Parasolid, SketchUp, …) make a model with no plates, standing on them.
+- **Other files.** Its document and picture formats (DXF, PDF, SVG) come in as
+  [supporting files](../features/supporting-files.md), each as the zip 3DExport packs it in (`DXF files.zip`), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); never the model in its other formats. A
+  lost one comes back from the model's page, which downloads the model's formats again.
 - **Free models.** Signed in, a free model's page lists each format's download, which is what Thingport fetches. No
   cart or checkout is involved.
 - **Paid models.** Buy them on 3DExport first; once a model is yours, Thingport imports it, and never buys anything.

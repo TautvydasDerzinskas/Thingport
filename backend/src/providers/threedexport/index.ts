@@ -10,6 +10,8 @@
 
 import fs from "node:fs/promises";
 import { z } from "zod";
+import { kindOfStored } from "../../files/kinds";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
@@ -45,6 +47,7 @@ import { getUserThreedexportSession, THREEDEXPORT_CONNECT, threedexportRejection
 
 const SESSION_CODE = MANIFESTS.threedexport.errorCodes.session;
 const RATE_LIMITED = "3DExport rate-limited Thingport. Wait a while, then try again.";
+const FILE_FAILED = "3DExport didn't hand over one of this model's formats. Try the import again in a while.";
 
 /** 3DExport's errors as the HttpErrors an import reports. A turned-down sign-in is remembered as such, only while it's
  *  still the one stored (`threedexportRejection`), so the app can say so. */
@@ -58,22 +61,67 @@ async function threedexportFailure(userId: string, err: unknown): Promise<unknow
   return err;
 }
 
+/** Whether every one of `files` came. `others`: a zip with no mesh in it brings its CAD, sliced and script files as the
+ *  model's own (K3), and one that doesn't come fails the import, rather than leave the model without what it stands
+ *  on, looking whole. */
 async function download(
   files: ThreedexportFile[],
   visit: ThreedexportVisit,
   kit: ImportKit,
   into: NewPlateInput[],
-): Promise<void> {
+  others = false,
+): Promise<boolean> {
+  let whole = true;
   for (const file of files) {
     const url = await resolveThreedexportDownload(file, visit);
     const name = new URL(url).pathname.split("/").pop() || `3dexport-${file.ext ?? "files"}.zip`;
-    into.push(...((await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED)) ?? []));
+    const got = await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED, { others });
+    // A zip with nothing that could be kept in it brought none of what the model stands on either.
+    if (others && !got?.length) throw new HttpError(502, FILE_FAILED);
+    if (got) into.push(...got);
+    else whole = false;
   }
+  return whole;
+}
+
+/** A format's name as its files would be: `x.dxf` for "Autodesk ArchiCAD (.dxf)". */
+const sampleOf = (file: ThreedexportFile) => `x.${file.ext}`;
+
+/** `files`, formats each downloading as a zip of its files, offered whole as the model's other files: judged by the
+ *  kind of files they hold, each one's link asked for only once the import plans to keep it. */
+function offersOf(files: readonly ThreedexportFile[], visit: ThreedexportVisit): OfferedFile[] {
+  const sign: LinkSigner = async (planned, { signal }) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      if (signal.aborted) break;
+      const file = files.find((one) => one.href === offer.id);
+      if (!file) continue;
+      try {
+        links.set(offer, await resolveThreedexportDownload(file, visit));
+      } catch (err) {
+        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
+        // such: an import that keeps nothing beside its model mustn't log the user out of 3DExport.
+        if (err instanceof ThreedexportRateLimitError) throw new HttpError(429, err.message);
+        if (err instanceof ThreedexportAuthError) break;
+        // A format 3DExport doesn't hand over is left out; the import shows it as not come.
+      }
+    }
+    return links;
+  };
+  return files.map((file) => ({
+    name: `${file.ext!.toUpperCase()} files.zip`,
+    url: sign,
+    id: file.href,
+    size: file.size,
+    holds: kindOfStored(sampleOf(file)),
+  }));
 }
 
 /** A model's page, read with the user's sign-in, links each of its formats' downloads when it's free or theirs: a zip
  *  of that format's files, each from a signed link. The formats a plate takes come first, an OBJ or GLB only when
- *  those bring nothing. A paid model they haven't bought links none, and is refused: Thingport never buys anything. */
+ *  those bring nothing, then its CAD, sliced and script formats, which the model stands on (K3). Its other formats are
+ *  offered as its other files, of which a catalogue site's documents and pictures are kept. A paid model they haven't
+ *  bought links none, and is refused: Thingport never buys anything. */
 export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportModelResolution> = {
   async requireAuth(userId) {
     const session = await getUserThreedexportSession(userId);
@@ -98,15 +146,32 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
       return [];
     }
     const { first, fallback } = threedexportFilePicks(resolved.files);
+    const named = resolved.files.filter((file) => file.ext && !kit.isImportableFile(sampleOf(file)));
+    // Its CAD, sliced and script formats: neither pick takes a script, which a design with no mesh stands on too.
+    const standing = resolved.files.filter((file) => file.ext && kit.isOwnWithoutMesh(sampleOf(file)));
     const downloaded: NewPlateInput[] = [];
+    const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
+    let stood = false;
     try {
-      await download(first, visit, kit, downloaded);
-      if (!downloaded.some((input) => kit.isModelFile(input.filename)))
-        await download(fallback, visit, kit, downloaded);
+      let whole = await download(first, visit, kit, downloaded);
+      if (!meshed()) whole = (await download(fallback, visit, kit, downloaded)) && whole;
+      // With no mesh among what came, one that didn't may have been it: rather than keep the model as its CAD alone,
+      // looking whole, the import fails.
+      if (!whole && !meshed()) throw new HttpError(502, FILE_FAILED);
+      if (!meshed()) {
+        stood = true;
+        await download(standing, visit, kit, downloaded, true);
+      }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;
     }
+    kit.offerFiles(
+      offersOf(
+        named.filter((file) => !(stood && standing.includes(file))),
+        visit,
+      ),
+    );
     return downloaded;
   },
 };

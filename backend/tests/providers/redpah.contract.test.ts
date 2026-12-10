@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { prisma } from "../../src/db";
 import { REDPAH_LIKES_MAX_PAGES, fetchRedpahPopular, redpahMetaFromDetail } from "../../src/providers/redpah/api";
@@ -14,7 +14,13 @@ import {
 import { redpahSync } from "../../src/providers/redpah/sync";
 import type { SyncedList } from "../../src/providers/types";
 import { lookupProviderCollection } from "../../src/services/providerCollectionsService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { setSiteFilesLimit } from "../../src/services/settingsService";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, zip, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -165,6 +171,82 @@ const ctx = describeProviderContract(spec);
 
 const s3Calls = (calls: { url: URL }[]) => calls.filter((call) => call.url.hostname === "s3.amazonaws.com");
 
+describe("its other files", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  const OTHERS = [
+    { id: 9001, original_filename: "Instructions.pdf", ext: "pdf", filesize: 100 },
+    { id: 9002, original_filename: "readme.txt", ext: "txt", filesize: 10 },
+  ];
+  const withOthers = () => [...loadFixture("redpah", "product-free").data.files, ...OTHERS];
+  // The files whose links were asked for, by id.
+  const linksAsked = (stub: { calls: { url: URL }[] }) =>
+    stub.calls.flatMap((call) => call.url.pathname.match(/\/files\/(\d+)\/download$/)?.[1] ?? []);
+
+  it("keeps a seller's PDF and notes beside its models, each one's link asked for once it's planned", async () => {
+    const stub = ctx.install(handlerFor("ok", { free: { files: withOthers() } }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(3);
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "Instructions.pdf", folder: null, role: "SUPPORTING", importedFrom: "Instructions.pdf" },
+      { filename: "readme.txt", folder: null, role: "SUPPORTING", importedFrom: "readme.txt" },
+    ]);
+    expect(linksAsked(stub)).toEqual(["8668", "8669", "8670", "9001", "9002"]);
+  });
+
+  it("keeps none with the limit Off, never asking their links", async () => {
+    await setSiteFilesLimit("off");
+    const stub = ctx.install(handlerFor("ok", { free: { files: withOthers() } }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["Instructions.pdf", "off"],
+      ["readme.txt", "off"],
+    ]);
+    expect(linksAsked(stub)).toEqual(["8668", "8669", "8670"]);
+  });
+
+  it("makes a model of only a CAD file a model with no plates, standing on it", async () => {
+    const files = [{ id: 9006, original_filename: "plug.f3d", ext: "f3d", filesize: 200 }, OTHERS[0]];
+    ctx.install(handlerFor("ok", { free: { files } }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Instructions.pdf", "Instructions.pdf"],
+      ["plug.f3d", "plug.f3d"],
+    ]);
+  });
+
+  it("stands on the first of two CAD files of one name, which a restore asks for, leaving the other out", async () => {
+    const files = [
+      { id: 9006, original_filename: "plug.f3d", ext: "f3d", filesize: 200 },
+      { id: 9007, original_filename: "plug.f3d", ext: "f3d", filesize: 300 },
+    ];
+    const stub = ctx.install(handlerFor("ok", { free: { files } }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["plug.f3d", "plug.f3d"],
+    ]);
+    expect(res.body.skipped_files).toMatchObject([{ name: "plug.f3d", reason: "same-name" }]);
+    expect(stub.callsTo("api.redpah.com").filter((call) => call.url.pathname.endsWith("/download"))).toHaveLength(1);
+  });
+
+  it("gives lost ones back by asking for those files alone", async () => {
+    ctx.install(handlerFor("ok", { free: { files: withOthers() } }));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const stub = ctx.install(handlerFor("ok", { free: { files: withOthers() } }));
+    await expectSiteFilesRestored(ctx, print.id);
+    expect(linksAsked(stub)).toEqual(["9001", "9002"]);
+  });
+});
+
 describe("Redpah specifics", () => {
   it("answers a model Redpah doesn't have with 404", async () => {
     ctx.stub("missing");
@@ -246,21 +328,21 @@ describe("Redpah specifics", () => {
     expect(plates.map((plate) => plate.filename)).toContain("inner part.stl");
   });
 
-  it("leaves out files no plate takes, such as a seller's PDF and notes, and what a computer left beside them", async () => {
+  it("never asks for what a computer left beside the files", async () => {
     const detail = loadFixture("redpah", "product-free").data;
     const files = [
       ...detail.files,
-      { id: 9001, original_filename: "Instructions.pdf", ext: "pdf", filesize: 100 },
-      { id: 9002, original_filename: "readme.txt", ext: "txt", filesize: 10 },
       // What a Mac leaves beside the files it zips or copies.
       { id: 9004, original_filename: "._parts.zip", ext: "zip", filesize: 4 },
       { id: 9005, original_filename: "._EU-OICx2-v2_CILINDRO.stl", ext: "stl", filesize: 4 },
     ];
     const stub = ctx.install(handlerFor("ok", { free: { files } }));
-    expectStatus(await ctx.importUrl(), 200);
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
     const asked = stub.calls.filter((call) => call.url.pathname.endsWith("/download")).map((call) => call.url.pathname);
-    expect(asked.some((path) => /\/900[1245]\//.test(path))).toBe(false);
+    expect(asked.some((path) => /\/900[45]\//.test(path))).toBe(false);
     expect(asked).toHaveLength(3);
+    expect(res.body.skipped_files ?? []).toEqual([]);
   });
 
   it("asks for a sign-in to list the likes, and remembers one Redpah turns down", async () => {

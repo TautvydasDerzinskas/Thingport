@@ -208,21 +208,31 @@ Rules of thumb:
   `.tar`, `.tar.gz`, `.tgz`, read by `utils/archiveReader.ts`) are kept by `kit.downloadSignedFile` already, so join a file's folder to theirs (`joinFolders`). Anything a source says is cleaned by
   `normalizeFolder` (`utils/fileFolder.ts`), and the folders every file of a model shares are dropped. A file's name is
   then unique within its folder, not the model.
-- **A site's other files** (instructions, documents, drawings, pictures not in its gallery, archives that don't hold
-  the design) are only offered: `kit.offerFiles([{ name, url, size?, folder? }])`, with the size the site lists where
-  it lists one. The import decides what's kept (`import/siteFiles.ts`): by the kind table's `fromSite` (a catalogue
-  site's by `fromCatalogue`), within the admin's limit, after the model's files, each as an optional download that
-  never fails the import or puts the provider in a penalty state. So don't count bytes, filter by kind or download one
-  of them in the provider, and never put one through `mapError`. A provider whose links need signing should offer only
-  what it can still sign once the model's files are in. Every provider says what it does with them in
-  `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to
-  each other). Thingiverse offers everything it doesn't import; a repair or a
-  later profile import offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
-  `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is
-  offered for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own.
-  Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered
-  ones go where those do (PIXUP's file groups). A file's `url` is fetched without the
-  provider's credentials, each within `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
+- **A site's other files** (instructions, documents, drawings, pictures not in its gallery, archives that don't hold the
+  design) are only offered: `kit.offerFiles([{ name, url, size?, folder? }])`, with the size the site lists where it
+  lists one. The import decides what's kept (`import/siteFiles.ts`): by the kind table's `fromSite` (a catalogue site's,
+  one in `SITE_FILES_CATALOGUE` that lists a design in many formats, by `fromCatalogue`), within the admin's limit,
+  after the model's files, each as an optional download that never fails the import or puts the provider in a penalty
+  state. So don't count bytes, filter by kind or download one of them in the provider, and never put one through
+  `mapError`. Where a site hands out a file's link only on request (one a download is counted for), offer a `LinkSigner`
+  as its `url` with the site's `id` for it: the import calls it with the files it plans to fetch, after their listed
+  sizes were checked, a few at a time as it comes to them, so possibly several times for one model, and it changes no
+  state (Printables). Its `signal` aborts once the import's time is up: one that asks file by file stops there. A site
+  that lists its files gives a restore the list with `listSiteFiles`, set `"listed"` in `SITE_FILES_RESTORE`. With no
+  mesh or laser file among a listing site's model files, the model's own are the scripts, CAD and sliced files it lists
+  (`kit.isOwnWithoutMesh`, K3), of several at one place only the first (`firstAtEachPlace`); give a CAD file's input
+  `importedFrom`, where it was on the site, so a restore finds it. With no mesh among what came, a design file that
+  didn't come, or one the model stands on, fails the import (502, or 429 when the site turned it away), rather than keep
+  the model as the rest, looking whole. Every provider says what it does with them in
+  `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to each
+  other). Thingiverse, Printables and the catalogue sites offer everything they don't import; a format a site packs in a
+  zip of its own is offered whole, with the kind of files it `holds` (3DExport). A repair or a later profile import
+  offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
+  `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is offered
+  for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's
+  own. Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered ones go where those
+  do (PIXUP's file groups). A file's `url` is fetched without the provider's credentials, each within
+  `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
   clears one on the page for an import started there: the refusal (HTTP 418) names a Geetest `captchaId`, which the
@@ -263,9 +273,9 @@ Rules of thumb:
   watermarked per buyer and built when it's first asked for, so until it's ready that page shows the progress
   instead, which the provider reports as "come back in a minute" rather than a failure.
 - **Makerables** keeps a project's files on its CDN unsigned, so an import needs no sign-in at all. They sit on three
-  tabs -- NC programs, CAM projects and the model files the other two were cut from -- and only the model files are
-  worth importing, so the other two tabs are never asked for. A project named by its id is kept under the slug its
-  page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
+  tabs -- NC programs, CAM projects and the model files the other two were cut from. The model files are imported, and
+  the NC and CAM files offered as its other files, kept within the admin's limit. A project named by its id is kept
+  under the slug its page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
 - **CGTrader** lists a model's files one by one on its download page, each redirecting a signed-in user to a signed
   CloudFront link, a free model's and a bought one's alike. It often has the same mesh in many formats, so only what
   a plate takes and the zips that may hold some are fetched first, its OBJs only when those brought nothing. Free

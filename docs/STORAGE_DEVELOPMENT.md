@@ -43,21 +43,23 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   is. A 7z or a rar isn't opened; it's kept as a file. Pinned by `tests/archiveReader.test.ts` and
   `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
 - **A site's other files are optional.** A provider only offers what a site lists beside a model's files
-  (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by
-  the kind table's `fromSite` (`fromCatalogue` for a catalogue site), by the name and folder each will be kept under,
-  and against one budget from `import_supporting_files`, at most `SITE_FILES_MAX_COUNT` files and
-  `SITE_FILES_DOWNLOAD_FACTOR` times the limit downloaded. Each is fetched after the model's files as an optional
-  download: a refusal, a block, a CAPTCHA or a timeout leaves it out and changes no state, never failing the import.
-  A kept one is a `SUPPORTING` file, never a plate or the prepared print, and its `PrintFile.importedFrom` says where
-  it was on the site; null means someone added it, as for every file from before the column. What's left out, and
-  why, is in the import's answer (`skipped_files`) and, for an import in a job, in `ImportSkippedFile` rows only ever
-  added, never by rewriting the job's payload. A site's zip (`kit.downloadSignedFile` with `others`, and MakerWorld's
-  raw-files zip) offers what it holds beside the model's files the same way, read from the zip, which the import holds
-  until it's done with it (`SiteFilesSession.dispose`); a zip with no mesh or laser file in it brings its CAD and sliced
-  files and scripts as the model's own instead, never as optional ones. Pinned by `tests/siteFiles.test.ts`,
-  `tests/siteZip.test.ts`, `tests/providers/thingiverse.contract.test.ts` ("its other files"),
-  `tests/importSkipped.test.ts` and
-  `tests/storageCleanup.test.ts` ("counts every file from before it as added by someone").
+  (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by the
+  kind table's `fromSite` (`fromCatalogue` for a catalogue site, one in `SITE_FILES_CATALOGUE`; a zip offered whole by
+  the kind it `holds`), by the name and folder each will be kept under, and against one budget from
+  `import_supporting_files`, at most `SITE_FILES_MAX_COUNT` files and `SITE_FILES_DOWNLOAD_FACTOR` times the limit
+  downloaded. Each is fetched after the model's files as an optional download: a refusal, a block, a CAPTCHA or a
+  timeout leaves it out and changes no state, never failing the import. A kept one is a `SUPPORTING` file, never a plate
+  or the prepared print, and its `PrintFile.importedFrom` says where it was on the site; null means someone added it, as
+  for every file from before the column. What's left out, and why, is in the import's answer (`skipped_files`) and, for
+  an import in a job, in `ImportSkippedFile` rows only ever added, never by rewriting the job's payload. A site's zip
+  (`kit.downloadSignedFile` with `others`, and MakerWorld's raw-files zip) offers what it holds beside the model's files
+  the same way, read from the zip, which the import holds until it's done with it (`SiteFilesSession.dispose`); a zip
+  with no mesh or laser file in it brings its CAD and sliced files and scripts as the model's own instead, never as
+  optional ones. Pinned by `tests/siteFiles.test.ts`, `tests/siteZip.test.ts`,
+  `tests/providers/thingiverse.contract.test.ts` ("its other files"), `tests/providers/grabcad.contract.test.ts` ("its
+  other files"), `tests/providers/threedexport.contract.test.ts` ("3DExport's other files"),
+  `tests/importSkipped.test.ts` and `tests/storageCleanup.test.ts` ("counts every file from before it as added by
+  someone").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
@@ -67,20 +69,23 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   downloaded again, the model files it brings let go (`SITE_FILES_RESTORE` says which), within the admin's limit less
   what the model keeps of its site's files. A file is matched to its entry by that place, or else by the only one on
   offer that differs from it by top folders alone, as a zip whose own files share more or fewer of them now loses
-  another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. A
-  model reset to its owner's own forgets its files' places, so no source linked later fills them. A CAD file a zip with
-  no mesh brought is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and
-  doesn't count against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a
-  model's 3D files it counts against the limit like the rest, even when the zip brings it as a model file (`reserve`,
-  which counts it among `SITE_FILES_MAX_COUNT` as well), and so does one a listing site offered. One restore of a model
-  runs at a time (a second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing
-  entries, stops before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates
-  stands on when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts` ("a CAD
-  file a listing site offered", "reset to the owner's own"), `tests/siteZip.test.ts` ("gives back what it held", "the
-  model's own CAD file", "charges a CAD file beside", "has a mesh in it now", "share fewer top folders now", "beside a
-  folder that took its place", "two of the zip's entries", "leaves nothing", "one model at a time"),
-  `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file kept some other way") and each zip or
-  listing site's contract test (`expectSiteFilesRestored`).
+  another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. Of
+  the files a site offers at one place, only the first is ever kept there, even when it's left out, so a restore asks
+  for the one it was (`planSiteFiles`); the same goes for the files a model stands on that a provider downloads as they
+  are (`firstAtEachPlace`). A model reset to its owner's own forgets its files' places, so no source linked
+  later fills them. A CAD file a design with no mesh or laser file brought, from its zip or as its site lists it (K3),
+  is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and doesn't count
+  against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files
+  it counts against the limit like the rest, even when the zip brings it as a model file (`reserve`, which counts it
+  among `SITE_FILES_MAX_COUNT` as well), whichever way its site offers it. One restore of a model runs at a time (a
+  second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries, stops
+  before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on when
+  all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts` ("a CAD file a listing
+  site offered", "reset to the owner's own"), `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD
+  file", "charges a CAD file beside", "has a mesh in it now", "share fewer top folders now", "beside a folder that took
+  its place", "two of the zip's entries", "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the
+  places a restore asks for", "counts a file kept some other way") and each zip or listing site's contract test
+  (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
