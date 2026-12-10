@@ -41,7 +41,7 @@ Both choices are offered when you upload a folder, and the consume folder has th
 - **ZIPs are fine as they are.** You don't need to extract them first. You can keep an archive whole, or have it
   unpacked into models and folders.
 - **Mind the size limit.** Each file can be up to 512 MB by default. The server admin can change this with
-  `IMPORT_MAX_MB`.
+  `UPLOAD_MAX_MB` ([size limit](upload-files.md#size-limit)).
 - **Start small.** Import one folder, check that the result looks the way you want, then do the rest.
 
 ## What happens to my files?
