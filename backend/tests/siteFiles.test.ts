@@ -10,6 +10,7 @@ import {
   disposeSiteFiles,
   writeWhole,
   type OfferedFile,
+  placesAsked,
 } from "../src/import/siteFiles";
 import { siteFilesLimitBytes } from "../src/services/settingsService";
 import { IMPORT_MAX_BYTES } from "../src/config";
@@ -312,6 +313,29 @@ describe("one import's site files", () => {
     } finally {
       await disposeSiteFiles(files);
     }
+  });
+});
+
+describe("the places a restore asks for", () => {
+  const asked = (wanted: string[], places: string[]) => Object.fromEntries(placesAsked(new Set(wanted), places));
+
+  it("finds each where it was kept, else the one place that differs by top folders alone", () => {
+    expect(asked(["guide.pdf", "Box/README.md"], ["guide.pdf", "Box/README.md", "other.txt"])).toEqual({
+      "guide.pdf": "guide.pdf",
+      "Box/README.md": "Box/README.md",
+    });
+    // The zip's own files share fewer top folders now, or more.
+    expect(asked(["hinge.f3d", "Box/README.md"], ["CAD/hinge.f3d", "README.md"])).toEqual({
+      "CAD/hinge.f3d": "hinge.f3d",
+      "README.md": "Box/README.md",
+    });
+  });
+
+  it("takes the place itself over one a folder apart, and none where two are", () => {
+    expect(asked(["notes.txt"], ["Old/notes.txt", "notes.txt"])).toEqual({ "notes.txt": "notes.txt" });
+    expect(asked(["notes.txt"], ["A/notes.txt", "B/notes.txt"])).toEqual({});
+    // Only at a folder's edge: "Xnotes.txt" isn't it.
+    expect(asked(["notes.txt"], ["Xnotes.txt"])).toEqual({});
   });
 });
 

@@ -382,6 +382,39 @@ describe("a site's zip", () => {
     expect(await platesOf(printId)).toEqual([]);
   }, 120000);
 
+  it("finds a file the zip still holds, though its own files share fewer top folders now", async () => {
+    const designId = serveRawZip(await zipOf({ "CAD/hinge.f3d": "fusion design", "Box/README.md": "# Hinge\n" }));
+    const { printId } = await importDesign(designId);
+    const cad = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "hinge.f3d" } });
+    expect(cad.importedFrom).toBe("hinge.f3d");
+    // A mesh in a folder of its own since: the CAD file's place in the zip loses no top folder now.
+    serveRawZip(
+      await zipOf({ "STL/hinge.stl": stl("hinge"), "CAD/hinge.f3d": "fusion design", "Box/README.md": "# Hinge\n" }),
+      designId,
+    );
+    await fs.rm(path.join(STORAGE, cad.storagePath));
+    const res = await restore(printId);
+    expect({ restored: res.body.restored, left: res.body.left }).toEqual({ restored: [cad.id], left: [] });
+    expect(await fs.readFile(path.join(STORAGE, cad.storagePath), "utf8")).toBe("fusion design");
+  }, 120000);
+
+  it("stores a file again beside a folder that took its place, and leaves the folder", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Box/box.stl": stl("box"), "Box/README.md": "# Box\n" })),
+    );
+    const readme = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "README.md" } });
+    const at = path.join(STORAGE, readme.storagePath);
+    await fs.rm(at);
+    await fs.mkdir(at);
+    const res = await restore(printId);
+    expect({ restored: res.body.restored, left: res.body.left }).toEqual({ restored: [readme.id], left: [] });
+    const now = await prisma.printFile.findUniqueOrThrow({ where: { id: readme.id } });
+    expect(now.storagePath).not.toBe(readme.storagePath);
+    expect([now.filename, now.folder]).toEqual([readme.filename, readme.folder]);
+    expect(await fs.readFile(path.join(STORAGE, now.storagePath), "utf8")).toBe("# Box\n");
+    expect((await fs.stat(at)).isDirectory()).toBe(true);
+  }, 120000);
+
   it("forgets the library's scan once a file is back, though putting back a later one fails", async () => {
     const { printId } = await importDesign(serveRawZip(await zipOf({ "a.f3d": "design a", "b.f3d": "design b" })));
     const cads = await prisma.printFile.findMany({ where: { printId } });

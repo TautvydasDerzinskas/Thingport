@@ -23,6 +23,7 @@ import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFile
 import { createLogger } from "../logger";
 import {
   disposeSiteFiles,
+  placesAsked,
   SiteFilesSession,
   type KeptSiteFile,
   type SkippedFile,
@@ -1588,18 +1589,23 @@ export async function fetchSiteFilesAgain(
       // Its scripts as well, which came out of it too, so the clean-up below takes them.
       downloaded = [...zip.plates, ...zip.sources];
     }
-    for (const input of downloaded) {
-      if (kindOfStored(input.filename) !== "cad" || !input.tempFilePath) continue;
+    const cads = downloaded.filter((input) => kindOfStored(input.filename) === "cad" && input.tempFilePath);
+    // Each at the place it was kept, though the zip's own files may share more or fewer top folders now.
+    const asked = placesAsked(
+      wanted,
+      cads.map((input) => cadBeside(input).importedFrom!),
+    );
+    for (const input of cads) {
       const beside = cadBeside(input);
-      if (!wanted.has(beside.importedFrom!) || files.some((file) => file.importedFrom === beside.importedFrom))
-        continue;
-      const { size } = await fs.stat(input.tempFilePath);
+      const at = asked.get(beside.importedFrom!);
+      if (at === undefined || files.some((file) => file.importedFrom === at)) continue;
+      const { size } = await fs.stat(input.tempFilePath!);
       // One that isn't the model's own is a site file like the rest, so it takes its share of the limit.
-      if (!own.has(beside.importedFrom!) && !session.reserve(size)) {
-        outside.push({ name: beside.importedFrom!, reason: "limit", size });
+      if (!own.has(at) && !session.reserve(size)) {
+        outside.push({ name: at, reason: "limit", size });
         continue;
       }
-      files.push({ ...beside, importedFrom: beside.importedFrom!, size });
+      files.push({ ...beside, importedFrom: at, size });
     }
     const kept = await session.collect();
     files.push(...kept.files);

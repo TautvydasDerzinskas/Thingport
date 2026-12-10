@@ -108,6 +108,26 @@ function fromOf(file: Offer): string {
 }
 
 /**
+ * For each place a restore asks for (`wanted`, where a file was when it was kept), the one of `places` that is it now:
+ * the same place, or else the only one that differs from it by top folders alone, as a zip whose own files share more
+ * or fewer of them now loses another number ("CAD/hinge.f3d" for "hinge.f3d"). Keyed by the place now.
+ */
+export function placesAsked(wanted: ReadonlySet<string>, places: readonly string[]): Map<string, string> {
+  const asked = new Map<string, string>();
+  for (const place of places) if (wanted.has(place)) asked.set(place, place);
+  const filled = new Set(asked.values());
+  const rest = [...new Set(places)].filter((place) => !asked.has(place));
+  for (const want of wanted) {
+    if (filled.has(want)) continue;
+    const near = rest.filter(
+      (place) => !asked.has(place) && (place.endsWith(`/${want}`) || want.endsWith(`/${place}`)),
+    );
+    if (near.length === 1) asked.set(near[0], want);
+  }
+  return asked;
+}
+
+/**
  * Which offered files to fetch, in the order the site lists them, before any is asked for: each by the name and
  * folder it will be kept under, so two of one name, or one named as a plate (`taken`, lower case "folder/name"), are
  * asked for once; a kind kept from no site, and one whose listed size doesn't fit what's left of the limit, never.
@@ -341,9 +361,17 @@ export class SiteFilesSession {
       taken.map((file) => `${normalizeFolder(file.folder) ?? ""}/${normalizeFileName(file.filename)}`.toLowerCase()),
     );
     const { only, catalogue, own: ownNames } = this.options;
-    const offered = (only ? this.offered.filter((file) => only.has(fromOf(file))) : this.offered).map((file) =>
-      ownNames?.has(fromOf(file)) ? { ...file, own: true } : file,
-    );
+    // A restore's, each at the place its file was kept, which is how it's matched to its entry.
+    const asked = only && placesAsked(only, this.offered.map(fromOf));
+    const placed = asked
+      ? this.offered.flatMap((file) => {
+          const at = asked.get(fromOf(file));
+          if (at === undefined) return [];
+          const slash = at.lastIndexOf("/");
+          return [at === fromOf(file) ? file : { ...file, folder: slash < 0 ? null : at.slice(0, slash) }];
+        })
+      : this.offered;
+    const offered = placed.map((file) => (ownNames?.has(fromOf(file)) ? { ...file, own: true } : file));
     const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames });
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;

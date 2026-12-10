@@ -7008,6 +7008,8 @@
       "removeMissingOne": "Der Eintrag für {{name}} wird aus dem Modell entfernt. Die Datei selbst ist schon weg.",
       "removeMissingConfirm": "Einträge ohne Datei: {{count}}. Sie werden aus dem Modell entfernt.",
       "removedMissing": "Einträge entfernt: {{count}}",
+      "removeMissingKeeps": "Die Einträge der Dateien, auf denen das Modell beruht, bleiben, solange alle fehlen, damit die Bibliotheksreparatur sie neu holen kann.",
+      "keptMissing": "Für die Bibliotheksreparatur behalten: {{count}}",
       "restored": "Dateien wiederhergestellt: {{count}}",
       "notRestored": "Nicht wiederhergestellt ({{reason}}): {{names}}",
       "nothingToRestore": "Nichts mehr wiederherzustellen"

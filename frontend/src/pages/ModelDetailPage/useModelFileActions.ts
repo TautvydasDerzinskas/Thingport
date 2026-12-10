@@ -490,11 +490,14 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     async (fileIds?: string[], name?: string) => {
       if (missingBusy) return;
       const count = fileIds?.length ?? (print.supporting_files ?? []).filter((file) => file.missing).length;
+      // A model with no plates keeps the entries of what it stands on while all of it is missing.
+      const standing = !print.plates.length;
+      const asked = name
+        ? t("models:supporting.removeMissingOne", { name })
+        : t("models:supporting.removeMissingConfirm", { count });
       const ok = await confirm({
         title: t("models:supporting.removeMissingTitle"),
-        message: name
-          ? t("models:supporting.removeMissingOne", { name })
-          : t("models:supporting.removeMissingConfirm", { count }),
+        message: standing ? `${asked} ${t("models:supporting.removeMissingKeeps")}` : asked,
         confirmLabel: t("models:supporting.remove"),
         destructive: true,
       });
@@ -502,7 +505,11 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       setMissingBusy("remove");
       try {
         const answer = await printsApi.removeMissingFiles(print.id, fileIds);
-        showToast({ message: t("models:supporting.removedMissing", { count: answer.removed.length }) });
+        const removed = t("models:supporting.removedMissing", { count: answer.removed.length });
+        const kept = standing ? count - answer.removed.length : 0;
+        showToast({
+          message: kept > 0 ? `${removed}. ${t("models:supporting.keptMissing", { count: kept })}` : removed,
+        });
         await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
         // A removal whose answer was lost may have gone through, so the entries left are shown.
@@ -512,7 +519,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
         setMissingBusy(null);
       }
     },
-    [missingBusy, print.id, print.supporting_files, confirm, onUpdated, showToast, t, failed],
+    [missingBusy, print.id, print.supporting_files, print.plates, confirm, onUpdated, showToast, t, failed],
   );
 
   const reorderPlates = useCallback(

@@ -675,7 +675,11 @@ export async function refillFileRowIn(
     const { op } = begun;
     let placed: string;
     try {
-      const storagePath = await printFileStoragePathFor(print, { ...row, printFileId: row.id }, row.filename);
+      const storagePath = await printFileStoragePathFor(
+        print,
+        { ...row, printFileId: row.id, refill: true },
+        row.filename,
+      );
       placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
     } catch (err) {
       // A placement that couldn't be taken back may still sit at the row's place, where it would count as stored until
