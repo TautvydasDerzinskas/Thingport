@@ -104,6 +104,24 @@ describe("a model's missing supporting files", () => {
     expect(res.body.print.supporting_files.map((file: { filename: string }) => file.filename)).toEqual(["here.txt"]);
   });
 
+  it("answers the entries removed when the model can't be read after them", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["gone.txt", "here.txt"] });
+    lose(fileOf(model, "gone.txt"));
+    // The model's read once the removal is saved: its categories, read only there.
+    const reading = vi.spyOn(prisma.category, "findMany").mockRejectedValueOnce(new Error("database gone"));
+    try {
+      const res = await request(app).post(`/api/print/${model.print.id}/files/missing/remove`).set(owner.auth).send({});
+      expect(res.status).toBe(200);
+      expect(res.body.removed).toEqual([fileOf(model, "gone.txt").id]);
+      expect(res.body.print).toBeUndefined();
+      expect(res.body.print_error).toMatch(/read it again/);
+      expect(await prisma.printFile.count({ where: { id: fileOf(model, "gone.txt").id } })).toBe(0);
+    } finally {
+      reading.mockRestore();
+    }
+  });
+
   it("removes nothing when the disk can't answer for one of them", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["gone.txt", "unread.txt"] });

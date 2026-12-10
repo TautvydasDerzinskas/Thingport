@@ -199,8 +199,9 @@ The repair is also in **Models**, behind the cog on the panel on the left, under
 and says so when every model has its files.
 
 A model that still has its model files but lost some of its [supporting files](supporting-files.md#when-a-file-is-missing)
-isn't counted here: its page marks each missing one, and offers to fetch it again from the site that gave it, or to
-remove its entry.
+isn't counted here: its page marks each missing one, and offers to remove its entry. Only one a site gave, from a site
+that can give it again, can also be [fetched from it again](supporting-files.md#when-a-file-is-missing); one you added
+yourself can't.
 
 ## How much space it takes
 

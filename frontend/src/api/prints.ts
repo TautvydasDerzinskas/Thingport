@@ -1185,14 +1185,16 @@ export const printsApi = {
   },
 
   /** Fetches the model's missing supporting files again from the site that gave them, each into its own entry: those
-   *  `fileIds` names, else all of them. `left` says which didn't come back, and why. */
+   *  `fileIds` names, else all of them. `left` says which didn't come back, and why; `print_error` stands in for
+   *  `print` when the model couldn't be read after it. */
   restoreMissingFiles: async (
     printId: string,
     fileIds?: string[],
   ): Promise<{
     restored: string[];
     left: { name: string; reason: SkipReason; size: number | null }[];
-    print: Print;
+    print?: Print;
+    print_error?: string;
   }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/missing/restore`, {
       method: "POST",
@@ -1204,8 +1206,12 @@ export const printsApi = {
     return res.json();
   },
 
-  /** Removes the entries of the model's supporting files that are missing: those `fileIds` names, else all of them. */
-  removeMissingFiles: async (printId: string, fileIds?: string[]): Promise<{ removed: string[]; print: Print }> => {
+  /** Removes the entries of the model's supporting files that are missing: those `fileIds` names, else all of them;
+   *  `print_error` stands in for `print` when the model couldn't be read after it. */
+  removeMissingFiles: async (
+    printId: string,
+    fileIds?: string[],
+  ): Promise<{ removed: string[]; print?: Print; print_error?: string }> => {
     const res = await fetch(`${apiBase()}/print/${printId}/files/missing/remove`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),

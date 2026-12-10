@@ -1534,24 +1534,26 @@ export async function downloadLinkedModelFiles(
 
 /**
  * A model's site files fetched again, for a restore of the ones that are gone (services/siteFilesRestore.ts): only
- * those `wanted` names by where each was on the site (PrintFile.importedFrom), up to `limitBytes`, never the model's
- * own files. A provider that lists them (SourcedImport.listSiteFiles) is asked for those files alone; for one whose
- * zip held them the zip is downloaded again, which a site may count against the day's downloads, and the model files
- * it brings are let go -- but for a CAD file a zip with no mesh brought, the model's own file kept beside it, which comes
- * back with them. Each wanted file that isn't kept is in `skipped`, "fetch" when the site no longer has it. The caller
- * removes the kept files' temp files.
+ * those `wanted` names by where each was on the site (PrintFile.importedFrom), up to `limitBytes` -- but for the `own`
+ * ones, the CAD files a design with no mesh brought, which come back whatever the limit, however the site gives them
+ * now. A provider that lists them (SourcedImport.listSiteFiles) is asked for those files alone; for one whose zip held
+ * them the zip is downloaded again, which a site may count against the day's downloads, and the model files it brings
+ * are let go, but for the wanted CAD files: a zip with no mesh brings those as model files. Each wanted file that isn't
+ * kept is in `skipped`, "fetch" when the site no longer has it. The caller removes the kept files' temp files.
  */
 export async function fetchSiteFilesAgain(
   userId: string,
   model: { provider: ProviderId; externalId: string; url: string },
   wanted: ReadonlySet<string>,
   limitBytes: number,
+  own: ReadonlySet<string> = new Set(),
 ): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
-  const session = new SiteFilesSession(limitBytes, { only: wanted });
+  const session = new SiteFilesSession(limitBytes, { only: wanted, own });
   const impl = PROVIDERS[model.provider].sourcedImport;
   let downloaded: NewPlateInput[] = [];
   let tempPath: string | null = null;
   const files: KeptSiteFile[] = [];
+  const outside: SkippedFile[] = [];
   try {
     if (impl) {
       const auth = await impl.requireAuth(userId, model.externalId);
@@ -1593,14 +1595,20 @@ export async function fetchSiteFilesAgain(
       if (!wanted.has(beside.importedFrom!) || files.some((file) => file.importedFrom === beside.importedFrom))
         continue;
       const { size } = await fs.stat(input.tempFilePath);
+      // One that isn't the model's own is a site file like the rest, so it takes its share of the limit.
+      if (!own.has(beside.importedFrom!) && !session.reserve(size)) {
+        outside.push({ name: beside.importedFrom!, reason: "limit", size });
+        continue;
+      }
       files.push({ ...beside, importedFrom: beside.importedFrom!, size });
     }
     const kept = await session.collect();
     files.push(...kept.files);
+    const skipped = [...outside, ...kept.skipped];
     const got = new Set(files.map((file) => file.importedFrom));
-    const said = new Set(kept.skipped.map((file) => file.name));
+    const said = new Set(skipped.map((file) => file.name));
     const gone = [...wanted].filter((name) => !got.has(name) && !said.has(name));
-    return { files, skipped: [...kept.skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };
+    return { files, skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))] };
   } catch (err) {
     await disposeSiteFiles(files);
     throw err;
