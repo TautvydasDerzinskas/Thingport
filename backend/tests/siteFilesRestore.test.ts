@@ -228,11 +228,11 @@ describe("a model's missing supporting files", () => {
     await expectLibrary(owner, fileOf(model, "guide.pdf"));
   });
 
-  it("holds a CAD file a listing site offered to the limit, even beside a model with no plates", async () => {
+  it("holds a CAD file a listing site offered beside a model's 3D files to the limit", async () => {
     await setSiteFilesLimit("off");
     const owner = await kit.user();
-    // A script is never a plate, so the model stands on it; the CAD file was one of the Thing's other files.
-    const model = await kit.model(owner, { plates: ["box.scad"], supporting: ["design.f3d"] });
+    // The CAD file was one of the Thing's other files, beside its STL.
+    const model = await kit.model(owner, { plates: ["part.stl"], supporting: ["design.f3d"] });
     await fromThingiverse(model, ["design.f3d"]);
     lose(fileOf(model, "design.f3d"));
     const site = installFetch(() => undefined);

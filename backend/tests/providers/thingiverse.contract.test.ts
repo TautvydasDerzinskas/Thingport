@@ -344,6 +344,9 @@ describe("an NSFW Thing (#470)", () => {
         { filename: "design.f3d", role: "SUPPORTING", importedFrom: "design.f3d" },
       ]);
       expect(res.body.skipped_files).toMatchObject([{ name: "instructions.pdf", reason: "off" }]);
+      // And comes back as the model's own, the limit still Off.
+      ctx.stub("script-cad");
+      await expectSiteFilesRestored(ctx, print.id);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {
