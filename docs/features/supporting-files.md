@@ -53,8 +53,9 @@ each back in its own place, under the name and folder it had, within the limit a
 Thingiverse is asked for those files alone; the other sites hand them over in the model's zip, so a restore downloads
 the zip again, which the site may count against your downloads for the day. **Remove entries**, or **Remove** in a
 file's **⋮** menu, drops the entries instead. A model with no 3D files keeps the entries of the scripts or CAD files it
-stands on while every one of them is missing. A CAD file a site's zip brought comes back with **Restore from** here, and
-it doesn't count against the limit. A script comes back with [the repair](storage.md#when-the-files-are-gone).
+stands on while every one of them is missing. A CAD file that a site's zip brought as such a model's own comes back with
+**Restore from** here, whatever the limit; one beside a model's 3D files is one of the site's files like the rest, and
+counts against it. A script comes back with [the repair](storage.md#when-the-files-are-gone).
 
 ## Models you can generate again
 
