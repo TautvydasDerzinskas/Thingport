@@ -23,7 +23,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   grabcad: "not-yet",
   threedexport: "not-yet",
   youmagine: "offers",
-  redpah: "not-yet",
+  redpah: "offers",
   // The print-profile sites: what a profile, or a design's zip without one, brings beyond its first file.
   nexprint: "not-yet",
   crealitycloud: "not-yet",
@@ -49,6 +49,7 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   makerables: "listed",
   pinshape: "listed",
   youmagine: "listed",
+  redpah: "listed",
   makerworld: "zip",
   cults3d: "zip",
   toymakr3d: "zip",

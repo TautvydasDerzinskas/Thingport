@@ -109,7 +109,8 @@ export async function checkRedpahAuth(
   }
 }
 
-export type RedpahFile = { id: string; name: string };
+/** One of a model's files: its id, its name and its size in bytes, where the site says. */
+export type RedpahFile = { id: string; name: string; size: number | null };
 
 export type RedpahModelResolution = {
   meta: Partial<ImportedPageMetadata>;
@@ -200,7 +201,7 @@ export function redpahMetaFromDetail(model: Record<string, unknown>): RedpahMode
   const files = recordsOf(model.files).flatMap((file) => {
     const id = numericId(file.id);
     const name = str(file.original_filename);
-    return id && name ? [{ id, name }] : [];
+    return id && name ? [{ id, name, size: asCount(file.filesize) }] : [];
   });
   return {
     meta,
