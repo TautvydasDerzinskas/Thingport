@@ -145,6 +145,20 @@ const missingSchema = z.object({
   file_ids: z.array(z.string().min(1).max(100)).min(1).max(1000).optional(),
 });
 
+/** The model read after its missing files were dealt with, or `print_error` in its place: what was done is saved, and
+ *  a model that can't be read after it never takes that out of the answer. */
+async function printAfterMissing(
+  userId: string,
+  printId: string,
+): Promise<{ print: Awaited<ReturnType<typeof printOutById>> } | { print_error: string }> {
+  try {
+    return { print: await printOutById(userId, printId) };
+  } catch (error) {
+    log.warn("couldn't read a model after dealing with its missing files", { print: printId, error });
+    return { print_error: "That's saved, but the model couldn't be read after it; read it again" };
+  }
+}
+
 /** Fetches the model's missing site files again from the site that gave them, into their entries
  *  (siteFilesRestore.restoreMissingSiteFiles), and answers the model with what was restored and what was left. */
 router.post(
@@ -155,7 +169,7 @@ router.post(
     res.json({
       restored,
       left: left.map(({ name, reason, size }) => ({ name, reason, size: listedSize(size) })),
-      print: await printOutById(req.userId!, req.params.id),
+      ...(await printAfterMissing(req.userId!, req.params.id)),
     });
   }),
 );
@@ -166,7 +180,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { file_ids } = parseBody(missingSchema, req.body ?? {});
     const removed = await removeMissingSupportingFiles(req.userId!, req.params.id, file_ids);
-    res.json({ removed, print: await printOutById(req.userId!, req.params.id) });
+    res.json({ removed, ...(await printAfterMissing(req.userId!, req.params.id)) });
   }),
 );
 

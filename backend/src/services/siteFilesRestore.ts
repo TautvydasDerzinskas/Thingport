@@ -158,21 +158,20 @@ async function restoreWanted(
     { provider: print.provider, externalId: print.sourceExternalId, url: print.url },
     new Set(asking.map((row) => row.importedFrom!)),
     Math.max(left, 0),
+    new Set(asking.filter((row) => own.has(row.id)).map((row) => row.importedFrom!)),
   );
+  const restored: string[] = [];
   try {
-    const restored = await withModel(printId, "restore-site-files", async (lane) => {
-      const done: string[] = [];
+    await withModel(printId, "restore-site-files", async (lane) => {
       // Read again in the model's turn: an entry removed, renamed or filled while the site was asked isn't one to fill.
       const rows = await prisma.printFile.findMany({ where: { printId, id: { in: wanted.map((row) => row.id) } } });
       for (const file of fetched.files) {
-        const row = rows.find((one) => one.importedFrom === file.importedFrom && !done.includes(one.id));
+        const row = rows.find((one) => one.importedFrom === file.importedFrom && !restored.includes(one.id));
         if (!row || row.storagePath === PENDING_STORAGE_PATH || (await printFileThere(row, "missing.look"))) continue;
         await refillFileRowIn(lane, userId, printId, row, file.tempFilePath, file.mime);
-        done.push(row.id);
+        restored.push(row.id);
       }
-      return done;
     });
-    if (restored.length) forgetMissingFilesScan(userId);
     log.info("restored a model's site files", {
       print: printId,
       restored: restored.length,
@@ -180,6 +179,8 @@ async function restoreWanted(
     });
     return { restored, left: [...outside, ...fetched.skipped] };
   } finally {
+    // Those filled before a later one failed are back too, and may be what the model stands on.
+    if (restored.length) forgetMissingFilesScan(userId);
     await disposeSiteFiles(fetched.files);
   }
 }

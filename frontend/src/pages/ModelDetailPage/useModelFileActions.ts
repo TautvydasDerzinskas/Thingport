@@ -470,7 +470,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       setMissingBusy("restore");
       try {
         const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
-        onUpdated(answer.print);
+        onUpdated(await modelAfter(print.id, answer));
         showToast(restoredToastText(answer, t));
       } catch (error) {
         // A restore the gateway gave up waiting for goes on, so what's back already is shown.
@@ -501,9 +501,11 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       setMissingBusy("remove");
       try {
         const answer = await printsApi.removeMissingFiles(print.id, fileIds);
-        onUpdated(answer.print);
+        onUpdated(await modelAfter(print.id, answer));
         showToast({ message: t("models:supporting.removedMissing", { count: answer.removed.length }) });
       } catch (error) {
+        // A removal whose answer was lost may have gone through, so the entries left are shown.
+        if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);
         failed(error);
       } finally {
         setMissingBusy(null);

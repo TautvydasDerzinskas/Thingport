@@ -43,6 +43,9 @@ export type OfferedFile = {
   size?: number | null;
   /** The folder it's in on the site. */
   folder?: string | null;
+  /** The model's own file, asked for again only by a restore: a CAD file a design with no mesh brought, which its
+   *  import kept whatever the limit, and so does the restore. */
+  own?: boolean;
 };
 
 /** An entry of a zip the import downloaded, beside the model's own files in it: offered by the import's zip path, never
@@ -123,6 +126,15 @@ export function planSiteFiles(
     const filename = keptFileName(normalizeFileName(file.name), folder);
     const kind = kindOfStored(filename);
     const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
+    const key = `${folder ?? ""}/${filename}`.toLowerCase();
+    if (file.own) {
+      if (names.has(key)) skip("same-name");
+      else {
+        names.add(key);
+        fetch.push({ ...file, filename, folderKept: folder, picture: false, from: fromOf(file) });
+      }
+      continue;
+    }
     if (isJunk(filename) || fromSiteOf(kind, { catalogue }) === "skip") {
       skip("kind");
       continue;
@@ -131,7 +143,6 @@ export function planSiteFiles(
       skip("off");
       continue;
     }
-    const key = `${folder ?? ""}/${filename}`.toLowerCase();
     if (names.has(key)) {
       skip("same-name");
       continue;
@@ -275,12 +286,24 @@ export class SiteFilesSession {
   /** The zips whose entries are offered, kept until the session is disposed. */
   private readonly held: string[] = [];
 
+  /** Taken from the limit before `collect` (reserve). */
+  private reserved = 0;
+
   /** `only`: where on the site the files to keep were (PrintFile.importedFrom), for a restore of a model's missing ones;
-   *  any other file offered is passed over without a word. */
+   *  any other file offered is passed over without a word. `own`: which of those are the model's own (OfferedFile.own),
+   *  whichever way the site offers them. */
   constructor(
     readonly limitBytes: number,
-    private readonly options: { catalogue?: boolean; only?: ReadonlySet<string> } = {},
+    private readonly options: { catalogue?: boolean; only?: ReadonlySet<string>; own?: ReadonlySet<string> } = {},
   ) {}
+
+  /** Takes `bytes` from the limit for a site file kept some other way (a restore's CAD file that came out of the zip
+   *  as a model file); false, taking nothing, when they don't fit. */
+  reserve(bytes: number): boolean {
+    if (this.reserved + bytes > Math.min(this.limitBytes, IMPORT_MAX_BYTES)) return false;
+    this.reserved += bytes;
+    return true;
+  }
 
   /** What the provider lists beside the model's files; the import decides what of it to keep. */
   offer = (files: readonly OfferedFile[]): void => {
@@ -312,13 +335,15 @@ export class SiteFilesSession {
     taken?: readonly { filename: string; folder?: string | null }[];
     gallery?: readonly { url: string; filename: string }[];
   } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
-    const budget = new SiteFilesBudget(Math.min(this.limitBytes, IMPORT_MAX_BYTES));
+    const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
     const takenNames = new Set(
       taken.map((file) => `${normalizeFolder(file.folder) ?? ""}/${normalizeFileName(file.filename)}`.toLowerCase()),
     );
-    const { only, catalogue } = this.options;
-    const offered = only ? this.offered.filter((file) => only.has(fromOf(file))) : this.offered;
+    const { only, catalogue, own: ownNames } = this.options;
+    const offered = (only ? this.offered.filter((file) => only.has(fromOf(file))) : this.offered).map((file) =>
+      ownNames?.has(fromOf(file)) ? { ...file, own: true } : file,
+    );
     const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames });
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
@@ -330,12 +355,14 @@ export class SiteFilesSession {
     for (const file of fetch) {
       const skip = (reason: SkipReason, size: number | null = file.size ?? null) =>
         skipped.push({ name: file.from, reason, size });
+      // The model's own file is held to an import's size, never to the limit.
+      const own = file.own === true;
       // The size it was planned at is what's held for it until it comes; then the size it came at is.
-      const planned = file.size ?? 0;
+      const planned = own ? 0 : (file.size ?? 0);
       budget.giveBack(planned);
       // One read from a zip already here costs no download, and has no site to turn it away or wait for.
       const inZip = "zip" in file;
-      if (files.length >= SITE_FILES_MAX_COUNT || (!inZip && downloadLeft <= 0) || budget.left <= 0) {
+      if (!own && (files.length >= SITE_FILES_MAX_COUNT || (!inZip && downloadLeft <= 0) || budget.left <= 0)) {
         skip("limit");
         continue;
       }
@@ -343,9 +370,16 @@ export class SiteFilesSession {
         skip("fetch");
         continue;
       }
+      const room = own ? IMPORT_MAX_BYTES : budget.left;
       const got = inZip
-        ? await fromZip(file.zip, file.entry, file.filename, file.size, budget.left)
-        : await fetchOptional(file.url, file.filename, Math.min(budget.left, downloadLeft), timeLeft(), downloads.read);
+        ? await fromZip(file.zip, file.entry, file.filename, file.size, room)
+        : await fetchOptional(
+            file.url,
+            file.filename,
+            own ? room : Math.min(room, downloadLeft),
+            timeLeft(),
+            own ? undefined : downloads.read,
+          );
       if (got === "blocked") blocked = true;
       if (got === "limit") {
         skip("limit");
@@ -367,7 +401,7 @@ export class SiteFilesSession {
           continue;
         }
       }
-      budget.take(got.bytes);
+      if (!own) budget.take(got.bytes);
       files.push({
         tempFilePath: got.path,
         filename: file.filename,

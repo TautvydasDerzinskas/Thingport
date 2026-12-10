@@ -64,13 +64,16 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   where they were, from the site that gave them, each stored into its own entry (`refillFileRowIn`), which keeps its
   id, name and folder: a site that lists its files is asked for those alone (`SourcedImport.listSiteFiles`), and a zip
   site's zip is downloaded again, the model files it brings let go (`SITE_FILES_RESTORE` says which), within the admin's
-  limit less what the model keeps of its site's files. A CAD file a zip with no mesh brought is the model's own: it
-  comes back whatever the limit and doesn't count against it, as at its import. One restore of a model runs at a time
+  limit less what the model keeps of its site's files. A CAD file a zip with no mesh brought is the model's own while
+  the model has no mesh or laser plate: it comes back whatever the limit and doesn't count against it, as at its
+  import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files it counts against the
+  limit like the rest, even when the zip brings it as a model file (`reserve`). One restore of a model runs at a time
   (a second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries,
   stops before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on
   when all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts`,
-  `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD file", "leaves nothing", "one model at a
-  time") and each zip or listing site's contract test (`expectSiteFilesRestored`).
+  `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
+  mesh in it now", "leaves nothing", "one model at a time") and each zip or listing site's contract test
+  (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
