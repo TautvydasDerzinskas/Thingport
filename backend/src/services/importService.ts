@@ -1208,10 +1208,12 @@ async function importSourced(
     }
     if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
     // A folder every file shares says nothing of which is which.
+    const folders = downloaded.map((input) => input.folder);
+    const lost = folderLevels(folders[0]).slice(0, sharedTopLevels(folders));
     downloaded = withoutSharedTop(downloaded);
     // Outside mapError: a site file that doesn't come is left out, and never reads as the provider refusing the import.
     try {
-      kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
+      kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages, lost });
     } catch (err) {
       log.warn("couldn't keep a site's other files", { provider: source.provider, model: source.externalId, err });
     }
@@ -1577,6 +1579,8 @@ export async function fetchSiteFilesAgain(
             ...IMPORT_KIT,
             downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
               downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? session : undefined, options),
+            // What it offers outside a zip (MyMiniFactory's library files) as well.
+            offerFiles: session.offer,
           });
         } catch (err) {
           throw await impl.mapError(userId, err, auth);

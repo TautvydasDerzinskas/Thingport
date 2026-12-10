@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { isMyminifactoryFileHost } from "../../src/providers/myminifactory/api";
 import { setMyminifactoryApiKey } from "../../src/providers/myminifactory/apiKey";
 import { getMyminifactoryConnection, setUserMyminifactoryCookie } from "../../src/providers/myminifactory/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   assertThat,
   binary,
@@ -39,17 +44,23 @@ const SIGNED_ZIP = "https://dl4.myminifactory.com/object-assets/test/generated-z
 
 /** `model`: "free", the object above; "login-only", the same one with archives whose Download button sends a visitor to
  *  sign in, so they come from the user's library. "rejected": MyMiniFactory sends the library's calls to its sign-in,
- *  as for a session it no longer takes. */
+ *  as for a session it no longer takes; "pdf-only" and "cad": its free archive holds only a PDF, or a CAD file and a
+ *  PDF. */
 function handlerFor(scenario: string, model: "free" | "login-only" = "free"): FetchHandler {
   return async ({ url, headers }) => {
     if (isMyminifactoryFileHost(url.hostname)) {
-      const part = url.pathname.match(/\/extracted-files\/(\d+)\.stl$/);
-      if (part) return binary(stl(part[1]));
+      const part = url.pathname.match(/\/extracted-files\/(\d+)\.(\w+)$/);
+      if (part) return binary(part[2] === "stl" ? stl(part[1]) : Buffer.from(`%PDF-1.4 part ${part[1]}`));
+      const readme = { "skull/readme.pdf": Buffer.from("%PDF-1.4 fake") };
+      if (scenario === "pdf-only") return binary(await zip("myminifactory-pdf-only", readme));
+      if (scenario === "cad") {
+        return binary(await zip("myminifactory-cad", { "skull/skull.f3d": Buffer.from("fusion design"), ...readme }));
+      }
       return binary(
         await zip("myminifactory-skull", {
           "skull/skull.stl": stl("skull"),
           "skull/moustache.stl": stl("moustache"),
-          "skull/readme.pdf": Buffer.from("%PDF-1.4 fake"),
+          ...readme,
         }),
       );
     }
@@ -96,6 +107,7 @@ function handlerFor(scenario: string, model: "free" | "login-only" = "free"): Fe
               extractedFiles: [
                 { id: 901, path: "Skull/skull.stl", size: "100" },
                 { id: 903, path: "Skull/moustache.stl", size: "100" },
+                { id: 905, path: "Skull/guide.pdf", size: "100" },
               ],
             },
           ],
@@ -104,8 +116,10 @@ function handlerFor(scenario: string, model: "free" | "login-only" = "free"): Fe
         });
       }
       const contents = path.match(/^\/api\/data-library\/archive-file-contents\/(\d+)\/download$/);
-      if (contents)
-        return redirect(`https://dl4.myminifactory.com/object-assets/test/extracted-files/${contents[1]}.stl`);
+      if (contents) {
+        const ext = contents[1] === "905" ? "pdf" : "stl";
+        return redirect(`https://dl4.myminifactory.com/object-assets/test/extracted-files/${contents[1]}.${ext}`);
+      }
     }
     return undefined;
   };
@@ -197,6 +211,52 @@ describe("MyMiniFactory specifics", () => {
     expect(res.body.code).toBeUndefined();
     expect(res.body.detail).toMatch(/downloads only when signed in/);
     expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("keeps what a free archive holds beside the design, and gives it back from the archive once lost", async () => {
+    await setMyminifactoryApiKey(API_KEY);
+    ctx.install(handlerFor("ok"));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "readme.pdf", folder: null, role: "SUPPORTING", importedFrom: "readme.pdf" },
+    ]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("keeps a library's other files beside the model, where its files went, and gives them back", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.install(handlerFor("ok", "login-only"));
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    // The model's files lost the archive's folder, and so does the guide; where it was in the library stays.
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "guide.pdf", folder: null, role: "SUPPORTING", importedFrom: "Skull/guide.pdf" },
+    ]);
+    expect(stub.calls.filter((call) => call.url.pathname.endsWith("/905/download"))).toHaveLength(1);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("answers a free archive of nothing a model can be made of as that, never asking for a sign-in", async () => {
+    await setMyminifactoryApiKey(API_KEY);
+    const stub = ctx.install(handlerFor("pdf-only"));
+    const res = await ctx.importUrl();
+    expectStatus(res, 400);
+    expect(res.body.detail).toMatch(/no model files/);
+    expect(stub.calls.filter((call) => call.url.pathname.startsWith(LIBRARY))).toEqual([]);
+  });
+
+  it("makes a free archive of a CAD file and no mesh a model with no plates, standing on it", async () => {
+    await setMyminifactoryApiKey(API_KEY);
+    ctx.install(handlerFor("cad"));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    expect(res.body.plates).toEqual([]);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["readme.pdf", "readme.pdf"],
+      ["skull.f3d", "skull.f3d"],
+    ]);
   });
 
   it("answers a session MyMiniFactory turns down with the session code, and marks it expired", async () => {

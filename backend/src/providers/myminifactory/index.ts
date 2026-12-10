@@ -9,6 +9,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { HttpError } from "../../utils/fileUtils";
 import { maybeSleep } from "../../utils/concurrency";
 import { joinFolders } from "../../utils/fileFolder";
@@ -30,6 +31,7 @@ import {
   isMyminifactoryFileHost,
   listMyminifactoryLibraryFiles,
   MyminifactoryAuthError,
+  type MyminifactoryLibraryFile,
   MyminifactoryRateLimitError,
   MyminifactorySessionExpiredError,
   parseMyminifactoryCollectionUrl,
@@ -53,10 +55,48 @@ const FILE_DELAY_MS = 500;
 
 type MyminifactoryObject = ResolvedModel & { paid: boolean; archives: boolean };
 
-/** One signed MyMiniFactory download, unpacked into model files when it's a zip. */
-async function downloadFile(url: string, kit: ImportKit, suggestedName?: string): Promise<NewPlateInput[]> {
+/** One signed MyMiniFactory download, unpacked into model files when it's a zip, what else it holds offered as the
+ *  site's other files (in `folder`, where its files go). */
+async function downloadFile(
+  url: string,
+  kit: ImportKit,
+  suggestedName?: string,
+  folder: string | null = null,
+): Promise<NewPlateInput[]> {
   const name = suggestedName ?? decodeURIComponent(new URL(url).pathname.split("/").pop() || "myminifactory-file");
-  return (await kit.downloadSignedFile({ url, name }, isMyminifactoryFileHost, BLOCKED)) ?? [];
+  return (
+    (await kit.downloadSignedFile({ url, name }, isMyminifactoryFileHost, BLOCKED, { others: true, folder })) ?? []
+  );
+}
+
+/** Whether a model can be made of `name` (K3): a mesh or laser file, a script, a zip of them, or, with none of those,
+ *  a CAD or sliced file. */
+const standsAlone = (kit: ImportKit) => (name: string) =>
+  kit.isImportableFile(name) || kit.isOwnWithoutMesh(name) || path.extname(name).toLowerCase() === ".zip";
+
+/** What a library listing's model stands on: its mesh files, scripts and zips; with no mesh file or zip among them,
+ *  its CAD, sliced and script files. */
+function ownLibraryFiles(files: readonly MyminifactoryLibraryFile[], kit: ImportKit): MyminifactoryLibraryFile[] {
+  const isZip = (name: string) => path.extname(name).toLowerCase() === ".zip";
+  const design = files.filter((file) => kit.isImportableFile(file.name) || isZip(file.name));
+  if (design.some((file) => kit.isModelFile(file.name) || isZip(file.name))) return design;
+  return files.filter((file) => kit.isOwnWithoutMesh(file.name));
+}
+
+/** Library files offered as the site's other files, each one's signed link asked for only once it's planned. */
+function libraryOffers(files: readonly MyminifactoryLibraryFile[], cookie: string): OfferedFile[] {
+  const sign: LinkSigner = async (planned) => {
+    const links = new Map<OfferedFile, string>();
+    for (const offer of planned) {
+      const file = files.find((one) => one.path === offer.id);
+      if (!file) continue;
+      await maybeSleep(FILE_DELAY_MS);
+      const url = await resolveMyminifactoryLibraryDownload(file.path, cookie).catch(() => null);
+      if (url) links.set(offer, url);
+    }
+    return links;
+  };
+  return files.map((file) => ({ name: file.name, url: sign, id: file.path, folder: file.folder ?? null }));
 }
 
 const ARCHIVE_FAILED = "MyMiniFactory didn't hand over one of this model's archives. Try the import again in a while.";
@@ -87,6 +127,7 @@ async function downloadFreeArchives(objectId: string, kit: ImportKit): Promise<N
         { url: download.url, name: archive.name },
         isMyminifactoryFileHost,
         BLOCKED,
+        { others: true, folder },
       );
       if (inputs === null) throw new HttpError(502, ARCHIVE_FAILED);
       downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(folder, input.folder) })));
@@ -95,9 +136,8 @@ async function downloadFreeArchives(objectId: string, kit: ImportKit): Promise<N
     await discard();
     throw err;
   }
-  if (downloaded.some((input) => kit.isModelFile(input.filename))) return downloaded;
-  await discard();
-  return null;
+  // Anyone's to download and downloaded: what's in them is all there is, whether or not a model can be made of it.
+  return downloaded;
 }
 
 /** Whether `err` says MyMiniFactory is turning requests away for now, which holds for the user's library too. */
@@ -120,11 +160,9 @@ async function downloadFromLibrary(
         : `This MyMiniFactory model downloads only when signed in. ${CONNECT}`,
     );
   }
-  // Scripts come too, so a model published with the .scad it was generated from arrives generative.
-  const isWanted = (name: string) => kit.isImportableFile(name) || path.extname(name).toLowerCase() === ".zip";
   const downloaded: NewPlateInput[] = [];
   try {
-    const files = await listMyminifactoryLibraryFiles(objectId, cookie, isWanted);
+    const files = await listMyminifactoryLibraryFiles(objectId, cookie, standsAlone(kit));
     if (!files) {
       throw new HttpError(
         403,
@@ -133,22 +171,38 @@ async function downloadFromLibrary(
           : "MyMiniFactory doesn't let your account download this model.",
       );
     }
-    for (const file of files) {
+    // Scripts come too, so a model published with the .scad it was generated from arrives generative.
+    const own = ownLibraryFiles(files, kit);
+    for (const file of own) {
       await maybeSleep(FILE_DELAY_MS);
       const url = await resolveMyminifactoryLibraryDownload(file.path, cookie);
-      if (url) {
-        const inputs = await downloadFile(url, kit, file.name);
-        downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(file.folder, input.folder) })));
+      if (!url) continue;
+      if (!kit.isImportableFile(file.name) && path.extname(file.name).toLowerCase() !== ".zip") {
+        // A CAD or sliced file of a design with no mesh, as it is.
+        const got = await kit.downloadFile(url, file.name);
+        if (got && "rateLimited" in got) throw new HttpError(429, BLOCKED);
+        if (got) downloaded.push({ ...got.input, folder: file.folder ?? null });
+        continue;
       }
+      const inputs = await downloadFile(url, kit, file.name, file.folder ?? null);
+      downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(file.folder, input.folder) })));
     }
     if (!downloaded.length && files.length) {
       throw new HttpError(
         400,
-        files.every((file) => !isWanted(file.name))
+        !own.length
           ? "This model's files are in an archive Thingport can't open (such as RAR), and MyMiniFactory hasn't unpacked it."
           : "Couldn't download this model's files from your MyMiniFactory library. Try again later.",
       );
     }
+    // Its other files -- instructions, renders, the parts no slicer takes -- for the import to keep within its limit.
+    const kept = new Set(own);
+    kit.offerFiles(
+      libraryOffers(
+        files.filter((file) => !kept.has(file)),
+        cookie,
+      ),
+    );
     return downloaded;
   } catch (err) {
     await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));

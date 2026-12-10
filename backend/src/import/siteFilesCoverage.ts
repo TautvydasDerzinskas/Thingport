@@ -18,7 +18,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   thangs: "offers",
   makerables: "offers",
   pinshape: "offers",
-  myminifactory: "not-yet",
+  myminifactory: "offers",
   cgtrader: "not-yet",
   grabcad: "not-yet",
   threedexport: "not-yet",
@@ -54,4 +54,5 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   pixup3d: "zip",
   fab365: "zip",
   thangs: "zip",
+  myminifactory: "zip",
 };

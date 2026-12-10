@@ -16,7 +16,7 @@ import { rawFetch } from "../services/guardedFetch";
 import { sha256OfRegularFile } from "../services/fileReuse";
 import { extractArchiveEntryToFile } from "../utils/archiveReader";
 import type { NewModelFile } from "../services/printCreation";
-import { normalizeFolder } from "../utils/fileFolder";
+import { folderLevels, normalizeFolder } from "../utils/fileFolder";
 import { guessMimeFromPath, HttpError } from "../utils/fileUtils";
 
 // A site's other files: what it lists beside the model's own -- instructions, documents, drawings, pictures not in
@@ -118,6 +118,14 @@ function fromOf(file: Offer): string {
   return folder ? `${folder}/${file.name}` : file.name;
 }
 
+/** `folder` without the leading levels it shares with `lost`. */
+function withoutLost(folder: string | null | undefined, lost: readonly string[]): string | null {
+  const levels = folderLevels(normalizeFolder(folder));
+  let shared = 0;
+  while (shared < lost.length && levels[shared] === lost[shared]) shared++;
+  return normalizeFolder(levels.slice(shared));
+}
+
 /**
  * Which offered files to fetch, in the order the site lists them, before any is asked for: each by the name and
  * folder it will be kept under, so two of one name, or one named as a plate (`taken`, lower case "folder/name"), are
@@ -127,13 +135,19 @@ function fromOf(file: Offer): string {
 export function planSiteFiles(
   offered: readonly Offer[],
   budget: SiteFilesBudget,
-  { catalogue = false, taken = new Set<string>() }: { catalogue?: boolean; taken?: ReadonlySet<string> } = {},
+  {
+    catalogue = false,
+    taken = new Set<string>(),
+    lost = [],
+  }: { catalogue?: boolean; taken?: ReadonlySet<string>; lost?: readonly string[] } = {},
 ): { fetch: Planned[]; skipped: SkippedFile[] } {
   const fetch: Planned[] = [];
   const skipped: SkippedFile[] = [];
   const names = new Set(taken);
   for (const file of offered) {
-    const folder = normalizeFolder(file.folder);
+    // A listed file goes where the model's files went, losing the folders they lost as far as it sits in them; a zip's
+    // entries are placed so already (importService's otherZipEntries). Where it was on the site stays as it was.
+    const folder = "zip" in file ? normalizeFolder(file.folder) : withoutLost(file.folder, lost);
     const filename = keptFileName(normalizeFileName(file.name), folder);
     const kind = kindOfStored(filename);
     const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
@@ -336,15 +350,18 @@ export class SiteFilesSession {
   /**
    * Fetches what fits, in the order offered, up to SITE_FILES_MAX_COUNT files and SITE_FILES_DOWNLOAD_FACTOR times the
    * limit downloaded. `taken`: the model files' names ("folder/name", any case), which a site
-   * file of the same name doesn't take. `gallery`: the model's gallery photos, which a site picture copying one
+   * file of the same name doesn't take. `lost`: the folders every one of the model's files was in, which they lost
+   * (withoutSharedTop), as levels. `gallery`: the model's gallery photos, which a site picture copying one
    * byte for byte doesn't repeat (D4-I); they're only fetched when a site picture is kept, to compare.
    */
   async collect({
     taken = [],
     gallery = [],
+    lost = [],
   }: {
     taken?: readonly { filename: string; folder?: string | null }[];
     gallery?: readonly { url: string; filename: string }[];
+    lost?: readonly string[];
   } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
     const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
@@ -355,7 +372,7 @@ export class SiteFilesSession {
     const offered = (only ? this.offered.filter((file) => only.has(fromOf(file))) : this.offered).map((file) =>
       ownNames?.has(fromOf(file)) ? { ...file, own: true } : file,
     );
-    const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames });
+    const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames, lost });
     const files: KeptSiteFile[] = [];
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
