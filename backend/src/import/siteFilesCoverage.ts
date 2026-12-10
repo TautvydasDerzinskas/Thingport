@@ -15,7 +15,7 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   fab365: "offers",
   // The sites that list a design's files one by one.
   printables: "offers",
-  thangs: "not-yet",
+  thangs: "offers",
   makerables: "offers",
   pinshape: "offers",
   myminifactory: "not-yet",
@@ -53,4 +53,5 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   toymakr3d: "zip",
   pixup3d: "zip",
   fab365: "zip",
+  thangs: "zip",
 };
