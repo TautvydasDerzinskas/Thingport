@@ -278,6 +278,13 @@ describe("its other files", () => {
     expect(await ctx.prints()).toHaveLength(0);
   });
 
+  it("fails the import when its model file doesn't come, rather than keep the model as its CAD file alone", async () => {
+    await connect(ctx.userId);
+    ctx.install(handlerFor("ok", { files: ["Lotus.stl", "Lotus.f3d", "Manual.pdf"], broken: ["Lotus.stl"] }));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
   it("remembers a CAD file the model stands on by its name as listed, which a restore finds it by", async () => {
     await connect(ctx.userId);
     const files = ["Cafe\u0301.3dm", "Manual.pdf"];

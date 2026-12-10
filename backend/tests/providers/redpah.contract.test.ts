@@ -221,6 +221,22 @@ describe("its other files", () => {
     ]);
   });
 
+  it("stands on the first of two CAD files of one name, which a restore asks for, leaving the other out", async () => {
+    const files = [
+      { id: 9006, original_filename: "plug.f3d", ext: "f3d", filesize: 200 },
+      { id: 9007, original_filename: "plug.f3d", ext: "f3d", filesize: 300 },
+    ];
+    const stub = ctx.install(handlerFor("ok", { free: { files } }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["plug.f3d", "plug.f3d"],
+    ]);
+    expect(res.body.skipped_files).toMatchObject([{ name: "plug.f3d", reason: "same-name" }]);
+    expect(stub.callsTo("api.redpah.com").filter((call) => call.url.pathname.endsWith("/download"))).toHaveLength(1);
+  });
+
   it("gives lost ones back by asking for those files alone", async () => {
     ctx.install(handlerFor("ok", { free: { files: withOthers() } }));
     expectStatus(await ctx.importUrl(), 200);

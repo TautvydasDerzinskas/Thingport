@@ -313,10 +313,14 @@ describe("one import's site files", () => {
     }
   });
 
-  it("leaves a site's files out when their links don't come in the import's time", async () => {
+  it("leaves a site's files out when their links don't come in the import's time, telling the signer so", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
-      const sign: LinkSigner = () => new Promise(() => undefined);
+      const signals: AbortSignal[] = [];
+      const sign: LinkSigner = (_files, { signal }) => {
+        signals.push(signal);
+        return new Promise(() => undefined);
+      };
       const session = new SiteFilesSession(siteFilesLimitBytes(100));
       session.offer([
         { name: "a.pdf", url: sign },
@@ -330,6 +334,9 @@ describe("one import's site files", () => {
         ["a.pdf", "fetch"],
         ["b.pdf", "fetch"],
       ]);
+      // Asked once, for both, and told when the time ran out, so one asking file by file stops.
+      expect(signals).toHaveLength(1);
+      expect(signals[0].aborted).toBe(true);
     } finally {
       vi.useRealTimers();
     }

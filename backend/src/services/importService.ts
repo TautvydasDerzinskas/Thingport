@@ -1496,6 +1496,9 @@ export async function downloadSourcedModelFiles(
   } catch (err) {
     throw await impl.mapError(userId, err, auth);
   }
+  // Placed as the import placed them, over every file that came, CAD files included: one gone from beside the plates
+  // mustn't move them up a folder.
+  downloaded = withoutSharedTop(downloaded);
   // A CAD file is never a plate: one a design with no mesh brought comes back with a restore of the model's site files
   // (siteFilesRestore.ts), as one from a site's zip does.
   const cad = downloaded.filter((input) => kindOfStored(input.filename) === "cad");
@@ -1504,7 +1507,7 @@ export async function downloadSourcedModelFiles(
   if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
   const profiles = profileDetailsOf(resolved.profiles ?? [], { names: impl.profiles?.namedAlike ?? true });
   return {
-    inputs: nameInputsApart(withoutSharedTop(downloaded), profiles.titles),
+    inputs: nameInputsApart(downloaded, profiles.titles),
     coverImageUrl: resolved.meta.previewImageUrl ?? null,
     galleryImages: resolved.galleryImages,
     profiles,

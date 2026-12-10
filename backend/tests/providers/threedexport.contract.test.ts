@@ -96,6 +96,8 @@ type State = {
   before?: { path: RegExp; run: () => Promise<void> };
   /** The model page's downloads, edited: to leave a format out, or add one. */
   page?: (html: string) => string;
+  /** A format whose zip holds only a readme. */
+  hollow?: string;
 };
 
 function handlerFor(scenario: string, state: State = {}): FetchHandler {
@@ -123,6 +125,8 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
     if (state.before?.path.test(url.pathname)) await state.before.run();
     if (url.hostname === "netrinofiles.s3.amazonaws.com") {
       const format = url.pathname.match(/3dexport_elephant(\w+)_/)?.[1] ?? "stl";
+      if (format === state.hollow)
+        return binary(await zip(`3dexport:${format}:hollow`, { "readme.txt": Buffer.from("Hi\n") }));
       return binary(
         await zip(`3dexport:${format}`, { [`Elephant.${format.toUpperCase()}`]: stl(`elephant-${format}`) }),
       );
@@ -559,6 +563,15 @@ describe("3DExport's other files", () => {
     expect(nfs(stub)).toEqual(["x_t", "dxf", "svg"]);
     ctx.install(handlerFor("ok", { page: cadOnly }));
     await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("fails the import when its CAD format's zip brings nothing, rather than keep the model without it", async () => {
+    await connect(ctx.userId);
+    const cadOnly = (page: string) =>
+      page.replace(/STEP \(\.step\)|Stereolithography \(\.stl\)/g, "Autodesk FBX (.fbx)");
+    ctx.install(handlerFor("ok", { page: cadOnly, hollow: "x_t" }));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 });
 

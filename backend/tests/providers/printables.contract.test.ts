@@ -60,7 +60,9 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
 /** The lists the recorded model has in place of its own, by scenario: "files" lists a CAD file beside its 3MF, a
  *  G-code whose id is the 3MF's (ids repeat across lists) and a document; "cad" is a design of only a CAD file, in a
  *  folder, beside the document, and "untidy" the same with its folder typed untidily; "nomesh" a CAD file and a script
- *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file. */
+ *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file, and
+ *  "slicedbroken" the same, its 3MF's link leading nowhere; "cadtwice" two CAD files of one name in one folder; "apart"
+ *  a CAD file and a G-code, each in a folder of its own. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -89,6 +91,21 @@ const LISTS: Record<string, Lists> = {
       { id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 },
     ],
     gcodes: [],
+    slas: [],
+    otherFiles: [],
+  },
+  cadtwice: {
+    stls: [
+      { id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 },
+      { id: "7449064", name: "hinge.f3d", folder: "CAD", fileSize: 2048 },
+    ],
+    gcodes: [],
+    slas: [],
+    otherFiles: [GUIDE],
+  },
+  apart: {
+    stls: [{ id: "7449062", name: "hinge.f3d", folder: "CAD", fileSize: 2048 }],
+    gcodes: [{ id: FILE_ID, name: "hinge_PLA.gcode", folder: "GCODE", fileSize: 4096 }],
     slas: [],
     otherFiles: [],
   },
@@ -130,6 +147,7 @@ function linksFor(lists: Lists, asked: { fileType: string; ids: string[] }[]) {
 function handlerFor(scenario: string): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname === "files.printables.com") {
+      if (scenario === "slicedbroken" && url.pathname.endsWith(".gcode.3mf")) return text("Not found", 404);
       return url.pathname.endsWith(".3mf")
         ? binary(await threeMf(url.pathname))
         : binary(Buffer.from(`bytes of ${url.pathname}\n`));
@@ -145,7 +163,7 @@ function handlerFor(scenario: string): FetchHandler {
       if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
       assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
-      const lists = LISTS[scenario];
+      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
       if (lists) return json(linksFor(lists, asked.files as { fileType: string; ids: string[] }[]));
       assertThat(
         JSON.stringify(asked.files) === JSON.stringify([{ fileType: "stl", ids: [FILE_ID] }]),
@@ -167,7 +185,7 @@ function handlerFor(scenario: string): FetchHandler {
       assertThat(asked.id === MODEL_ID, "the model is asked by its id");
       if (scenario === "missing") return json({ data: { print: null } });
       const recorded = loadFixture("printables", "model");
-      const lists = LISTS[scenario];
+      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
       return json(lists ? { data: { print: { ...recorded.data.print, ...lists } } } : recorded);
     }
     return undefined;
@@ -340,6 +358,42 @@ describe("its other files", () => {
     expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
       ["hinge.f3d", "CAD/hinge.f3d"],
     ]);
+  });
+
+  it("fails the import when a sliced 3MF the model stands on doesn't come, rather than keep its CAD file alone", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("slicedbroken");
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("stands on the first of two CAD files at one place, which a restore asks for, leaving the other out", async () => {
+    await spec.connect(ctx.userId);
+    const stub = ctx.stub("cadtwice");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["assembly.pdf", "Docs/assembly.pdf"],
+      ["hinge.f3d", "CAD/hinge.f3d"],
+    ]);
+    expect(res.body.skipped_files).toMatchObject([{ name: "CAD/hinge.f3d", reason: "same-name" }]);
+    expect(linksAsked(stub)).toEqual([
+      [{ fileType: "stl", ids: ["7449062"] }],
+      [{ fileType: "other", ids: [GUIDE.id] }],
+    ]);
+  });
+
+  it("repairs a plate into the folder the import kept it in, a CAD file's beside it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("apart");
+    expectStatus(await ctx.importUrl(), 200);
+    const repair = await downloadSourcedModelFiles(ctx.userId, MODEL_ID, PROVIDERS.printables.sourcedImport!);
+    try {
+      expect(repair.inputs.map((input) => [input.filename, input.folder])).toEqual([["hinge_PLA.gcode", "GCODE"]]);
+    } finally {
+      for (const input of repair.inputs) await fs.rm(input.tempFilePath!, { force: true });
+    }
   });
 
   it("keeps none with the limit Off, never asking their links", async () => {

@@ -71,7 +71,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   offer that differs from it by top folders alone, as a zip whose own files share more or fewer of them now loses
   another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. Of
   the files a site offers at one place, only the first is ever kept there, even when it's left out, so a restore asks
-  for the one it was (`planSiteFiles`). A model reset to its owner's own forgets its files' places, so no source linked
+  for the one it was (`planSiteFiles`); the same goes for the files a model stands on that a provider downloads as they
+  are (`firstAtEachPlace`). A model reset to its owner's own forgets its files' places, so no source linked
   later fills them. A CAD file a design with no mesh or laser file brought, from its zip or as its site lists it (K3),
   is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and doesn't count
   against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files

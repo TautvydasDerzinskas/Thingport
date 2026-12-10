@@ -61,22 +61,27 @@ async function threedexportFailure(userId: string, err: unknown): Promise<unknow
   return err;
 }
 
-/** `others`: a zip with no mesh in it brings its CAD, sliced and script files as the model's own (K3), and one that
- *  doesn't come fails the import, rather than leave the model without what it stands on, looking whole. */
+/** Whether every one of `files` came. `others`: a zip with no mesh in it brings its CAD, sliced and script files as the
+ *  model's own (K3), and one that doesn't come fails the import, rather than leave the model without what it stands
+ *  on, looking whole. */
 async function download(
   files: ThreedexportFile[],
   visit: ThreedexportVisit,
   kit: ImportKit,
   into: NewPlateInput[],
   others = false,
-): Promise<void> {
+): Promise<boolean> {
+  let whole = true;
   for (const file of files) {
     const url = await resolveThreedexportDownload(file, visit);
     const name = new URL(url).pathname.split("/").pop() || `3dexport-${file.ext ?? "files"}.zip`;
     const got = await kit.downloadSignedFile({ url, name }, isThreedexportFileHost, RATE_LIMITED, { others });
-    if (got === null && others) throw new HttpError(502, FILE_FAILED);
-    into.push(...(got ?? []));
+    // A zip with nothing that could be kept in it brought none of what the model stands on either.
+    if (others && !got?.length) throw new HttpError(502, FILE_FAILED);
+    if (got) into.push(...got);
+    else whole = false;
   }
+  return whole;
 }
 
 /** A format's name as its files would be: `x.dxf` for "Autodesk ArchiCAD (.dxf)". */
@@ -85,9 +90,10 @@ const sampleOf = (file: ThreedexportFile) => `x.${file.ext}`;
 /** `files`, formats each downloading as a zip of its files, offered whole as the model's other files: judged by the
  *  kind of files they hold, each one's link asked for only once the import plans to keep it. */
 function offersOf(files: readonly ThreedexportFile[], visit: ThreedexportVisit): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
+      if (signal.aborted) break;
       const file = files.find((one) => one.href === offer.id);
       if (!file) continue;
       try {
@@ -147,8 +153,11 @@ export const threedexportImport: SourcedImport<ThreedexportVisit, ThreedexportMo
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     let stood = false;
     try {
-      await download(first, visit, kit, downloaded);
-      if (!meshed()) await download(fallback, visit, kit, downloaded);
+      let whole = await download(first, visit, kit, downloaded);
+      if (!meshed()) whole = (await download(fallback, visit, kit, downloaded)) && whole;
+      // With no mesh among what came, one that didn't may have been it: rather than keep the model as its CAD alone,
+      // looking whole, the import fails.
+      if (!whole && !meshed()) throw new HttpError(502, FILE_FAILED);
       if (!meshed()) {
         stood = true;
         await download(standing, visit, kit, downloaded, true);

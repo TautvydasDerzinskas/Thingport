@@ -21,6 +21,7 @@ import {
   loadFixtureHtml,
   redirect,
   stl,
+  text,
   zip,
   type FetchHandler,
 } from "./support";
@@ -50,6 +51,7 @@ const FILES: Record<string, string> = {
   "1784514": "Resin_Draco_short.stl",
   "1784515": "assembly.pdf",
   "1784516": "dragon.f3d",
+  "1784517": "dragon_PLA.gcode.3mf",
 };
 
 /** The model's page, its file list holding `ids` (of FILES) after its own two, or in place of them without `own`. */
@@ -70,6 +72,8 @@ function handlerFor(scenario: string): FetchHandler {
   return ({ url, headers }) => {
     if (url.hostname === "mh-pinshape-private.s3.amazonaws.com") {
       const name = url.pathname.split("/").pop()!;
+      // "sliced-fails": its sliced 3MF's signed link leads nowhere.
+      if (scenario === "sliced-fails" && name.endsWith(".gcode.3mf")) return text("Not found", 404);
       if (name.endsWith(".zip")) {
         return zip(`pinshape:${name}`, {
           [FILES["1784513"]]: stl(FILES["1784513"]),
@@ -85,6 +89,8 @@ function handlerFor(scenario: string): FetchHandler {
       // "files" lists a document and a CAD file beside its meshes; "cad" those two alone.
       if (scenario === "files") return html(pageListing(["1784515", "1784516"]));
       if (scenario === "cad") return html(pageListing(["1784515", "1784516"], { own: false }));
+      // "sliced-fails" a sliced 3MF and a CAD file.
+      if (scenario === "sliced-fails") return html(pageListing(["1784517", "1784516"], { own: false }));
       // "zipped" lists none: the model comes as the zip of them all.
       if (scenario === "zipped") return html(pageListing([], { own: false }));
       return html(loadFixtureHtml("pinshape", "model-page"));
@@ -228,6 +234,13 @@ describe("its other files", () => {
       ["assembly.pdf", "assembly.pdf"],
       ["dragon.f3d", "dragon.f3d"],
     ]);
+  });
+
+  it("fails the import when a sliced 3MF the model stands on doesn't come, rather than keep its CAD file alone", async () => {
+    await connect(ctx.userId);
+    ctx.stub("sliced-fails");
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 
   it("gives lost ones back by asking for those files alone", async () => {

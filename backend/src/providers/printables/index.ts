@@ -11,7 +11,7 @@
 // - The app's text for it, under its id in frontend/src/i18n/locales/*.json, where all of the app's text is kept.
 
 import fs from "node:fs/promises";
-import { siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
@@ -75,7 +75,11 @@ function ownFilesOf(model: Model, kit: Pick<ImportKit, "isImportableFile" | "isM
   if (model.plateFiles.some((file) => kit.isMeshFile(file.name))) {
     return model.plateFiles.filter((file) => kit.isImportableFile(file.name));
   }
-  return [...model.plateFiles, ...model.otherFiles].filter((file) => kit.isOwnWithoutMesh(file.name));
+  // Of several at one place, the first: the one a restore asks for.
+  return firstAtEachPlace(
+    [...model.plateFiles, ...model.otherFiles].filter((file) => kit.isOwnWithoutMesh(file.name)),
+    siteFilePlace,
+  );
 }
 
 /** `files` offered as a site's other files, each link asked for only once the import plans to keep it: Printables
@@ -154,15 +158,14 @@ export const printablesImport: SourcedImport<string | null, Model> = {
         : [],
     );
     const blocked = results.some(({ result }) => result !== null && "rateLimited" in result);
-    // A CAD or sliced file a design with no mesh stands on that didn't come fails the import, rather than leave the
-    // model in the library without it, looking whole.
+    // With no mesh or laser file among what came, any of its own that didn't come -- a mesh, or a CAD, sliced or script
+    // file the model stands on -- fails the import, rather than leave the model in the library without it, looking
+    // whole.
     const came = new Set(results.flatMap(({ result, file }) => (result !== null && "input" in result ? [file] : [])));
-    if (own.some((file) => !kit.isImportableFile(file.name) && !came.has(file))) {
+    const meshed = downloaded.some((input) => kit.isMeshFile(input.filename));
+    if (!meshed && own.some((file) => !came.has(file))) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw blocked ? new HttpError(429, PRINTABLES_BLOCKED) : new HttpError(502, PRINTABLES_FILE_FAILED);
-    }
-    if (!downloaded.length && blocked) {
-      throw new HttpError(429, PRINTABLES_BLOCKED);
     }
     // The rest -- its other files, sliced files and CAD files beside its meshes -- for the import to keep within its
     // limit, unless Printables has just turned a download away.

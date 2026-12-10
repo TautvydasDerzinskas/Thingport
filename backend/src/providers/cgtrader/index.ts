@@ -15,7 +15,7 @@ import { listedSizeBytes } from "../../files/listedFiles";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
-import { siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
@@ -93,23 +93,29 @@ export function cgtraderFilePicks(
   };
 }
 
+/** Whether every one of `files` came. */
 async function download(
   files: CgtraderFile[],
   auth: CgtraderSession,
   kit: ImportKit,
   into: NewPlateInput[],
-): Promise<void> {
+): Promise<boolean> {
+  let whole = true;
   for (const file of files) {
     const url = await resolveCgtraderFileUrl(file.path, auth);
-    into.push(...((await kit.downloadSignedFile({ url, name: file.name }, isCgtraderFileHost, RATE_LIMITED)) ?? []));
+    const inputs = await kit.downloadSignedFile({ url, name: file.name }, isCgtraderFileHost, RATE_LIMITED);
+    if (inputs) into.push(...inputs);
+    else whole = false;
   }
+  return whole;
 }
 
 /** `files` offered as the model's other files, each one's link signed only once the import plans to keep it. */
 function offersOf(files: readonly CgtraderFile[], auth: CgtraderSession): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
+      if (signal.aborted) break;
       const file = files.find((one) => one.path === offer.id);
       if (!file) continue;
       try {
@@ -157,7 +163,10 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
     if (files === null) throw new HttpError(404, cgtraderImport.missingMessage);
     const { first, fallback } = cgtraderFilePicks(files, kit);
     // With no model file among what comes, its CAD, sliced and script files are the model's own (K3).
-    const standing = files.filter((file) => standsAlone(file, kit));
+    const standing = firstAtEachPlace(
+      files.filter((file) => standsAlone(file, kit)),
+      siteFilePlace,
+    );
     const picked = first.length + fallback.length + standing.length;
     if (!picked && files.some((file) => UNOPENABLE_ARCHIVE.test(file.name))) {
       throw new HttpError(
@@ -172,8 +181,11 @@ export const cgtraderImport: SourcedImport<CgtraderSession, CgtraderModelResolut
     const downloaded: NewPlateInput[] = [];
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     try {
-      await download(first, auth, kit, downloaded);
-      if (!meshed()) await download(fallback, auth, kit, downloaded);
+      let whole = await download(first, auth, kit, downloaded);
+      if (!meshed()) whole = (await download(fallback, auth, kit, downloaded)) && whole;
+      // With no mesh among what came, one that didn't may have been it: rather than keep the model as its CAD alone,
+      // looking whole, the import fails.
+      if (!whole && !meshed()) throw new HttpError(502, FILE_FAILED);
       for (const file of meshed() ? [] : standing) {
         // As it is: a CAD or sliced file isn't opened.
         const got = await kit.downloadFile(await resolveCgtraderFileUrl(file.path, auth), file.name);

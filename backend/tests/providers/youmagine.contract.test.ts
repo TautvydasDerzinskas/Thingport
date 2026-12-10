@@ -178,6 +178,13 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
           .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">mount guide.pdf<");
         return answer(html(named), call);
       }
+      // Its models both named as one CAD file: two downloads at one place.
+      if (scenario === "cad-twice") {
+        const named = body
+          .replaceAll(">element enduro rear shock mount.stl<", ">mount.f3d<")
+          .replaceAll(">element enduro rear shock mount (countersunk).stl<", ">mount.f3d<");
+        return answer(html(named), call);
+      }
       // Its models named as a CAD file and a zip of a readme alone: a design with no model file in its zip either.
       if (scenario === "cad-zip") {
         const named = body
@@ -340,6 +347,19 @@ describe("its other files", () => {
       ["mount guide.pdf", "mount guide.pdf"],
       ["mount.f3d", "mount.f3d"],
     ]);
+  });
+
+  it("stands on the first of two CAD files of one name, which a restore asks for, leaving the other out", async () => {
+    await connect(ctx.userId);
+    const stub = ctx.stub("cad-twice");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["mount.f3d", "mount.f3d"],
+    ]);
+    expect(res.body.skipped_files).toMatchObject([{ name: "mount.f3d", reason: "same-name" }]);
+    expect(stub.callsTo(FILES_HOST).map((call) => decodeURI(call.url.pathname))).toEqual([Object.values(DOWNLOADS)[0]]);
   });
 
   it("gives lost ones back, reading the user's own page for their links", async () => {

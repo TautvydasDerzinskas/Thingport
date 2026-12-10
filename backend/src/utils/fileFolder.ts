@@ -40,6 +40,18 @@ export function siteFilePlace(file: { name: string; folder?: string | null }): s
   return folder ? `${folder}/${file.name}` : file.name;
 }
 
+/** The first of `files` at each place: a restore asks a site for the first file at a place, so a model keeps only that
+ *  one of several there as its own. The others are offered like any file it doesn't stand on, to be left out. */
+export function firstAtEachPlace<T>(files: readonly T[], placeOf: (file: T) => string): T[] {
+  const places = new Set<string>();
+  return files.filter((file) => {
+    const place = placeOf(file);
+    if (places.has(place)) return false;
+    places.add(place);
+    return true;
+  });
+}
+
 /** A kept folder's levels; none for null. */
 export function folderLevels(folder: string | null | undefined): string[] {
   return folder ? folder.split("/").filter(Boolean) : [];

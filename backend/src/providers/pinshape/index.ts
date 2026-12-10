@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { CLOUDFLARE_BLOCKED_CODE } from "../../services/flaresolverr";
 import type { NewPlateInput } from "../../services/printCreation";
-import { siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, siteFilePlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
@@ -69,7 +69,7 @@ const designOf = (files: readonly PinshapeFile[], kit: Pick<ImportKit, "isImport
   files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
 
 /** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
- *  sliced files, as they are. */
+ *  sliced files, as they are; of several at one place, the first. */
 const standingOf = (
   files: readonly PinshapeFile[],
   design: readonly PinshapeFile[],
@@ -78,13 +78,17 @@ const standingOf = (
 ) =>
   downloaded.some((input) => kit.isMeshFile(input.filename))
     ? []
-    : files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name));
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name)),
+        siteFilePlace,
+      );
 
 /** `files` offered as a site's other files, each one's signed link asked for only once the import plans to keep it. */
 function offersOf(files: readonly PinshapeFile[], cookie: string): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
+      if (signal.aborted) break;
       const file = files.find((one) => one.path === offer.id);
       if (!file) continue;
       try {
@@ -122,6 +126,8 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
       ? designOf(resolved.files, kit)
       : [{ name: `pinshape-${resolved.modelId}.zip`, path: resolved.zipPath! }];
     const downloaded: NewPlateInput[] = [];
+    // A design file that didn't come: with no mesh among those that did, what the model stands on is unknown.
+    let failed = false;
     const fetchEach = async (files: readonly PinshapeFile[]) => {
       for (const file of files) {
         const url = await resolvePinshapeDownload(file.path, cookie);
@@ -135,16 +141,18 @@ export const pinshapeImport: SourcedImport<string, PinshapeModelResolution> = {
           downloaded.push({ ...got.input, importedFrom: siteFilePlace(file) });
           continue;
         }
-        downloaded.push(
-          ...((await kit.downloadSignedFile({ url, name: file.name }, isPinshapeFileHost, BLOCKED, {
-            others: !listed,
-          })) ?? []),
-        );
+        const inputs = await kit.downloadSignedFile({ url, name: file.name }, isPinshapeFileHost, BLOCKED, {
+          others: !listed,
+        });
+        if (inputs) downloaded.push(...inputs);
+        else failed = true;
       }
     };
     let own = design;
     try {
       await fetchEach(design);
+      // Rather than a sliced file gone and the model kept as its CAD alone, looking whole.
+      if (failed && !downloaded.some((input) => kit.isMeshFile(input.filename))) throw new HttpError(502, FILE_FAILED);
       if (listed) {
         const standing = standingOf(resolved.files, design, downloaded, kit);
         await fetchEach(standing);

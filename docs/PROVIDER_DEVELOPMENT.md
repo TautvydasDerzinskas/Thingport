@@ -215,18 +215,22 @@ Rules of thumb:
   after the model's files, each as an optional download that never fails the import or puts the provider in a penalty
   state. So don't count bytes, filter by kind or download one of them in the provider, and never put one through
   `mapError`. Where a site hands out a file's link only on request (one a download is counted for), offer a `LinkSigner`
-  as its `url` with the site's `id` for it: the import calls it once, for the files it plans to fetch, after their
-  listed sizes were checked (Printables). A site that lists its files gives a restore the list with `listSiteFiles`, set
-  `"listed"` in `SITE_FILES_RESTORE`. With no mesh or laser file among a listing site's model files, the model's own are
-  the scripts, CAD and sliced files it lists (`kit.isOwnWithoutMesh`, K3); give a CAD file's input `importedFrom`, where
-  it was on the site, so a restore finds it. Every provider says what it does with them in
+  as its `url` with the site's `id` for it: the import calls it with the files it plans to fetch, after their listed
+  sizes were checked, a few at a time as it comes to them, so possibly several times for one model, and it changes no
+  state (Printables). Its `signal` aborts once the import's time is up: one that asks file by file stops there. A site
+  that lists its files gives a restore the list with `listSiteFiles`, set `"listed"` in `SITE_FILES_RESTORE`. With no
+  mesh or laser file among a listing site's model files, the model's own are the scripts, CAD and sliced files it lists
+  (`kit.isOwnWithoutMesh`, K3), of several at one place only the first (`firstAtEachPlace`); give a CAD file's input
+  `importedFrom`, where it was on the site, so a restore finds it. With no mesh among what came, a design file that
+  didn't come, or one the model stands on, fails the import (502, or 429 when the site turned it away), rather than keep
+  the model as the rest, looking whole. Every provider says what it does with them in
   `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to each
   other). Thingiverse, Printables and the catalogue sites offer everything they don't import; a format a site packs in a
   zip of its own is offered whole, with the kind of files it `holds` (3DExport). A repair or a later profile import
   offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
   `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is offered
-  for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own. Pass `folder` and
-  `names` when the provider puts the files it gets back in a folder or renames them, so the offered ones go where those
+  for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's
+  own. Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered ones go where those
   do (PIXUP's file groups). A file's `url` is fetched without the provider's credentials, each within
   `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no

@@ -13,7 +13,7 @@ import type { OfferedFile } from "../../import/siteFiles";
 import { createLogger } from "../../logger";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
 import type { ImportKit, ProviderDetails, ProviderLists, ProviderTrending, SourcedImport } from "../types";
@@ -72,7 +72,7 @@ const designOf = (files: readonly MakerablesFile[], kit: Pick<ImportKit, "isImpo
   files.filter((file) => kit.isImportableFile(file.name) || isZip(file));
 
 /** What else the project stands on (K3) when no mesh or laser file came of its design, a zip's included: the CAD and
- *  sliced files of its Model Files tab, as they are. */
+ *  sliced files of its Model Files tab, as they are; of several at one place, the first. */
 const standingOf = (
   files: readonly MakerablesFile[],
   design: readonly MakerablesFile[],
@@ -81,7 +81,10 @@ const standingOf = (
 ) =>
   downloaded.some((input) => kit.isMeshFile(input.filename))
     ? []
-    : files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name));
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name)),
+        siteFilePlace,
+      );
 
 const offerOf = (file: MakerablesFile & { folder?: string }): OfferedFile => ({
   name: file.name,
@@ -117,6 +120,8 @@ export const makerablesImport: SourcedImport<null, Project> = {
     // Its tab also holds pictures and the odd native CAD file, which are kept beside the model like its other files.
     const design = designOf(project.modelFiles, kit);
     const downloaded: NewPlateInput[] = [];
+    // A design file that didn't come: with no mesh among those that did, what the project stands on is unknown.
+    let failed = false;
     const fetchEach = async (files: readonly MakerablesFile[]) => {
       for (const file of files) {
         if (!kit.isImportableFile(file.name) && !isZip(file)) {
@@ -129,7 +134,11 @@ export const makerablesImport: SourcedImport<null, Project> = {
           downloaded.push({ ...got.input, importedFrom: siteFilePlace(offerOf(file)) });
           continue;
         }
-        const inputs = (await kit.downloadSignedFile(file, isMakerablesFileHost, BLOCKED)) ?? [];
+        const inputs = await kit.downloadSignedFile(file, isMakerablesFileHost, BLOCKED);
+        if (!inputs) {
+          failed = true;
+          continue;
+        }
         // A designer's uploads are often zips named for what's in them ("Replacement Jaws"): with more than one file
         // on the tab, each zip's files keep its name as their folder.
         const folder = design.length > 1 && isZip(file) ? file.name.replace(/\.zip$/i, "") : null;
@@ -139,6 +148,8 @@ export const makerablesImport: SourcedImport<null, Project> = {
     let own = design;
     try {
       await fetchEach(design);
+      // Rather than a sliced file gone and the project kept as its CAD alone, looking whole.
+      if (failed && !downloaded.some((input) => kit.isMeshFile(input.filename))) throw new HttpError(502, FILE_FAILED);
       const standing = standingOf(project.modelFiles, design, downloaded, kit);
       await fetchEach(standing);
       own = [...design, ...standing];

@@ -41,8 +41,13 @@ const SIGN_BATCH = 5;
  * of which counts a download): a few at a time as the import comes to them, after their listed sizes were checked
  * against the limit. A file missing from the answer didn't come; a throw leaves those asked for out, and a 429 stops
  * the site's files there. A signer changes no state: a refusal of one optional file never marks a sign-in turned down.
+ * It's asked once for each batch, so possibly several times for one model, and `signal` aborts once the import's time is
+ * up: one asking file by file stops there, its links coming too late to be used.
  */
-export type LinkSigner = (files: readonly OfferedFile[]) => Promise<ReadonlyMap<OfferedFile, string>>;
+export type LinkSigner = (
+  files: readonly OfferedFile[],
+  options: { signal: AbortSignal },
+) => Promise<ReadonlyMap<OfferedFile, string>>;
 
 /** A file a site lists beside a model's own. */
 export type OfferedFile = {
@@ -444,16 +449,24 @@ export class SiteFilesSession {
           .filter((one): one is OfferedFile & Planned => !("zip" in one) && one.url === sign && !signing.has(one))
           .slice(0, SIGN_BATCH);
         for (const one of batch) signing.add(one);
-        // Held to what's left of the import's time: links that come later are let go of, and their files left out.
-        const asking = sign(batch);
-        asking.catch(() => undefined);
+        // Held to what's left of the import's time: links that come later are let go of, and their files left out. The
+        // signer is told when it runs out, so one asking file by file asks no more.
+        const late = new AbortController();
         let timer: NodeJS.Timeout | undefined;
-        const late = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Not in time")), Math.max(0, deadline - Date.now()));
+        const lateness = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => {
+              late.abort();
+              reject(new Error("Not in time"));
+            },
+            Math.max(0, deadline - Date.now()),
+          );
         });
-        late.catch(() => undefined);
+        lateness.catch(() => undefined);
+        const asking = sign(batch, { signal: late.signal });
+        asking.catch(() => undefined);
         try {
-          for (const [one, link] of await Promise.race([asking, late])) signed.set(one, link);
+          for (const [one, link] of await Promise.race([asking, lateness])) signed.set(one, link);
         } catch (err) {
           if (err instanceof HttpError && err.status === 429) blocked = true;
           log.warn("a site gave no links to its other files", { files: batch.length, err });

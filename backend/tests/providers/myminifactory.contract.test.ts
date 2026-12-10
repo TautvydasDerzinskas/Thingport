@@ -49,6 +49,8 @@ const SIGNED_ZIP = "https://dl4.myminifactory.com/object-assets/test/generated-z
 function handlerFor(scenario: string, model: "free" | "login-only" = "free"): FetchHandler {
   return async ({ url, headers }) => {
     if (isMyminifactoryFileHost(url.hostname)) {
+      // "sliced-fails": the library's sliced 3MF leads nowhere.
+      if (scenario === "sliced-fails" && url.pathname.endsWith("/907.3mf")) return json({ error: "Not found" }, 404);
       const part = url.pathname.match(/\/extracted-files\/(\d+)\.(\w+)$/);
       if (part) return binary(part[2] === "stl" ? stl(part[1]) : Buffer.from(`%PDF-1.4 part ${part[1]}`));
       const readme = { "skull/readme.pdf": Buffer.from("%PDF-1.4 fake") };
@@ -104,11 +106,18 @@ function handlerFor(scenario: string, model: "free" | "login-only" = "free"): Fe
             {
               id: 55,
               name: "Skull.zip",
-              extractedFiles: [
-                { id: 901, path: "Skull/skull.stl", size: "100" },
-                { id: 903, path: "Skull/moustache.stl", size: "100" },
-                { id: 905, path: "Skull/guide.pdf", size: "100" },
-              ],
+              // "sliced-fails" lists a sliced 3MF and a CAD file instead of its meshes.
+              extractedFiles:
+                scenario === "sliced-fails"
+                  ? [
+                      { id: 907, path: "Skull/skull_PLA.gcode.3mf", size: "100" },
+                      { id: 908, path: "Skull/skull.f3d", size: "100" },
+                    ]
+                  : [
+                      { id: 901, path: "Skull/skull.stl", size: "100" },
+                      { id: 903, path: "Skull/moustache.stl", size: "100" },
+                      { id: 905, path: "Skull/guide.pdf", size: "100" },
+                    ],
             },
           ],
           pdfs: [],
@@ -117,7 +126,7 @@ function handlerFor(scenario: string, model: "free" | "login-only" = "free"): Fe
       }
       const contents = path.match(/^\/api\/data-library\/archive-file-contents\/(\d+)\/download$/);
       if (contents) {
-        const ext = contents[1] === "905" ? "pdf" : "stl";
+        const ext = { "905": "pdf", "907": "3mf", "908": "f3d" }[contents[1]] ?? "stl";
         return redirect(`https://dl4.myminifactory.com/object-assets/test/extracted-files/${contents[1]}.${ext}`);
       }
     }
@@ -235,6 +244,13 @@ describe("MyMiniFactory specifics", () => {
     ]);
     expect(stub.calls.filter((call) => call.url.pathname.endsWith("/905/download"))).toHaveLength(1);
     await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("fails the import when a library's sliced 3MF doesn't come, rather than keep its CAD file alone", async () => {
+    await spec.connect(ctx.userId);
+    ctx.install(handlerFor("sliced-fails", "login-only"));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 
   it("answers a free archive of nothing a model can be made of as that, never asking for a sign-in", async () => {

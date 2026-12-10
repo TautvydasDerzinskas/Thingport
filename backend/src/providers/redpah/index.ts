@@ -13,6 +13,7 @@ import { z } from "zod";
 import { isJunk, normalizeFileName } from "../../files/names";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
+import { firstAtEachPlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
@@ -81,7 +82,7 @@ const designOf = (files: readonly RedpahFile[], kit: Pick<ImportKit, "isImportab
   files.filter((file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || isZip(file)));
 
 /** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
- *  sliced files, as they are. */
+ *  sliced files, as they are; of several by one name, the first. */
 const standingOf = (
   files: readonly RedpahFile[],
   design: readonly RedpahFile[],
@@ -90,7 +91,10 @@ const standingOf = (
 ) =>
   downloaded.some((input) => kit.isMeshFile(input.filename))
     ? []
-    : files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name));
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name)),
+        (file) => normalizeFileName(file.name),
+      );
 
 /** A file's link, signed by its own download call with the user's sign-in. One Redpah turns down is remembered unless
  *  `remember` is false, and the link asked for without it: a free model's files come without one. */
@@ -112,9 +116,10 @@ async function linkFor(
 
 /** `files` offered as the model's other files, each one's link signed only once the import plans to keep it. */
 function offersOf(productId: string, files: readonly RedpahFile[], who: ImportAuth): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
+      if (signal.aborted) break;
       const file = files.find((one) => one.id === offer.id);
       if (!file) continue;
       try {

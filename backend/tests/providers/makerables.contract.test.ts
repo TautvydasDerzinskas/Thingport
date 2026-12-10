@@ -58,6 +58,8 @@ function handlerFor(scenario: string, files = "model-files"): FetchHandler {
       if (name.endsWith(".x-zip-compressed")) {
         return binary(await zip(name, { [`${name.split("-mv")[0]}.step`]: step(name) }));
       }
+      // "sliced-fails": its sliced 3MF's link leads nowhere.
+      if (name.endsWith(".gcode.3mf") && scenario === "sliced-fails") return json({ error: "Not found" }, 404);
       if (name.endsWith(".stl")) return binary(stl(name));
       if (/\.ste?p$/.test(name)) return binary(step(name));
       // Its NC programs, CAM projects and native CAD files, as bytes no one reads here.
@@ -230,6 +232,12 @@ describe("Makerables specifics", () => {
     ).toEqual([["Hinge.f3d", "Hinge.f3d"]]);
     // The tab's picture is offered like the project's other files: here a copy of a gallery photo, so not kept again.
     expect(res.body.skipped_files).toMatchObject([{ name: "tuoluo1.jpg", reason: "gallery" }]);
+  });
+
+  it("fails the import when a sliced 3MF the project stands on doesn't come, rather than keep its CAD file alone", async () => {
+    ctx.install(handlerFor("sliced-fails", "model-files-sliced"));
+    expectStatus(await ctx.importUrl(), 502);
+    expect(await ctx.prints()).toHaveLength(0);
   });
 
   it("unpacks a Model Files zip into the files inside it", async () => {

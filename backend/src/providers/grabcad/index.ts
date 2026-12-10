@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import { MANIFESTS } from "../index.generated";
 import { detailsOf } from "../details";
 import type {
@@ -82,13 +82,19 @@ async function download(
   session: GrabcadSession,
   kit: ImportKit,
   into: NewPlateInput[],
-): Promise<void> {
+): Promise<boolean> {
+  let whole = true;
   for (const file of files) {
     const url = await resolveGrabcadFileUrl(file, session);
-    const inputs = (await kit.downloadSignedFile({ url, name: file.name }, isGrabcadFileHost, RATE_LIMITED)) ?? [];
+    const inputs = await kit.downloadSignedFile({ url, name: file.name }, isGrabcadFileHost, RATE_LIMITED);
+    if (!inputs) {
+      whole = false;
+      continue;
+    }
     // A zip's own folders go inside the one it was in.
     into.push(...inputs.map((input) => ({ ...input, folder: joinFolders(file.folder, input.folder) })));
   }
+  return whole;
 }
 
 /** What stands alone with no model file (K3): a CAD, sliced or script file. A zip of a CAD system's parts isn't. */
@@ -141,11 +147,15 @@ export const grabcadImport: SourcedImport<GrabcadSession, GrabcadModelResolution
     const meshed = () => downloaded.some((input) => kit.isMeshFile(input.filename));
     const own = new Set<GrabcadFile>();
     try {
-      await download(first, session, kit, downloaded);
-      if (!meshed()) await download(fallback, session, kit, downloaded);
+      let whole = await download(first, session, kit, downloaded);
+      if (!meshed()) whole = (await download(fallback, session, kit, downloaded)) && whole;
+      // With no mesh among what came, one that didn't may have been it: rather than keep the model as its CAD alone,
+      // looking whole, the import fails.
+      if (!whole && !meshed()) throw new HttpError(502, FILE_FAILED);
       // With no model file among what came, its CAD, sliced and script files are the model's own (K3), as they are,
       // each remembering where it was on the site.
-      for (const file of meshed() ? [] : files.filter((one) => standsAlone(one, kit))) {
+      const standing = meshed() ? [] : files.filter((one) => standsAlone(one, kit));
+      for (const file of firstAtEachPlace(standing, siteFilePlace)) {
         own.add(file);
         const got = await kit.downloadFile(await resolveGrabcadFileUrl(file, session), file.name);
         if (got && "rateLimited" in got) throw new HttpError(429, RATE_LIMITED);

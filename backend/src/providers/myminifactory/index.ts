@@ -12,7 +12,7 @@ import path from "node:path";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import { HttpError } from "../../utils/fileUtils";
 import { maybeSleep } from "../../utils/concurrency";
-import { joinFolders, siteFilePlace } from "../../utils/fileFolder";
+import { firstAtEachPlace, joinFolders, siteFilePlace } from "../../utils/fileFolder";
 import type { NewPlateInput } from "../../services/printCreation";
 import { getMyminifactoryApiKey } from "./apiKey";
 import type {
@@ -62,11 +62,9 @@ async function downloadFile(
   kit: ImportKit,
   suggestedName?: string,
   folder: string | null = null,
-): Promise<NewPlateInput[]> {
+): Promise<NewPlateInput[] | null> {
   const name = suggestedName ?? decodeURIComponent(new URL(url).pathname.split("/").pop() || "myminifactory-file");
-  return (
-    (await kit.downloadSignedFile({ url, name }, isMyminifactoryFileHost, BLOCKED, { others: true, folder })) ?? []
-  );
+  return kit.downloadSignedFile({ url, name }, isMyminifactoryFileHost, BLOCKED, { others: true, folder });
 }
 
 /** Whether a model can be made of `name` (K3): a mesh or laser file, a script, a zip of them, or, with none of those,
@@ -81,7 +79,7 @@ const libraryDesign = (files: readonly MyminifactoryLibraryFile[], kit: ImportKi
   files.filter((file) => kit.isImportableFile(file.name) || isZipName(file.name));
 
 /** What else a library listing's model stands on (K3) when no mesh or laser file came of its design, a zip's included:
- *  its CAD and sliced files, as they are. */
+ *  its CAD and sliced files, as they are; of several at one place, the first. */
 const libraryStanding = (
   files: readonly MyminifactoryLibraryFile[],
   design: readonly MyminifactoryLibraryFile[],
@@ -90,16 +88,20 @@ const libraryStanding = (
 ) =>
   downloaded.some((input) => kit.isMeshFile(input.filename))
     ? []
-    : files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name));
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && kit.isOwnWithoutMesh(file.name)),
+        siteFilePlace,
+      );
 
 /** Library files offered as the site's other files, each one's signed link asked for only once it's planned. */
 function libraryOffers(files: readonly MyminifactoryLibraryFile[], cookie: string): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     for (const offer of planned) {
       const file = files.find((one) => one.path === offer.id);
       if (!file) continue;
       await maybeSleep(FILE_DELAY_MS);
+      if (signal.aborted) break;
       try {
         const url = await resolveMyminifactoryLibraryDownload(file.path, cookie);
         if (url) links.set(offer, url);
@@ -188,6 +190,8 @@ async function downloadFromLibrary(
           : "MyMiniFactory doesn't let your account download this model.",
       );
     }
+    // A design file that didn't come: with no mesh among those that did, what the model stands on is unknown.
+    let failed = false;
     // Scripts come too, so a model published with the .scad it was generated from arrives generative.
     const fetchEach = async (each: readonly MyminifactoryLibraryFile[]) => {
       for (const file of each) {
@@ -203,13 +207,18 @@ async function downloadFromLibrary(
           downloaded.push({ ...got.input, folder: file.folder ?? null, importedFrom: siteFilePlace(file) });
           continue;
         }
-        if (!url) continue;
-        const inputs = await downloadFile(url, kit, file.name, file.folder ?? null);
+        const inputs = url ? await downloadFile(url, kit, file.name, file.folder ?? null) : null;
+        if (!inputs) {
+          failed = true;
+          continue;
+        }
         downloaded.push(...inputs.map((input) => ({ ...input, folder: joinFolders(file.folder, input.folder) })));
       }
     };
     const design = libraryDesign(files, kit);
     await fetchEach(design);
+    // Rather than a sliced file gone and the model kept as its CAD alone, looking whole.
+    if (failed && !downloaded.some((input) => kit.isMeshFile(input.filename))) throw new HttpError(502, FILE_FAILED);
     const standing = libraryStanding(files, design, downloaded, kit);
     await fetchEach(standing);
     const own = [...design, ...standing];
@@ -282,7 +291,7 @@ export const myminifactoryImport: SourcedImport<string, MyminifactoryObject> = {
     const anonymous = object.paid ? null : await resolveMyminifactoryDownload(externalId);
     if (anonymous?.kind === "missing") throw new HttpError(404, MISSING);
     return anonymous?.kind === "file"
-      ? downloadFile(anonymous.url, kit)
+      ? ((await downloadFile(anonymous.url, kit)) ?? [])
       : downloadFromLibrary(userId, externalId, object.paid, kit);
   },
 };

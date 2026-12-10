@@ -13,6 +13,7 @@ import { z } from "zod";
 import { isJunk, normalizeFileName } from "../../files/names";
 import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
 import type { NewPlateInput } from "../../services/printCreation";
+import { firstAtEachPlace } from "../../utils/fileFolder";
 import { HttpError } from "../../utils/fileUtils";
 import { detailsOf } from "../details";
 import { MANIFESTS } from "../index.generated";
@@ -83,7 +84,7 @@ const designOf = (files: readonly YoumagineFile[], kit: Pick<ImportKit, "isImpor
   files.filter((file) => !isJunk(file.name) && (kit.isImportableFile(file.name) || isZip(file)));
 
 /** What else the model stands on (K3) when no mesh or laser file came of its design, a zip's included: its CAD and
- *  sliced files, as they are. */
+ *  sliced files, as they are; of several by one name, the first. */
 const standingOf = (
   files: readonly YoumagineFile[],
   design: readonly YoumagineFile[],
@@ -92,7 +93,10 @@ const standingOf = (
 ) =>
   downloaded.some((input) => kit.isMeshFile(input.filename))
     ? []
-    : files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name));
+    : firstAtEachPlace(
+        files.filter((file) => !design.includes(file) && !isJunk(file.name) && kit.isOwnWithoutMesh(file.name)),
+        keptName,
+      );
 
 /** `files` offered as the design's other files, each one's download link asked for only once the import plans to keep
  *  it. Only the user's own copy of the page lists the links, so where `files` came from another (a restore's), it's
@@ -104,7 +108,7 @@ function offersOf(
   files: readonly YoumagineFile[],
   session: YoumagineSession,
 ): OfferedFile[] {
-  const sign: LinkSigner = async (planned) => {
+  const sign: LinkSigner = async (planned, { signal }) => {
     const links = new Map<OfferedFile, string>();
     const used = session.session;
     try {
@@ -115,6 +119,7 @@ function offersOf(
         listed = page?.files ?? [];
       }
       for (const offer of planned) {
+        if (signal.aborted) break;
         const file = listed.find((one) => one.name === offer.id && one.download);
         if (!file) continue;
         try {

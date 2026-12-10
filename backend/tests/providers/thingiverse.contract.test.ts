@@ -52,6 +52,12 @@ function handlerFor(scenario: string): FetchHandler {
       // "script-cad": a Thing of a script and a CAD file, its PDF beside them; "script-cad-broken" the same, its CAD
       // file's link leading nowhere.
       if (scenario === "script-cad-broken" && name === "design.f3d") return json({ error: "Not found" }, 404);
+      // "sliced-cad-broken": a Thing of a sliced 3MF and a CAD file, the 3MF's link leading nowhere; "cad-twice" one of a
+      // script and two CAD files of one name.
+      if (scenario === "sliced-cad-broken" && name === "job.gcode.3mf") return json({ error: "Not found" }, 404);
+      if (["sliced-cad-broken", "cad-twice"].includes(scenario) && ["box.scad", "design.f3d"].includes(name)) {
+        return binary(Buffer.from(`content of ${url.pathname}\n`));
+      }
       if (scenario.startsWith("script-cad") && ["box.scad", "design.f3d"].includes(name)) {
         return binary(Buffer.from(`content of ${name}\n`));
       }
@@ -84,7 +90,11 @@ function handlerFor(scenario: string): FetchHandler {
               )
             : scenario.startsWith("script-cad")
               ? archiveOnlyThing(["box.scad", "design.f3d", "instructions.pdf"])
-              : loadFixture("thingiverse", "thing"),
+              : scenario === "sliced-cad-broken"
+                ? archiveOnlyThing(["job.gcode.3mf", "design.f3d"])
+                : scenario === "cad-twice"
+                  ? archiveOnlyThing(["box.scad", "design.f3d", "again/design.f3d"])
+                  : loadFixture("thingiverse", "thing"),
         );
       case `/things/${THING_ID}/categories`:
         return json(loadFixture("thingiverse", "thing-categories"));
@@ -100,10 +110,13 @@ function handlerFor(scenario: string): FetchHandler {
 
 const PDF = "%PDF-1.4 Print both parts.";
 
-/** The Thing with archives for its Thing Files, the first holding its model file. */
+/** The Thing with archives for its Thing Files, the first holding its model file. A name's path is only its link's. */
 function archiveOnlyThing(names: string[]) {
   const thing = loadFixture("thingiverse", "thing");
-  thing.zip_data.files = names.map((name) => ({ name, url: `https://cdn.thingiverse.com/assets/test/${name.trim()}` }));
+  thing.zip_data.files = names.map((name) => ({
+    name: name.split("/").pop()!,
+    url: `https://cdn.thingiverse.com/assets/test/${name.trim()}`,
+  }));
   return thing;
 }
 
@@ -356,6 +369,29 @@ describe("an NSFW Thing (#470)", () => {
       ctx.stub("script-cad-broken");
       expectStatus(await ctx.importUrl(), 502);
       expect(await ctx.prints()).toHaveLength(0);
+    });
+
+    it("fails the import when a sliced 3MF the model stands on doesn't come, rather than keep its CAD file alone", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("sliced-cad-broken");
+      expectStatus(await ctx.importUrl(), 502);
+      expect(await ctx.prints()).toHaveLength(0);
+    });
+
+    it("stands on the first of two CAD files of one name, which a restore asks for, leaving the other out", async () => {
+      await spec.connect(ctx.userId);
+      const stub = ctx.stub("cad-twice");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect((await filesOf(print.id)).toSorted((a, b) => a.filename.localeCompare(b.filename))).toEqual([
+        { filename: "box.scad", role: "SUPPORTING", importedFrom: null },
+        { filename: "design.f3d", role: "SUPPORTING", importedFrom: "design.f3d" },
+      ]);
+      expect(res.body.skipped_files).toMatchObject([{ name: "design.f3d", reason: "same-name" }]);
+      expect(stub.callsTo("cdn.thingiverse.com").map((call) => call.url.pathname)).not.toContain(
+        "/assets/test/again/design.f3d",
+      );
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {
