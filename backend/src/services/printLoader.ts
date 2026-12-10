@@ -7,7 +7,7 @@ import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
 import { siteLinkProvidersOf, siteLinksOf, type SiteLinkOut } from "./siteLinkService";
-import { missingSupportingIds, siteFilesRestoreOf } from "./siteFilesRestore";
+import { missingSupportingIds, siteFilesRestoreOf } from "./missingFilesService";
 import {
   Prisma,
   type Author,

@@ -732,7 +732,9 @@ async function siteZipFiles(
   const remove = (inputs: NewPlateInput[]) =>
     Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
   let files = [...plates, ...sources];
-  if (!plates.length && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
+  // A sliced 3MF is a plate but not a mesh (K3): a zip of those alone has none either.
+  const meshed = plates.some((input) => ["mesh", "laser"].includes(kindOfStored(input.filename)));
+  if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
   if (!session) {
     // A repair stores scripts into their rows and plates in place of the old; a no-mesh zip's CAD files come back
     // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here.
@@ -742,7 +744,7 @@ async function siteZipFiles(
   }
   // A zip that gave up nothing is the caller's to judge, and a zip that can't be listed again offers nothing more.
   if (!files.length) return { files, held: false };
-  const own = plates.length ? ZIP_FOLDER_EXTS : NO_MESH_ZIP_EXTS;
+  const own = meshed ? ZIP_FOLDER_EXTS : foldersOver(NO_MESH_ZIP_EXTS);
   const others = await otherZipEntries(zipPath, own, opened).catch((err: unknown) => {
     log.warn("couldn't list a site zip's other files", { err });
     return [];
@@ -757,9 +759,9 @@ async function siteZipFiles(
 }
 
 /**
- * A zip with no mesh's own files, its scripts, CAD files and sliced files, read again over all of them in one folder
- * basis; `sources`, the scripts a first read found, which it replaces. One entry that can't be read leaves the zip
- * what that first read gave up.
+ * A zip with no mesh's own files, its scripts, CAD files and sliced files, sliced 3MFs among its plates included, read
+ * again over all of them in one folder basis; `sources`, what a first read found, which those found again replace. One
+ * entry that can't be read leaves the zip what that first read gave up.
  */
 async function noMeshZipFiles(
   zipPath: string,
@@ -772,10 +774,10 @@ async function noMeshZipFiles(
   const again: NewPlateInput[] = [];
   try {
     const mixed: ZipDescent = {};
-    again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened, origins, "", mixed)));
+    again.push(...(await filesFromZip(zipPath, NO_MESH_OWN_EXTS, 0, undefined, opened, origins, "", mixed)));
     // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
-    // script at the top, are looked for on their own too.
-    if (again.every((input) => isGeneratorScript(input.filename))) {
+    // script or a sliced 3MF at the top, are looked for on their own too.
+    if (again.every((input) => readTwice(input.filename))) {
       const within: ZipDescent = {};
       const found = await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened, origins, "", within);
       // Found in the zips within, whose folders the scripts at the top didn't count: those take the folders of the
@@ -790,10 +792,10 @@ async function noMeshZipFiles(
       }
       again.push(...found);
     }
-    // A script found again replaces the first read's of the same entry; one only the first read found, in a zip
-    // within past CAD files, stays.
+    // A script or plate found again replaces the first read's of the same entry; one only the first read found, in a
+    // zip within past CAD files, stays.
     const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!) ?? input.tempFilePath!;
-    const foundAgain = new Set(again.filter((input) => isGeneratorScript(input.filename)).map(entryOf));
+    const foundAgain = new Set(again.filter((input) => readTwice(input.filename)).map(entryOf));
     const replaced = sources.filter((input) => foundAgain.has(entryOf(input)));
     await remove(replaced);
     return [...sources.filter((input) => !replaced.includes(input)), ...again];
@@ -877,6 +879,14 @@ const NO_MESH_ZIP_EXTS: ReadonlySet<string> = new Set([
   ...extensionsOf("cad"),
   ...extensionsOf("sliced"),
 ]);
+
+/** What a no-mesh zip's second read takes: those, and the plates a first read found, which in a zip with no mesh are
+ *  sliced 3MFs, so all of them are placed over one folder basis. */
+const NO_MESH_OWN_EXTS: ReadonlySet<string> = new Set([...NO_MESH_ZIP_EXTS, ...MULTI_FILE_PLATE_EXTS]);
+
+/** What both reads of a no-mesh zip find: its scripts, and its plates by their own extension. */
+const readTwice = (filename: string) =>
+  isGeneratorScript(filename) || MULTI_FILE_PLATE_EXTS.has(path.extname(filename).toLowerCase());
 
 /** Of those, the ones a model stands on that aren't scripts. */
 const CAD_AND_SLICED_EXTS: ReadonlySet<string> = new Set([...extensionsOf("cad"), ...extensionsOf("sliced")]);

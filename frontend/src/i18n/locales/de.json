@@ -4244,6 +4244,56 @@
           "message_other": "Das kann nicht rückgängig gemacht werden. Alle {{count}} Modelle, ihre Details, Tags und Sammlungseinträge werden endgültig entfernt. Nur Modelle ohne Dateien sind betroffen.",
           "confirm": "Modelle löschen"
         }
+      },
+      "tabs": {
+        "models": "Modelle ({{count}})",
+        "supporting": "Begleitdateien ({{count}})"
+      },
+      "supporting": {
+        "title": "Einige Begleitdateien fehlen",
+        "lead_one": "1 Begleitdatei fehlt im Speicher, bei einem Modell, das sich noch öffnen lässt.",
+        "lead_other": "{{count}} Begleitdateien fehlen im Speicher, bei Modellen, die sich noch öffnen lassen.",
+        "leadHelp": "Begleitdateien sind Anleitungen, CAD-Dateien und andere Dateien neben einem Modell. Es lässt sich auch ohne sie öffnen und drucken. Eine Datei, die eine Website geliefert hat, kann dort erneut geholt werden, innerhalb des Limits des Admins für Website-Dateien; bei einer von jemandem hinzugefügten kann nur der Eintrag entfernt werden.",
+        "allWell": "Alle Begleitdateien sind da",
+        "stats": {
+          "missing": "Fehlen",
+          "restorable": "Wiederherstellbar",
+          "lost": "Nicht wiederherstellbar"
+        },
+        "fromZip_one": "1 kam im ZIP einer Website: Stelle sie auf der Seite ihres Modells wieder her, da dabei das ZIP erneut heruntergeladen wird.",
+        "fromZip_other": "{{count}} kamen im ZIP einer Website: Stelle sie auf der Seite des jeweiligen Modells wieder her, da dabei das ZIP erneut heruntergeladen wird.",
+        "sites_one": "1 Website",
+        "sites_other": "{{count}} Websites",
+        "actions": {
+          "restore": {
+            "title": "Fehlende Dateien wiederherstellen",
+            "detail_one": "Holt 1 Datei erneut von {{sites}}, innerhalb des Limits.",
+            "detail_other": "Holt {{count}} Dateien erneut von {{sites}}, innerhalb des Limits.",
+            "none": "Keine davon stammt von einer Website, die ihre Dateien auflistet."
+          },
+          "remove": {
+            "title": "Fehlende Einträge entfernen",
+            "detail_one": "Entfernt den Eintrag von 1 Datei, die nicht zurückkommen kann.",
+            "detail_other": "Entfernt die Einträge von {{count}} Dateien, die nicht zurückkommen können.",
+            "none": "Alle fehlenden Dateien können zurückkommen."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "1 Datei wiederherstellen?",
+            "title_other": "{{count}} Dateien wiederherstellen?",
+            "message_one": "Thingport fragt die Website nur nach dieser Datei und legt sie wieder neben ihr Modell. Das läuft im Hintergrund und lässt sich jederzeit stoppen.",
+            "message_other": "Thingport fragt jede Website nur nach diesen Dateien und legt sie wieder neben ihre Modelle. Das läuft im Hintergrund und lässt sich jederzeit stoppen.",
+            "confirm": "Wiederherstellen"
+          },
+          "remove": {
+            "title_one": "1 Eintrag entfernen?",
+            "title_other": "{{count}} Einträge entfernen?",
+            "message_one": "Das Modell verliert den Eintrag einer Datei, die schon weg ist. Vorhandene Dateien werden nie angerührt.",
+            "message_other": "Die Modelle verlieren die Einträge von Dateien, die schon weg sind. Vorhandene Dateien werden nie angerührt.",
+            "confirm": "Entfernen"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4273,6 +4323,26 @@
           "Das Altpapier wird rausgebracht …",
           "Das leere Regal wird abgestaubt …",
           "Abschied von den Geistern …"
+        ]
+      },
+      "restore": {
+        "starting": "Wiederherstellung der Begleitdateien wird vorbereitet…",
+        "label": "{{phrase}} {{done}} von {{total}}",
+        "phrases": [
+          "Begleitdateien werden wiederhergestellt…",
+          "Die Website wird um die Anleitung gebeten…",
+          "Dateien kommen zurück zu ihren Modellen…",
+          "CAD-Dateien werden erneut geholt…",
+          "Die verschwundene README wird gesucht…"
+        ]
+      },
+      "remove": {
+        "starting": "Entfernen fehlender Einträge wird vorbereitet…",
+        "label": "{{phrase}} {{done}} von {{total}}",
+        "phrases": [
+          "Fehlende Einträge werden entfernt…",
+          "Was weg ist, wird aufgeräumt…",
+          "Leere Einträge werden geleert…"
         ]
       }
     },

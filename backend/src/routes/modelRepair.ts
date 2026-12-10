@@ -32,6 +32,8 @@ function runOut(run: ModelRepairRun | null) {
     deleted: run.deleted,
     skipped: run.skipped,
     failed: run.failed,
+    files: run.files,
+    left: run.left,
     cancelled: run.cancelled,
     stop_reason: run.stopReason,
     last_error: run.lastError,
@@ -49,6 +51,14 @@ function summaryOut(summary: MissingFilesSummary) {
     sample: summary.sample,
     scanned_at: summary.scannedAt,
     prompt: summary.prompt,
+    supporting: {
+      missing: summary.supporting.missing,
+      restorable: summary.supporting.restorable,
+      from_zip: summary.supporting.fromZip,
+      lost: summary.supporting.lost,
+      models: summary.supporting.models,
+      sites: summary.supporting.sites,
+    },
   };
 }
 
@@ -67,14 +77,14 @@ router.get(
   }),
 );
 
-const startSchema = z.object({ action: z.enum(["reimport", "delete"]) });
+const startSchema = z.object({ action: z.enum(["reimport", "delete", "restore", "remove"]) });
 
 router.post(
   "/prints/repair",
   asyncHandler(async (req, res) => {
     const { action } = parseBody(startSchema, req.body);
     // An import already going is the same providers being asked for files: one at a time.
-    if (action === "reimport" && (await getActiveJob(req.userId!))) {
+    if ((action === "reimport" || action === "restore") && (await getActiveJob(req.userId!))) {
       throw new HttpError(409, "An import is already in progress; let it finish, then repair the rest");
     }
     const run = startModelRepairRun(req.userId!, action);

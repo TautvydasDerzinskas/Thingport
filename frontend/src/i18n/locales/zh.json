@@ -4058,6 +4058,47 @@
           "message_other": "此操作无法撤销。这 {{count}} 个模型及其详情、标签和合集条目都将被永久移除。只会影响没有文件的模型。",
           "confirm": "删除模型"
         }
+      },
+      "tabs": {
+        "models": "模型（{{count}}）",
+        "supporting": "附加文件（{{count}}）"
+      },
+      "supporting": {
+        "title": "部分附加文件缺失",
+        "lead_other": "仍可打开的模型中有 {{count}} 个附加文件已从存储中消失。",
+        "leadHelp": "附加文件是模型旁保存的说明、CAD 文件和其他文件。没有它们，模型仍可打开和打印。由网站提供的文件可以从该网站重新获取，但不超过管理员为网站文件设定的上限；他人添加的文件只能删除其条目。",
+        "allWell": "所有附加文件都在",
+        "stats": {
+          "missing": "缺失",
+          "restorable": "可恢复",
+          "lost": "无法恢复"
+        },
+        "fromZip_other": "{{count}} 个来自网站的 ZIP 压缩包：请在各自模型的页面恢复，因为这会重新下载压缩包。",
+        "sites_other": "{{count}} 个网站",
+        "actions": {
+          "restore": {
+            "title": "恢复缺失的文件",
+            "detail_other": "从 {{sites}} 重新获取 {{count}} 个文件，不超过上限。",
+            "none": "它们都不来自会列出文件的网站。"
+          },
+          "remove": {
+            "title": "删除缺失的条目",
+            "detail_other": "删除 {{count}} 个无法恢复的文件的条目。",
+            "none": "所有缺失的文件都可以恢复。"
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_other": "恢复 {{count}} 个文件？",
+            "message_other": "Thingport 只向各网站请求这些文件，并把它们放回各自模型旁。它在后台运行，你可以随时停止。",
+            "confirm": "恢复"
+          },
+          "remove": {
+            "title_other": "删除 {{count}} 个条目？",
+            "message_other": "模型将失去已消失文件的条目。仍在的文件绝不会被改动。",
+            "confirm": "删除"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4088,6 +4129,22 @@
           "正在给空架子掸灰…",
           "正在与幽灵们告别…"
         ]
+      },
+      "restore": {
+        "starting": "正在准备恢复附加文件…",
+        "label": "{{phrase}} {{done}} / {{total}}",
+        "phrases": [
+          "正在恢复附加文件…",
+          "正在请网站把那份说明还回来…",
+          "正在把文件放回模型旁…",
+          "正在重新获取 CAD 文件…",
+          "正在寻找消失的 README…"
+        ]
+      },
+      "remove": {
+        "starting": "正在准备删除缺失的条目…",
+        "label": "{{phrase}} {{done}} / {{total}}",
+        "phrases": ["正在删除缺失的条目…", "正在清理已消失的内容…", "正在清空空条目…"]
       }
     },
     "studio": {

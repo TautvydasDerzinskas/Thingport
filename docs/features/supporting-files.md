@@ -62,7 +62,8 @@ site brought as such a model's own comes back with **Restore from** here, whatev
 no mesh or laser plate; one beside a model's 3D files is one of the site's files like the rest, and counts against it. A
 script comes back with [the repair](storage.md#when-the-files-are-gone) once every file its model stands on is gone,
 when the model's site can still give it; an uploaded one has no site to come from, and one beside plates that are still
-there stays missing.
+there stays missing. To restore or remove missing files across the whole library at once, use the repair's
+[**Supporting files** tab](storage.md#when-the-files-are-gone).
 
 ## Models you can generate again
 

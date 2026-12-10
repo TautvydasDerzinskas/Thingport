@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
+import path from "node:path";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { PROVIDERS } from "../../src/providers/registry";
 import { downloadSourcedModelFiles } from "../../src/services/importService";
 import { printablesConnectionState, setPrintablesSession } from "../../src/providers/printables/session";
@@ -394,6 +397,53 @@ describe("its other files", () => {
     } finally {
       for (const input of repair.inputs) await fs.rm(input.tempFilePath!, { force: true });
     }
+  });
+
+  /** Starts the library's `action` run, and answers how it went once it's done. */
+  async function runRepair(action: string) {
+    expectStatus(await ctx.post("/api/prints/repair", { action }), 200);
+    await modelRepairRunSettled(ctx.userId);
+    return currentModelRepairRun(ctx.userId)!;
+  }
+
+  const stored = (row: { storagePath: string }) =>
+    fs.access(path.join(STORAGE, row.storagePath)).then(
+      () => true,
+      () => false,
+    );
+
+  it("restores the library's missing site files in one run, asking for those alone", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    const stub = ctx.stub("files");
+    const run = await runRepair("restore");
+    expect([run.total, run.repaired, run.files, run.left, run.failed]).toEqual([1, 1, 3, 0, 0]);
+    for (const row of kept) expect(await stored(row)).toBe(true);
+    expect(linksAsked(stub)).toEqual([
+      [
+        { fileType: "stl", ids: ["7449062"] },
+        { fileType: "gcode", ids: [FILE_ID] },
+        { fileType: "other", ids: [GUIDE.id] },
+      ],
+    ]);
+  });
+
+  it("repairs a model of only a CAD file by restoring it from the site, whatever the limit", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const cad = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "hinge.f3d" } });
+    await fs.rm(path.join(STORAGE, cad.storagePath));
+    await setSiteFilesLimit("off");
+    ctx.stub("cad");
+    const run = await runRepair("reimport");
+    expect([run.total, run.repaired, run.failed]).toEqual([1, 1, 0]);
+    expect(await stored(await prisma.printFile.findUniqueOrThrow({ where: { id: cad.id } }))).toBe(true);
   });
 
   it("keeps none with the limit Off, never asking their links", async () => {

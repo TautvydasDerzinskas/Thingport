@@ -86,18 +86,25 @@ export async function replaceModelPlates(
   // A model with no plates stands on its scripts or CAD files (P0 3), and their rows stay until one it stands on is there
   // again: a script the source gives back is stored into its row, and the rest of them go only after. No failure, the
   // database's included, leaves it standing on nothing, which the scan would pass over.
+  //
+  // A file its site gave stays through it all, missing, for a restore of the model's site files to fill
+  // (siteFilesRestore.ts): the library's own run of those, or the repair of a model with no plates, which gets its CAD
+  // files back so.
+  const fromSite = await siteFileRows(printId);
   const standing = scriptsOnly ? await stoodOn(printId) : new Set<string>();
-  const gone = await removeMissingPrintFilesIn(lane, printId, standing).catch((error: unknown) => {
-    log.error("couldn't sweep a repaired model's missing files", { print: printId, error });
-    return [];
-  });
+  const gone = await removeMissingPrintFilesIn(lane, printId, new Set([...standing, ...fromSite])).catch(
+    (error: unknown) => {
+      log.error("couldn't sweep a repaired model's missing files", { print: printId, error });
+      return [];
+    },
+  );
   // After the sweep, so a script whose file went comes back, and one still there isn't stored twice.
   await keepGeneratorScriptsIn(lane, userId, printId, scripts, { into: gone });
   if (scriptsOnly) {
     await standsAgain(printId);
     // What else it stood on that's still gone goes now, as the sweep took everything else. A failure leaves those rows,
     // and a model that stands on a file that's there.
-    await removeMissingPrintFilesIn(lane, printId).catch((error: unknown) =>
+    await removeMissingPrintFilesIn(lane, printId, fromSite).catch((error: unknown) =>
       log.error("couldn't sweep a repaired model's missing files", { print: printId, error }),
     );
   }
@@ -123,6 +130,15 @@ async function standsAgain(printId: string): Promise<void> {
 }
 
 /** The rows a model with no plates stands on: its scripts, else its CAD files (standAloneFiles). */
+/** The model's supporting files a site gave, which a restore can fetch again (PrintFile.importedFrom). */
+async function siteFileRows(printId: string): Promise<Set<string>> {
+  const rows = await prisma.printFile.findMany({
+    where: { printId, role: "SUPPORTING", importedFrom: { not: null } },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
 async function stoodOn(printId: string): Promise<Set<string>> {
   const files = await prisma.printFile.findMany({ where: { printId }, select: KEPT_FILE_SELECT });
   return new Set(standAloneFiles({ plates: [], files }).map((file) => file.id));

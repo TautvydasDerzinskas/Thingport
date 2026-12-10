@@ -171,6 +171,20 @@ describe("a repair keeps what it didn't lose", () => {
     expect(await libraryOf(owner)).toEqual([]);
   });
 
+  it("keeps the row of a file its site gave, gone, for a restore to fill, and drops the owner's own", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["notes.txt", "guide.pdf"] });
+    const [note, guide] = model.files;
+    await prisma.printFile.update({ where: { id: guide.id }, data: { importedFrom: "Docs/guide.pdf" } });
+    lose(model.plates[0], note, guide);
+
+    expect(await replaceModelFiles(owner.id, model.print.id, await download(["fetched.stl"]))).not.toBeNull();
+
+    const files = await prisma.printFile.findMany({ where: { printId: model.print.id, role: "SUPPORTING" } });
+    expect(files.map((file) => [file.id, file.importedFrom])).toEqual([[guide.id, "Docs/guide.pdf"]]);
+    expect(fs.existsSync(at(files[0].storagePath))).toBe(false);
+  });
+
   it("drops a prepared print whose file went too, and empties its place", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["notes.txt"], prepared: "ready.gcode" });

@@ -269,6 +269,8 @@ export default function LogsPage({ onUnauthorized }: Props) {
         const repairActions: Record<string, string> = {
           reimport: t("missingFiles.actions.reimport.title"),
           delete: t("missingFiles.actions.delete.title"),
+          restore: t("missingFiles.supporting.actions.restore.title"),
+          remove: t("missingFiles.supporting.actions.remove.title"),
         };
         return t("adminSettings.logs.repairSummary", {
           action: typeof d.action === "string" ? (repairActions[d.action] ?? "") : "",

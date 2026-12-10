@@ -199,9 +199,18 @@ The repair is also in **Models**, behind the cog on the panel on the left, under
 and says so when every model has its files.
 
 A model that still has its model files but lost some of its [supporting files](supporting-files.md#when-a-file-is-missing)
-isn't counted here: its page marks each missing one, and offers to remove its entry. Only one a site gave, from a site
-that can give it again, can also be [fetched from it again](supporting-files.md#when-a-file-is-missing); one you added
-yourself can't.
+isn't counted as broken, and never brings up the repair on its own. The repair's **Supporting files** tab counts them
+across the library, split into those that can come back and those that can't, and offers two runs, with the same bar,
+stop and notification:
+
+- **Restore missing files.** Each site that lists its files is asked again for the missing ones alone, model by model,
+  within the limit an admin set for a site's files. Files that came in a site's zip (MakerWorld, Cults3D and the other
+  zip sites) are counted apart: restore those from each model's page, as that downloads the zip again.
+- **Remove missing entries.** The entries of files that can't come back (ones you added, or from a site that can't
+  give them again) are removed. Files that are there are never touched.
+
+A repair of a model's own files keeps the entries of supporting files its site gave, so a restore can fill them later.
+A model with no 3D files, only a CAD file or a script from a site, is repaired by asking the site for those files again.
 
 ## How much space it takes
 

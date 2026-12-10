@@ -1,14 +1,17 @@
 import path from "node:path";
+import type { PrintFile } from "@prisma/client";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
+import { SITE_FILES_RESTORE } from "../import/siteFilesCoverage";
 import { createLogger } from "../logger";
-import { withPlace } from "../modelFiles/pending";
+import { PENDING_STORAGE_PATH, withPlace } from "../modelFiles/pending";
 import { standAloneFiles } from "../modelFiles/standAlone";
 import { fileState } from "../modelFiles/storageFs";
 import { mapWithConcurrency } from "../utils/concurrency";
 import { isProviderId } from "../providers/index.generated";
 import { PROVIDERS } from "../providers/registry";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
+import { printFileThere } from "./printFileService";
 
 // Finding the models whose files are gone. An instance moved without its storage volume, or a deleted folder,
 // leaves every row in place with nothing behind it: the library lists models that can't be opened, printed or
@@ -17,6 +20,8 @@ import { buildImportSourceUrl } from "../sources/sourceUrls";
 // A model counts as broken only when it has files recorded and none of them is there -- where Thingport put it, or
 // for a tool's plate, in the tool's folder. One plate of several missing is a lesser problem with its own answer
 // (the model still opens), and a model whose pictures alone are gone isn't counted at all: its files still print.
+// A supporting file gone from a model that still stands is counted apart, with how it can come back
+// (siteFilesRestore.ts).
 
 const log = createLogger("missing-files");
 
@@ -48,10 +53,23 @@ export type BrokenModel = {
   route: RepairRoute;
 };
 
+/** A model that still stands, and those of its supporting files that are gone, by how each can come back. */
+export type MissingSupporting = {
+  id: string;
+  provider: string | null;
+  /** From a site that lists its files: a restore of many models asks for them. */
+  restorable: string[];
+  /** From a site's zip: restored from the model's page only, as each costs the zip's download again. */
+  fromZip: string[];
+  /** Added by someone, or from a site that can't give them back: they can only be removed. */
+  lost: string[];
+};
+
 export type MissingFilesScan = {
   /** The user's models, counting only those with files recorded. */
   total: number;
   broken: BrokenModel[];
+  supporting: MissingSupporting[];
   scannedAt: string;
 };
 
@@ -68,6 +86,17 @@ export type MissingFilesSummary = {
   scannedAt: string;
   /** Whether this looks like an accident worth asking the owner about, rather than a model or two. */
   prompt: boolean;
+  /** The supporting files gone from models that still stand, never a reason to ask on its own. */
+  supporting: {
+    missing: number;
+    restorable: number;
+    fromZip: number;
+    lost: number;
+    /** The models they're in. */
+    models: number;
+    /** The sites the restorable ones come from. */
+    sites: number;
+  };
 };
 
 type CacheEntry = { scan: MissingFilesScan; at: number };
@@ -85,6 +114,35 @@ export function filesStoodOn(plates: PlateFile[], files: readonly KeptFile[]): P
   return placed
     .filter((file) => standing.has(file.id))
     .map((file) => ({ storagePath: file.storagePath, sourcePath: null }));
+}
+
+export type SiteFilesRestore = "listed" | "zip";
+
+/** How a model's site files come back, by where it came from; null for an upload, or a site that keeps none. */
+export function siteFilesRestoreOf(provider: string | null): SiteFilesRestore | null {
+  return provider && isProviderId(provider) ? (SITE_FILES_RESTORE[provider] ?? null) : null;
+}
+
+type LookedAt = Pick<PrintFile, "id" | "role" | "storagePath">;
+
+/** Which of these supporting files are gone, by id, whichever models they're of. One still being saved isn't, and nor
+ *  is one the disk can't answer for: an unreadable volume says nothing of whether a file is there, and marking it gone
+ *  would offer to remove an entry that may be fine. Given `strict`, as for a removal, that look throws instead (Fs 1). */
+export async function missingSupportingIds(
+  rows: readonly LookedAt[],
+  { strict = false }: { strict?: boolean } = {},
+): Promise<Set<string>> {
+  const supporting = rows.filter((row) => row.role === "SUPPORTING" && row.storagePath !== PENDING_STORAGE_PATH);
+  const looked = await mapWithConcurrency(supporting, STAT_CONCURRENCY, async (row) => {
+    try {
+      return (await printFileThere(row, "missing.look")) ? null : row.id;
+    } catch (error) {
+      if (strict) throw error;
+      log.warn("couldn't look at a supporting file, so it isn't marked missing", { file: row.id, error });
+      return null;
+    }
+  });
+  return new Set(looked.filter((id): id is string => id !== null));
 }
 
 /** The columns filesStoodOn reads of a model's other files. */
@@ -127,7 +185,7 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
       sourceProvider: true,
       sourceExternalId: true,
       plates: { select: { storagePath: true, sourcePath: true } },
-      files: { select: KEPT_FILE_SELECT },
+      files: { select: { ...KEPT_FILE_SELECT, importedFrom: true } },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -153,12 +211,38 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
     });
   }
 
+  // A broken model's supporting files come back with its repair, or go with it.
+  const brokenIds = new Set(broken.map((model) => model.id));
+  const standing = prints.filter((print) => !brokenIds.has(print.id));
+  const missing = await missingSupportingIds(standing.flatMap((print) => print.files));
+  const supporting: MissingSupporting[] = [];
+  for (const print of standing) {
+    const gone = print.files.filter((row) => missing.has(row.id));
+    if (!gone.length) continue;
+    const restore = siteFilesRestoreOf(print.sourceProvider);
+    const from = (row: (typeof gone)[number]) => (row.importedFrom === null ? null : restore);
+    supporting.push({
+      id: print.id,
+      provider: print.sourceProvider,
+      restorable: gone.filter((row) => from(row) === "listed").map((row) => row.id),
+      fromZip: gone.filter((row) => from(row) === "zip").map((row) => row.id),
+      lost: gone.filter((row) => from(row) === null).map((row) => row.id),
+    });
+  }
+
   const scan: MissingFilesScan = {
     total: withFiles.length,
     broken,
+    supporting,
     scannedAt: new Date().toISOString(),
   };
-  log.info("scanned", { user: userId, models: withFiles.length, broken: broken.length, ms: Date.now() - started });
+  log.info("scanned", {
+    user: userId,
+    models: withFiles.length,
+    broken: broken.length,
+    missingSupporting: missing.size,
+    ms: Date.now() - started,
+  });
   return scan;
 }
 
@@ -192,5 +276,22 @@ export function summarize(scan: MissingFilesScan): MissingFilesSummary {
     sample: scan.broken.slice(0, 5).map((model) => ({ id: model.id, name: model.name })),
     scannedAt: scan.scannedAt,
     prompt: broken >= PROMPT_MIN_BROKEN && broken >= scan.total * PROMPT_MIN_SHARE,
+    supporting: summarizeSupporting(scan.supporting),
+  };
+}
+
+function summarizeSupporting(models: readonly MissingSupporting[]): MissingFilesSummary["supporting"] {
+  const count = (pick: (model: MissingSupporting) => readonly string[]) =>
+    models.reduce((sum, model) => sum + pick(model).length, 0);
+  const restorable = count((model) => model.restorable);
+  const fromZip = count((model) => model.fromZip);
+  const lost = count((model) => model.lost);
+  return {
+    missing: restorable + fromZip + lost,
+    restorable,
+    fromZip,
+    lost,
+    models: models.length,
+    sites: new Set(models.filter((model) => model.restorable.length).map((model) => model.provider)).size,
   };
 }

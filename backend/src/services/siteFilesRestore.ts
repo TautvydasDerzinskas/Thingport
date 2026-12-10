@@ -3,16 +3,14 @@ import { prisma } from "../db";
 import { kindOfStored } from "../files/kinds";
 import { createLogger } from "../logger";
 import { disposeSiteFiles, type SkippedFile } from "../import/siteFiles";
-import { SITE_FILES_RESTORE } from "../import/siteFilesCoverage";
 import { withModel } from "../modelFiles/lane";
 import { PENDING_STORAGE_PATH, withPlace } from "../modelFiles/pending";
 import { standAloneFiles } from "../modelFiles/standAlone";
 import { isProviderId, type ProviderId } from "../providers/index.generated";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
-import { mapWithConcurrency } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { fetchSiteFilesAgain } from "./importService";
-import { forgetMissingFilesScan } from "./missingFilesService";
+import { forgetMissingFilesScan, missingSupportingIds, siteFilesRestoreOf } from "./missingFilesService";
 import { printFileThere, refillFileRowIn, removeMissingPrintFilesIn } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
@@ -22,37 +20,6 @@ import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 // their entries. A model left with nothing to stand on is the library repair's (modelRepairService.ts).
 
 const log = createLogger("site-files-restore");
-
-const LOOK_CONCURRENCY = 16;
-
-export type SiteFilesRestore = "listed" | "zip";
-
-/** How a model's site files come back, by where it came from; null for an upload, or a site that keeps none. */
-export function siteFilesRestoreOf(provider: string | null): SiteFilesRestore | null {
-  return provider && isProviderId(provider) ? (SITE_FILES_RESTORE[provider] ?? null) : null;
-}
-
-type LookedAt = Pick<PrintFile, "id" | "role" | "storagePath">;
-
-/** Which of a model's supporting files are gone, by id. One still being saved isn't, and nor is one the disk can't
- *  answer for: an unreadable volume says nothing of whether a file is there, and marking it gone would offer to remove
- *  an entry that may be fine. Given `strict`, as for a removal, that look throws instead (Fs 1). */
-export async function missingSupportingIds(
-  rows: readonly LookedAt[],
-  { strict = false }: { strict?: boolean } = {},
-): Promise<Set<string>> {
-  const supporting = rows.filter((row) => row.role === "SUPPORTING" && row.storagePath !== PENDING_STORAGE_PATH);
-  const looked = await mapWithConcurrency(supporting, LOOK_CONCURRENCY, async (row) => {
-    try {
-      return (await printFileThere(row, "missing.look")) ? null : row.id;
-    } catch (error) {
-      if (strict) throw error;
-      log.warn("couldn't look at a supporting file, so it isn't marked missing", { file: row.id, error });
-      return null;
-    }
-  });
-  return new Set(looked.filter((id): id is string => id !== null));
-}
 
 /** The models whose files are being restored: a second restore of one would download its zip again. */
 const restoring = new Set<string>();

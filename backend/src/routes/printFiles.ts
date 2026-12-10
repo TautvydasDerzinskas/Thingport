@@ -20,12 +20,8 @@ import { addModelFiles, changeModelFile, outcomeUnknown } from "../services/mode
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { listedSize } from "../services/importSkipped";
-import {
-  missingSupportingIds,
-  removeMissingSupportingFiles,
-  restoreMissingSiteFiles,
-  siteFilesRestoreOf,
-} from "../services/siteFilesRestore";
+import { missingSupportingIds, siteFilesRestoreOf } from "../services/missingFilesService";
+import { removeMissingSupportingFiles, restoreMissingSiteFiles } from "../services/siteFilesRestore";
 import { readablePrintWhere } from "../services/socialService";
 import { inlineTypeOf } from "../files/kinds";
 import { createLogger } from "../logger";

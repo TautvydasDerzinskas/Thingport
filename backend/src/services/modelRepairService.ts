@@ -1,7 +1,9 @@
 import { IMPORT_COLLECTION_DELAY_MS } from "../config";
 import { prisma } from "../db";
+import { kindOfStored } from "../files/kinds";
 import { createLogger } from "../logger";
 import { sleep } from "../utils/concurrency";
+import { HttpError } from "../utils/fileUtils";
 import { isProviderId, type ProviderId } from "../providers/index.generated";
 import { PROVIDERS, withLinkAuth } from "../providers/registry";
 import { siteHost } from "../providers/names";
@@ -20,11 +22,14 @@ import {
   KEPT_FILE_SELECT,
   missingFilesScan,
   modelFilesMissing,
+  siteFilesRestoreOf,
   type BrokenModel,
+  type MissingSupporting,
 } from "./missingFilesService";
 import { deletePrint, pruneWhatModelsLeft } from "./printEditService";
 import { lookAtPrintFiles } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
+import { removeMissingSupportingFiles, restoreMissingSiteFiles } from "./siteFilesRestore";
 
 // Putting a library back together once its files are gone (what missingFilesService.ts found): either fetching
 // every broken model's files from the site it came from, or deleting the models whose files aren't coming back.
@@ -34,6 +39,10 @@ import { assertUrlProviderEnabled } from "./providerSettingsService";
 // favourites, the name -- survives, and a provider that can't be reached leaves the model exactly as broken as it
 // was rather than deleted. Models whose files only Thingport Grab can fetch are parked for its next visit to the
 // site, where the files it brings replace theirs the same way (see providers/makeronline, providers/owlcad).
+//
+// The supporting files gone from models that still stand have two runs of their own: one fetches those the sites that
+// list their files gave again (siteFilesRestore.ts), the other removes the entries of those that can't come back. A
+// zip site's are restored from each model's page, as each costs the zip's download again.
 
 const log = createLogger("model-repair");
 
@@ -42,7 +51,7 @@ const ITEM_DELAY_MS = IMPORT_COLLECTION_DELAY_MS;
 /** A provider failing this many times in a row has stopped answering; the rest would only fail too. */
 const FAILURE_LIMIT = 5;
 
-export type RepairAction = "reimport" | "delete";
+export type RepairAction = "reimport" | "delete" | "restore" | "remove";
 
 export type ModelRepairRun = {
   action: RepairAction;
@@ -59,6 +68,10 @@ export type ModelRepairRun = {
   /** Models with nothing to fetch from: an upload, or a provider an admin turned off. */
   skipped: number;
   failed: number;
+  /** Supporting files restored, or entries removed. */
+  files: number;
+  /** Supporting files a restore asked for that didn't come back: over the limit, or not on the site any more. */
+  left: number;
   cancelled: boolean;
   /** Why it left the rest: a rate limit, the day's download allowance, a sign-in or a block. */
   stopReason: StopReason | null;
@@ -88,13 +101,15 @@ export function startModelRepairRun(userId: string, action: RepairAction): Model
     deleted: 0,
     skipped: 0,
     failed: 0,
+    files: 0,
+    left: 0,
     cancelled: false,
     stopReason: null,
     lastError: null,
   };
   runs.set(userId, run);
   log.info("run started", { user: userId, action });
-  const work = (action === "delete" ? deleteBroken(userId, run) : reimportBroken(userId, run))
+  const work = RUNS[action](userId, run)
     .catch((error) => {
       run.failed++;
       run.lastError = messageOf(error);
@@ -132,6 +147,13 @@ export function cancelModelRepairRun(userId: string): ModelRepairRun | null {
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const RUNS: Record<RepairAction, (userId: string, run: ModelRepairRun) => Promise<void>> = {
+  reimport: (userId, run) => reimportBroken(userId, run),
+  delete: (userId, run) => deleteBroken(userId, run),
+  restore: (userId, run) => restoreSupporting(userId, run),
+  remove: (userId, run) => removeSupporting(userId, run),
+};
 
 /** The models to work through: scanned afresh, so a run never acts on a list that has moved on. */
 async function brokenNow(userId: string, run: ModelRepairRun): Promise<BrokenModel[]> {
@@ -243,6 +265,75 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
   }
 }
 
+// ---- Supporting files ----
+
+/** The models whose supporting files `pick` takes, scanned afresh. */
+async function supportingNow(
+  userId: string,
+  run: ModelRepairRun,
+  pick: (model: MissingSupporting) => string[],
+): Promise<{ id: string; files: string[] }[]> {
+  const scan = await missingFilesScan(userId, { refresh: true });
+  const models = scan.supporting.flatMap((model) => (pick(model).length ? [{ id: model.id, files: pick(model) }] : []));
+  run.total = models.length;
+  return models;
+}
+
+async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<void> {
+  const models = await supportingNow(userId, run, (model) => model.restorable);
+  let consecutiveFailures = 0;
+  for (const model of models) {
+    if (run.cancelled) break;
+    if (run.done) await sleep(ITEM_DELAY_MS);
+    try {
+      const { restored, left } = await restoreMissingSiteFiles(userId, model.id, model.files);
+      run.files += restored.length;
+      run.left += left.length;
+      if (restored.length) run.repaired++;
+      else run.skipped++;
+      consecutiveFailures = 0;
+    } catch (error) {
+      const reason = classifyImportFailure(error);
+      run.lastError = messageOf(error);
+      // Its own restore already going, or its site turned off by an admin: nothing this run did.
+      if (reason === "disabled" || (error instanceof HttpError && error.status === 409)) {
+        run.skipped++;
+      } else {
+        run.failed++;
+        consecutiveFailures++;
+      }
+      log.warn("couldn't restore a model's supporting files", { user: userId, print: model.id, reason, error });
+      const stop = stopReasonOf(reason);
+      if (stop || consecutiveFailures >= FAILURE_LIMIT) {
+        run.stopReason = stop;
+        if (!stop) run.lastError = `stopped after ${FAILURE_LIMIT} models in a row failed: ${run.lastError}`;
+        run.done++;
+        break;
+      }
+    }
+    run.done++;
+  }
+}
+
+async function removeSupporting(userId: string, run: ModelRepairRun): Promise<void> {
+  const models = await supportingNow(userId, run, (model) => model.lost);
+  for (const model of models) {
+    if (run.cancelled) break;
+    try {
+      // Only those that are still gone, looked at again in the model's turn.
+      const removed = await removeMissingSupportingFiles(userId, model.id, model.files);
+      run.files += removed.length;
+      if (removed.length) run.repaired++;
+      else run.skipped++;
+    } catch (error) {
+      run.failed++;
+      run.lastError = messageOf(error);
+      log.warn("couldn't remove a model's missing supporting files", { user: userId, print: model.id, error });
+    }
+    run.done++;
+  }
+}
+
 /** Once a provider turns the sign-in down, runs out of downloads for the day or blocks us, the models after this
  *  one would only fail the same way, so the run stops and says which of the four it was. */
 function stopReasonOf(reason: ImportFailureReason): StopReason | null {
@@ -266,23 +357,77 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
   // A disk that can't answer for one of the model's other files stops the repair before it removes anything, so the
   // download would be spent for nothing: sites count them against a daily allowance.
   await lookAtPrintFiles(model.id);
+  // A model with no plates stands on its scripts and CAD files. A download never brings the CAD files, as they're
+  // never plates: the site gives them back through a restore of the model's missing files, whatever the limit.
+  const plateless = !(await prisma.plate.count({ where: { printId: model.id } }));
+  const restores = plateless && siteFilesRestoreOf(provider) !== null;
+  if (restores && !(await hasScripts(model.id))) {
+    const { restored } = await restoreMissingSiteFiles(userId, model.id);
+    // None to restore, as for a model kept before its files remembered their places: the download says what it can.
+    if (restored.length) return "repaired";
+  }
   // The provider's own pick of files, as a fresh import of the model's page would get: a model that had several of
   // its print profiles comes back with that pick, and the others are added by importing their links again.
   const files = backend.sourcedImport
     ? await downloadSourcedModelFiles(userId, model.externalId!, backend.sourcedImport)
     : await downloadLinkedModelFiles(url, await withLinkAuth<ImportRequestBody>(userId, { url }), {
         // One with no plates stands on its scripts, and a repair never gives it a plate it didn't have.
-        plateless: !(await prisma.plate.count({ where: { printId: model.id } })),
+        plateless,
       });
-  return (await replaceModelFiles(userId, model.id, files)) ? "repaired" : "whole";
+  if (!(await replaceModelFiles(userId, model.id, files))) return "whole";
+  // Its scripts are back; the CAD files beside them come back as a restore brings them. One that doesn't is left
+  // missing on the model's page, which still stands on its scripts.
+  if (restores) {
+    await restoreMissingSiteFiles(userId, model.id).catch((error: unknown) =>
+      log.warn("couldn't restore a repaired model's CAD files", { user: userId, print: model.id, error }),
+    );
+  }
+  return "repaired";
+}
+
+/** Whether a model with no plates stands on a script, which a download brings back. */
+async function hasScripts(printId: string): Promise<boolean> {
+  const files = await prisma.printFile.findMany({ where: { printId, role: "SUPPORTING" }, select: { filename: true } });
+  return files.some((file) => kindOfStored(file.filename) === "script");
 }
 
 // ---- Telling the owner ----
 
 const models = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+
+/** How a run over models' supporting files went. */
+async function notifySupportingFinished(userId: string, run: ModelRepairRun): Promise<void> {
+  const restoring = run.action === "restore";
+  const parts = restoring
+    ? [
+        run.files && `${files(run.files)} came back to ${models(run.repaired, "model", "models")}`,
+        run.left && `${files(run.left)} didn't: over the limit for a site's files, or gone from the site`,
+        run.failed && models(run.failed, "model's site couldn't be asked", "models' sites couldn't be asked"),
+      ]
+    : [
+        run.files && `${files(run.files)} removed from ${models(run.repaired, "model", "models")}`,
+        run.failed && models(run.failed, "model couldn't be changed", "models couldn't be changed"),
+      ];
+  const said = parts.filter(Boolean);
+  const stopped = run.stopReason ? ` ${stopText(run.stopReason)}` : "";
+  const lastError = run.failed && run.lastError ? ` Last error: ${run.lastError}` : "";
+  await createNotification(userId, {
+    type: restoring ? "import" : "general",
+    title: run.cancelled
+      ? `Stopped after ${run.done} of ${run.total} ${run.total === 1 ? "model" : "models"}`
+      : restoring
+        ? "Restoring missing supporting files finished"
+        : "Removed the entries of missing supporting files",
+    body: said.length ? `${said.join(". ")}.${stopped}${lastError}` : null,
+    internalPath: "/models",
+  });
+}
+
 async function notifyRunFinished(userId: string, run: ModelRepairRun): Promise<void> {
   if (!run.total) return;
+  if (run.action === "restore" || run.action === "remove") return notifySupportingFinished(userId, run);
   const deleting = run.action === "delete";
   const parts = [
     run.repaired && models(run.repaired, "model got its files back", "models got their files back"),
