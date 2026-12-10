@@ -7,7 +7,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { PARAMETRIC_SOURCE_EXTS, IMPORT_MAX_BYTES } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { LEGACY, kindOfStored } from "../files/kinds";
+import { LEGACY, extensionsOf, kindOfStored } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 
 import { type ImportCookies, type ImportedPageMetadata, type ParametricSourceInfo } from "./importResolvers";
@@ -21,7 +21,13 @@ import { openSourceGaps, type SourceGap } from "./sourceGaps";
 import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
 import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFilesService";
 import { createLogger } from "../logger";
-import { disposeSiteFiles, SiteFilesSession, type KeptSiteFile, type SkippedFile } from "../import/siteFiles";
+import {
+  disposeSiteFiles,
+  SiteFilesSession,
+  type KeptSiteFile,
+  type SkippedFile,
+  type ZipEntryOffer,
+} from "../import/siteFiles";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 import { noteSkippedFiles } from "./importSkipped";
 
@@ -48,7 +54,14 @@ import {
   withoutArchiveExtension,
   type ArchiveEntryInfo,
 } from "../utils/archiveReader";
-import { joinFolders, normalizeFolder, sharedTopLevels, withoutSharedTop, withoutTopLevels } from "../utils/fileFolder";
+import {
+  folderLevels,
+  joinFolders,
+  normalizeFolder,
+  sharedTopLevels,
+  withoutSharedTop,
+  withoutTopLevels,
+} from "../utils/fileFolder";
 import { enqueueAiDescription } from "./aiDescriptionService";
 import { importedLicenseData } from "./licenseService";
 import { upsertAuthorFromImport } from "./authorService";
@@ -59,6 +72,7 @@ import {
   keepGeneratorScripts,
   refreshAutoPreparedMetadata,
   resolvePlateFilePath,
+  type NewModelFile,
   type NewPlateInput,
   type PrintMetaInput,
 } from "./printCreation";
@@ -589,11 +603,22 @@ function isUnreadableZip(err: unknown): boolean {
 /** The files wanted from the zips a zip holds, for an archive that wraps the model's own instead of its files. Each
  *  nested zip's files go in a folder named after it, where it sat ("Base/32mm.zip" gives "Base/32mm"), less what all of
  *  them share: one zip wrapped in another adds no folder, two side by side keep theirs apart. */
+/** Each file a zip's read wrote, by its temp file: the entry it came out of, through the zips within ("a.zip/b.scad"). */
+type ZipOrigins = Map<string, string>;
+
+/** Set by a read that found nothing at a zip's top level and went into the zips within: how many top levels it took
+ *  off, counted over the zip's own folders and those the zips within give their files. */
+type ZipDescent = { shared?: number };
+
 async function filesFromNestedZips(
   zipPath: string,
   exts: ReadonlySet<string>,
   depth: number,
   budget: NestedZipBudget,
+  opened?: Set<string>,
+  origins?: ZipOrigins,
+  within = "",
+  descent?: ZipDescent,
 ): Promise<NewPlateInput[]> {
   const nested = (await listArchiveEntries(zipPath)).filter(
     (entry) => !entry.isDirectory && !isJunk(entry.name) && isOpenedArchiveName(entryBaseName(entry.name)),
@@ -602,7 +627,9 @@ async function filesFromNestedZips(
   // Every importable file's folder, of both kinds whichever this call takes, so the plates and the scripts of a zip
   // read twice over (platesAndSourcesFromZip) lose the same levels. The files beside the zips count too: a script at
   // the top keeps the folder the zip of its parts gives them.
-  const everyFolder: (string | null)[] = (await zipEntriesInFolders(zipPath)).map((placed) => placed.folder);
+  const everyFolder: (string | null)[] = (await zipEntriesInFolders(zipPath, foldersOver(exts))).map(
+    (placed) => placed.folder,
+  );
   try {
     for (const entry of nested) {
       if (budget.archives <= 0 || budget.bytes <= 0) break;
@@ -615,10 +642,20 @@ async function filesFromNestedZips(
         // Named by where it sat, its own name as Thingport reads it less its extension; read by its name as stored.
         const where = entry.name.replace(/\\/g, "/").split("/").slice(0, -1);
         const folder = normalizeFolder([...where, withoutArchiveExtension(entryBaseName(entry.name))].join("/"));
-        const found = await filesFromZip(tempZipPath, exts, depth + 1, budget);
+        const found = await filesFromZip(
+          tempZipPath,
+          exts,
+          depth + 1,
+          budget,
+          undefined,
+          origins,
+          `${within}${entry.name}/`,
+        );
+        // Named as the zip it was read from stores it, so the site's other files leave it out.
+        if (found.length) opened?.add(entry.name);
         for (const input of found) inputs.push({ ...input, folder: joinFolders(folder, input.folder) });
         // A zip that only wraps yet another has no files of its own to go by: the ones found in it stand in.
-        const placed = await placedZipEntries(tempZipPath);
+        const placed = await placedZipEntries(tempZipPath, foldersOver(exts));
         for (const each of placed.length ? placed : found) everyFolder.push(joinFolders(folder, each.folder));
       } catch (err) {
         // One entry that isn't the zip it's named like doesn't make the files out of its siblings unimportable.
@@ -632,6 +669,7 @@ async function filesFromNestedZips(
     throw err;
   }
   const shared = sharedTopLevels(everyFolder);
+  if (descent) descent.shared = shared;
   return inputs.map((input) => ({ ...input, folder: withoutTopLevels(input.folder, shared) }));
 }
 
@@ -654,14 +692,155 @@ export async function parametricSourcesFromZip(zipPath: string): Promise<NewPlat
  */
 async function platesAndSourcesFromZip(
   zipPath: string,
+  opened?: Set<string>,
+  origins?: ZipOrigins,
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
-  const plates = await modelFilesFromZip(zipPath);
+  const plates = await filesFromZip(zipPath, MULTI_FILE_PLATE_EXTS, 0, undefined, opened, origins);
   try {
-    return { plates, sources: await parametricSourcesFromZip(zipPath) };
+    return { plates, sources: await filesFromZip(zipPath, PARAMETRIC_SOURCE_EXTS, 0, undefined, opened, origins) };
   } catch (err) {
     await Promise.all(plates.map((plate) => fs.rm(plate.tempFilePath!, { force: true }).catch(() => undefined)));
     throw err;
   }
+}
+
+/** Where a provider puts what a zip gives it: in `folder`, under the names `names` gives the ones the zip has. `noMesh`:
+ *  a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own (SITE_FILES_COVERAGE says
+ *  which providers ask), and its scripts the folders that gives them. */
+type SiteZipPlacing = { folder?: string | null; names?: (names: string[]) => string[]; noMesh?: boolean };
+
+/**
+ * A site's zip, opened (the import's zip path): its plates and scripts as the model's files. With `noMesh`, a zip with
+ * no mesh or laser file in it brings its CAD and sliced files too. Given a session, everything else in it is offered
+ * there as the site's other files, placed as the provider places the zip's files (`folder`, `names`), the session
+ * taking the zip (`held`) when it has any. The caller removes a zip that isn't held. Without a session (a repair), only
+ * what a model's rows take back comes: its plates, and its scripts in the folders the import gave them.
+ */
+async function siteZipFiles(
+  zipPath: string,
+  session?: SiteFilesSession,
+  { folder = null, names = (each) => each, noMesh = session !== undefined }: SiteZipPlacing = {},
+): Promise<{ files: NewPlateInput[]; held: boolean }> {
+  // The zips inside it that gave up files: the design's, never offered again as files of their own.
+  const opened = new Set<string>();
+  // Which entry each file came out of, so a file read twice over is known for the same one.
+  const origins: ZipOrigins = new Map();
+  const { plates, sources } = await platesAndSourcesFromZip(zipPath, opened, origins);
+  const remove = (inputs: NewPlateInput[]) =>
+    Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  let files = [...plates, ...sources];
+  if (!plates.length && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
+  if (!session) {
+    // A repair stores scripts into their rows and plates in place of the old; a no-mesh zip's CAD files come back
+    // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here.
+    const taken = files.filter((input) => plates.includes(input) || isGeneratorScript(input.filename));
+    await remove(files.filter((input) => !taken.includes(input)));
+    return { files: taken, held: false };
+  }
+  // A zip that gave up nothing is the caller's to judge, and a zip that can't be listed again offers nothing more.
+  if (!files.length) return { files, held: false };
+  const own = plates.length ? ZIP_FOLDER_EXTS : NO_MESH_ZIP_EXTS;
+  const others = await otherZipEntries(zipPath, own, opened).catch((err: unknown) => {
+    log.warn("couldn't list a site zip's other files", { err });
+    return [];
+  });
+  if (!others.length) return { files, held: false };
+  const named = names(others.map((offer) => offer.name));
+  session.offerZip(
+    zipPath,
+    others.map((offer, at) => ({ ...offer, name: named[at] ?? offer.name, folder: joinFolders(folder, offer.folder) })),
+  );
+  return { files, held: true };
+}
+
+/**
+ * A zip with no mesh's own files, its scripts, CAD files and sliced files, read again over all of them in one folder
+ * basis; `sources`, the scripts a first read found, which it replaces. One entry that can't be read leaves the zip
+ * what that first read gave up.
+ */
+async function noMeshZipFiles(
+  zipPath: string,
+  sources: NewPlateInput[],
+  opened: Set<string>,
+  origins: ZipOrigins,
+): Promise<NewPlateInput[]> {
+  const remove = (inputs: NewPlateInput[]) =>
+    Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  const again: NewPlateInput[] = [];
+  try {
+    const mixed: ZipDescent = {};
+    again.push(...(await filesFromZip(zipPath, NO_MESH_ZIP_EXTS, 0, undefined, opened, origins, "", mixed)));
+    // That read stops at the first level holding any of its kinds, so CAD and sliced files in a zip within, past a
+    // script at the top, are looked for on their own too.
+    if (again.every((input) => isGeneratorScript(input.filename))) {
+      const within: ZipDescent = {};
+      const found = await filesFromZip(zipPath, CAD_AND_SLICED_EXTS, 0, undefined, opened, origins, "", within);
+      // Found in the zips within, whose folders the scripts at the top didn't count: those take the folders of the
+      // read that did, so they lose no level the zips within keep.
+      if (found.length && within.shared !== undefined && mixed.shared === undefined) {
+        for (const [at, input] of again.entries()) {
+          const entry = origins.get(input.tempFilePath!);
+          if (!entry) continue;
+          const where = normalizeFolder(entry.replace(/\\/g, "/").split("/").slice(0, -1));
+          again[at] = { ...input, folder: withoutTopLevels(where, within.shared) };
+        }
+      }
+      again.push(...found);
+    }
+    // A script found again replaces the first read's of the same entry; one only the first read found, in a zip
+    // within past CAD files, stays.
+    const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!) ?? input.tempFilePath!;
+    const foundAgain = new Set(again.filter((input) => isGeneratorScript(input.filename)).map(entryOf));
+    const replaced = sources.filter((input) => foundAgain.has(entryOf(input)));
+    await remove(replaced);
+    return [...sources.filter((input) => !replaced.includes(input)), ...again];
+  } catch (err) {
+    await remove(again);
+    if (!isUnreadableZip(err)) {
+      await remove(sources);
+      throw err;
+    }
+    log.warn("couldn't read a site zip's CAD or sliced files", { err });
+    return sources;
+  }
+}
+
+/**
+ * A zip's entries that aren't the model's own (`own`, by extension, or one of the zips inside it the model's files came
+ * out of, `opened`), offered as the site's other files. Each loses as many of the top levels the model's own files all
+ * lost as it sits in: "Benchy/README.md" beside "Benchy/STL/a.stl" is "README.md".
+ */
+async function otherZipEntries(
+  zipPath: string,
+  own: ReadonlySet<string>,
+  opened: ReadonlySet<string>,
+): Promise<ZipEntryOffer[]> {
+  const partsOf = (name: string) => name.replace(/\\/g, "/").split("/").filter(Boolean);
+  const entries = (await listArchiveEntries(zipPath)).filter((entry) => !entry.isDirectory && !isJunk(entry.name));
+  const placed = await zipEntriesInFolders(zipPath, foldersOver(own));
+  const folders = [
+    ...placed.map((each) => each.folder),
+    ...entries
+      .filter((entry) => opened.has(entry.name))
+      .map((entry) => normalizeFolder(partsOf(entry.name).slice(0, -1))),
+  ];
+  const top = folderLevels(folders[0]).slice(0, sharedTopLevels(folders));
+  const offers: ZipEntryOffer[] = [];
+  for (const entry of entries) {
+    const parts = partsOf(entry.name);
+    if (!parts.length || own.has(entryExtension(parts.at(-1)!)) || opened.has(entry.name)) continue;
+    // As kept, so a folder named with two spaces in a row matches the one the model's files lost.
+    const levels = parts.slice(0, -1).flatMap((level) => folderLevels(normalizeFolder(level)));
+    let lost = 0;
+    while (lost < top.length && levels[lost] === top[lost]) lost++;
+    offers.push({
+      name: parts.at(-1)!,
+      entry: entry.name,
+      size: entry.size,
+      folder: normalizeFolder(levels.slice(lost)),
+    });
+  }
+  return offers;
 }
 
 /**
@@ -688,11 +867,29 @@ async function fetchParametricSources(source: ParametricSourceInfo | undefined):
  *  twice over (platesAndSourcesFromZip), get the same folders. */
 const ZIP_FOLDER_EXTS: ReadonlySet<string> = LEGACY.zipFolder;
 
-/** A zip's plates and scripts, each with the folder it's in, less the top folders every one of them shares. */
+/** What a zip with no mesh or laser file in it brings as the model's own: its scripts, and its CAD and sliced files,
+ *  which a model stands on alone (K3). */
+const NO_MESH_ZIP_EXTS: ReadonlySet<string> = new Set([
+  ...extensionsOf("script"),
+  ...extensionsOf("cad"),
+  ...extensionsOf("sliced"),
+]);
+
+/** Of those, the ones a model stands on that aren't scripts. */
+const CAD_AND_SLICED_EXTS: ReadonlySet<string> = new Set([...extensionsOf("cad"), ...extensionsOf("sliced")]);
+
+/** The files a read of `exts` works its folders out over: a plate's and a script's always, so either read of one zip
+ *  gives the same folders, and those it asks for. */
+function foldersOver(exts: ReadonlySet<string>): ReadonlySet<string> {
+  return [...exts].every((ext) => ZIP_FOLDER_EXTS.has(ext)) ? ZIP_FOLDER_EXTS : new Set([...ZIP_FOLDER_EXTS, ...exts]);
+}
+
+/** A zip's files of `folderExts`, each with the folder it's in, less the top folders every one of them shares. */
 async function placedZipEntries(
   zipPath: string,
+  folderExts: ReadonlySet<string> = ZIP_FOLDER_EXTS,
 ): Promise<{ entry: ArchiveEntryInfo; parts: string[]; folder: string | null }[]> {
-  return withoutSharedTop(await zipEntriesInFolders(zipPath));
+  return withoutSharedTop(await zipEntriesInFolders(zipPath, folderExts));
 }
 
 /** A zip entry's extension by its name as it will be kept, so "part.STL " is an STL. */
@@ -705,14 +902,15 @@ function entryBaseName(entryPath: string): string {
   return normalizeFileName(entryPath.replace(/\\/g, "/").split("/").pop());
 }
 
-/** A zip's plates and scripts, each with the folder it's in, as the zip has it. */
+/** A zip's files of `folderExts` (its plates and scripts), each with the folder it's in, as the zip has it. */
 async function zipEntriesInFolders(
   zipPath: string,
+  folderExts: ReadonlySet<string> = ZIP_FOLDER_EXTS,
 ): Promise<{ entry: ArchiveEntryInfo; parts: string[]; folder: string | null }[]> {
   return (await listArchiveEntries(zipPath))
     .filter((entry) => !entry.isDirectory && !isJunk(entry.name))
     .map((entry) => ({ entry, parts: entry.name.replace(/\\/g, "/").split("/").filter(Boolean) }))
-    .filter(({ parts }) => parts.length && ZIP_FOLDER_EXTS.has(entryExtension(parts.at(-1)!)))
+    .filter(({ parts }) => parts.length && folderExts.has(entryExtension(parts.at(-1)!)))
     .map((placed) => ({ ...placed, folder: normalizeFolder(placed.parts.slice(0, -1)) }));
 }
 
@@ -725,10 +923,16 @@ async function filesFromZip(
   exts: ReadonlySet<string>,
   depth = 0,
   budget: NestedZipBudget = { archives: NESTED_ZIP_BUDGET, bytes: IMPORT_MAX_BYTES },
+  opened?: Set<string>,
+  origins?: ZipOrigins,
+  within = "",
+  descent?: ZipDescent,
 ): Promise<NewPlateInput[]> {
   const inputs: NewPlateInput[] = [];
   try {
-    const entries = (await placedZipEntries(zipPath)).filter(({ parts }) => exts.has(entryExtension(parts.at(-1)!)));
+    const entries = (await placedZipEntries(zipPath, foldersOver(exts))).filter(({ parts }) =>
+      exts.has(entryExtension(parts.at(-1)!)),
+    );
     const planned: (NewPlateInput & { tempFilePath: string })[] = [];
     for (const { parts, folder } of entries) {
       const filename = normalizeFileName(parts.at(-1)!);
@@ -753,24 +957,32 @@ async function filesFromZip(
       throw err;
     });
     for (const [at, input] of planned.entries()) {
-      if (written[at] === null) await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
-      else inputs.push(input);
+      if (written[at] === null) {
+        await fs.rm(input.tempFilePath, { force: true }).catch(() => undefined);
+        continue;
+      }
+      inputs.push(input);
+      origins?.set(input.tempFilePath, `${within}${entries[at].entry.name}`);
     }
   } catch (err) {
     await Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
     throw err;
   }
   // None of what was wanted here, so it is in an archive this one only wraps.
-  if (!inputs.length && depth < NESTED_ZIP_DEPTH) return filesFromNestedZips(zipPath, exts, depth, budget);
+  if (!inputs.length && depth < NESTED_ZIP_DEPTH) {
+    return filesFromNestedZips(zipPath, exts, depth, budget, opened, origins, within, descent);
+  }
   return inputs;
 }
 
-/** A provider's signed file link, on one of its own hosts; a zip is unpacked into its model files. Null when it
- *  didn't download. */
+/** A provider's signed file link, on one of its own hosts; a zip is unpacked into its model files, and with `session`
+ *  its other files are offered there (siteZipFiles). Null when it didn't download. */
 async function downloadSignedFile(
   file: { url: string; name: string },
   isFileHost: (hostname: string) => boolean,
   blockedMessage: string,
+  session?: SiteFilesSession,
+  options: SiteZipPlacing = {},
 ): Promise<NewPlateInput[] | null> {
   let hostname: string;
   try {
@@ -784,12 +996,14 @@ async function downloadSignedFile(
   if (!result) return null;
   const ext = path.extname(result.input.filename).toLowerCase();
   if (isOpenedArchiveName(result.input.filename)) {
+    let held = false;
     try {
       // The scripts come along with the model files; createPrint keeps each as what it is.
-      const { plates, sources } = await platesAndSourcesFromZip(result.input.tempFilePath!);
-      return [...plates, ...sources];
+      const opened = await siteZipFiles(result.input.tempFilePath!, session, options);
+      held = opened.held;
+      return opened.files;
     } finally {
-      await fs.rm(result.input.tempFilePath!, { force: true }).catch(() => undefined);
+      if (!held) await fs.rm(result.input.tempFilePath!, { force: true }).catch(() => undefined);
     }
   }
   // A site that lists a model's files one by one -- Thingiverse's customizable models, Printables' sources --
@@ -797,6 +1011,20 @@ async function downloadSignedFile(
   if (MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext)) return [result.input];
   await fs.rm(result.input.tempFilePath!, { force: true }).catch(() => undefined);
   return [];
+}
+
+/** A CAD file a zip with no mesh brought, as the model's own file kept beside its plates: it stands on it (K3), and
+ *  remembers where it was in the zip so it can be fetched again. */
+function cadBeside({ tempFilePath, filename, mime, folder }: NewPlateInput): NewModelFile {
+  const where = normalizeFolder(folder);
+  return {
+    tempFilePath: tempFilePath!,
+    filename,
+    mime,
+    folder,
+    role: "SUPPORTING",
+    importedFrom: where ? `${where}/${filename}` : filename,
+  };
 }
 
 /** A new print from a provider model whose files are downloaded: its metadata, author, category and gallery. Removes
@@ -830,14 +1058,20 @@ async function createSourcedPrint(
       generatorScriptWithheld: meta.parametricSource?.withheld === true,
       licenseColumns: importedLicenseData(source.provider, meta.license),
     };
+    // A CAD file is never a plate: one a zip with no mesh brought is kept beside the model, which stands on it (K3).
+    const cad = downloaded.filter((input) => kindOfStored(input.filename) === "cad");
+    const besideCad = cad.map(cadBeside);
     let created: { print: Print; plates: Plate[] };
     try {
       created = await createPrint(
         userId,
         printMeta,
         meta.title || nameHint,
-        nameInputsApart(downloaded, profiles.titles),
-        { ...IMPORTED, files: siteFiles },
+        nameInputsApart(
+          downloaded.filter((input) => !cad.includes(input)),
+          profiles.titles,
+        ),
+        { ...IMPORTED, files: [...besideCad, ...siteFiles] },
       );
     } catch (err) {
       // Race guard: a concurrent import of the same source model won.
@@ -871,7 +1105,9 @@ async function createSourcedPrint(
 }
 
 const IMPORT_KIT: PipelineKit = {
-  downloadSignedFile,
+  // Without a session, as for a repair: the plates and scripts only, read as the provider's import reads them.
+  downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
+    downloadSignedFile(file, isFileHost, blockedMessage, undefined, { noMesh: options?.others }),
   downloadFile: downloadPlainFileToTemp,
   // By the name as it will be kept, so "part.STL " is an STL.
   isModelFile: (name) => MULTI_FILE_PLATE_EXTS.has(path.extname(normalizeFileName(name)).toLowerCase()),
@@ -957,23 +1193,30 @@ async function importSourced(
   // What the site lists beside the model's files, kept up to the admin's limit once the model's own are in.
   const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
   let downloaded: NewPlateInput[];
-  try {
-    downloaded = await impl.downloadModel({ userId, externalId: source.externalId }, resolved, auth, requested, {
-      ...IMPORT_KIT,
-      offerFiles: siteFiles.offer,
-    });
-  } catch (err) {
-    throw await impl.mapError(userId, err, auth);
-  }
-  if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
-  // A folder every file shares says nothing of which is which.
-  downloaded = withoutSharedTop(downloaded);
-  // Outside mapError: a site file that doesn't come is left out, and never reads as the provider refusing the import.
   let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
   try {
-    kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
-  } catch (err) {
-    log.warn("couldn't keep a site's other files", { provider: source.provider, model: source.externalId, err });
+    try {
+      downloaded = await impl.downloadModel({ userId, externalId: source.externalId }, resolved, auth, requested, {
+        ...IMPORT_KIT,
+        downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
+          downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? siteFiles : undefined, options),
+        offerFiles: siteFiles.offer,
+      });
+    } catch (err) {
+      throw await impl.mapError(userId, err, auth);
+    }
+    if (!downloaded.length) throw new HttpError(400, impl.noFilesMessage);
+    // A folder every file shares says nothing of which is which.
+    downloaded = withoutSharedTop(downloaded);
+    // Outside mapError: a site file that doesn't come is left out, and never reads as the provider refusing the import.
+    try {
+      kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
+    } catch (err) {
+      log.warn("couldn't keep a site's other files", { provider: source.provider, model: source.externalId, err });
+    }
+  } finally {
+    // The zips it offered entries of are done with, whether the import got this far or not.
+    await siteFiles.dispose();
   }
   const result = await createSourcedPrint(
     userId,
@@ -1104,44 +1347,58 @@ async function importLinkedFile(
   body: ImportRequestBody,
 ): Promise<ImportResult> {
   const { tempPath, filename, mime, meta } = await downloadImportToTemp(url, body);
+  let siteFiles: SiteFilesSession | null = null;
   let plates: NewPlateInput[] = [];
   let sources: NewPlateInput[] = [];
+  let beside: NewModelFile[] = [];
+  let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
+  // One clean-up for everything from here: the download, what came out of it, and the site files kept.
   try {
-    ({ plates, sources } = await rawFilesZipContents(source, tempPath, filename));
-  } catch (err) {
-    await fs.rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
-  // A CAD file on its own is a model with no plates, kept beside them (D4-Q); createPrint keeps a script so itself.
-  const beside = !plates.length && kindOfStored(filename) === "cad" ? [{ filename, mime, tempFilePath: tempPath }] : [];
-  if (!plates.length && !beside.length) {
-    plates = [{ filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null }];
-  }
-  // A zip of raw files already gave up its scripts above; anything else has to fetch them separately.
-  if (!sources.length) sources = await fetchParametricSources(meta.parametricSource);
-  const author = await upsertAuthorFromImport(meta.author);
-  const categoryId =
-    body.category_id ?? (await resolveCategoryIdByCategory(userId, meta.categorySite, meta.siteCategoryIds));
-  const printMeta: PrintMetaInput = {
-    title: body.title ?? meta.title ?? null,
-    notes: body.notes ?? meta.description ?? null,
-    tags: body.tags && body.tags.length ? body.tags : meta.tags,
-    categoryId,
-    categorySource: body.category_id ? "MANUAL" : categoryId ? "RULE" : null,
-    creator: meta.creator ?? null,
-    authorId: author?.id ?? null,
-    sourceProvider: source?.provider ?? null,
-    sourceExternalId: source?.externalId ?? null,
-    generatorScriptWithheld: meta.parametricSource?.withheld === true,
-    licenseColumns: importedLicenseData(source?.provider, meta.license),
-  };
-
-  try {
+    // What a raw-files zip holds beside the model's own files, kept up to the admin's limit.
+    siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
+    ({ plates, sources } = await rawFilesZipContents(source, tempPath, filename, siteFiles));
+    // A CAD file is a model with no plates, kept beside them (D4-Q, K3): one a zip with no mesh brought, or the file
+    // the link downloads to; createPrint keeps a script so itself.
+    beside = plates.filter((input) => kindOfStored(input.filename) === "cad").map(cadBeside);
+    plates = plates.filter((input) => kindOfStored(input.filename) !== "cad");
+    if (!plates.length && !beside.length && !sources.length && kindOfStored(filename) === "cad") {
+      beside = [{ filename, mime, tempFilePath: tempPath }];
+    }
+    // Nothing in it to stand on: what came down is the model's file, as it came.
+    if (!plates.length && !beside.length && !sources.length) {
+      plates = [
+        { filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null },
+      ];
+    }
+    // A zip of raw files already gave up its scripts above; anything else has to fetch them separately.
+    if (!sources.length) sources = await fetchParametricSources(meta.parametricSource);
+    try {
+      kept = await siteFiles.collect({ taken: [...plates, ...sources, ...beside], gallery: meta.galleryImages });
+    } catch (err) {
+      log.warn("couldn't keep a site's other files", { provider: source?.provider, model: source?.externalId, err });
+    }
+    await siteFiles.dispose();
+    const author = await upsertAuthorFromImport(meta.author);
+    const categoryId =
+      body.category_id ?? (await resolveCategoryIdByCategory(userId, meta.categorySite, meta.siteCategoryIds));
+    const printMeta: PrintMetaInput = {
+      title: body.title ?? meta.title ?? null,
+      notes: body.notes ?? meta.description ?? null,
+      tags: body.tags && body.tags.length ? body.tags : meta.tags,
+      categoryId,
+      categorySource: body.category_id ? "MANUAL" : categoryId ? "RULE" : null,
+      creator: meta.creator ?? null,
+      authorId: author?.id ?? null,
+      sourceProvider: source?.provider ?? null,
+      sourceExternalId: source?.externalId ?? null,
+      generatorScriptWithheld: meta.parametricSource?.withheld === true,
+      licenseColumns: importedLicenseData(source?.provider, meta.license),
+    };
     let result: { print: Print; plates: Plate[] };
     try {
       result = await createPrint(userId, printMeta, path.parse(filename).name, [...plates, ...sources], {
         ...IMPORTED,
-        files: beside,
+        files: [...beside, ...kept.files],
       });
     } catch (err) {
       // Race guard: a concurrent import of the same source model won.
@@ -1164,29 +1421,38 @@ async function importLinkedFile(
       where: { printId: result.print.id },
       orderBy: { position: "asc" },
     });
-    return { ...result, author, previewImages, alreadyImported: false };
+    const made = { ...result, author, previewImages, alreadyImported: false };
+    return kept.skipped.length ? { ...made, skippedFiles: kept.skipped } : made;
   } finally {
-    for (const file of [tempPath, ...[...plates, ...sources].map((input) => input.tempFilePath)]) {
+    await siteFiles?.dispose();
+    for (const file of [tempPath, ...[...plates, ...sources, ...beside].map((input) => input.tempFilePath)]) {
       if (file && fsSync.existsSync(file)) await fs.rm(file, { force: true }).catch(() => undefined);
     }
+    await disposeSiteFiles(kept.files);
   }
 }
 
 /** A zip of a model's raw files, from a provider whose links download them so (MakerWorld's, for a model with no print
- *  profiles): its model files, one plate each, and the scripts it can be generated from again, which become SUPPORTING
- *  files. The zip itself is removed once it gave up either. Empty for anything else, or a zip with neither in it,
- *  which is kept as it came. */
+ *  profiles), opened by the import's zip path (siteZipFiles): its model files, one plate each, and the scripts it can be
+ *  generated from again, which become SUPPORTING files; with `session`, a zip with no mesh brings its CAD and sliced
+ *  files in `plates` too, and its other files are offered there. Empty for anything else, or a zip with nothing in it
+ *  to stand on, which is kept as it came. */
 async function rawFilesZipContents(
   source: { provider: string } | null,
   tempPath: string,
   filename: string,
+  session?: SiteFilesSession,
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
   const zipOfFiles = source && isProviderId(source.provider) && manifestOf(source.provider).capabilities.rawFilesZip;
   if (!zipOfFiles || !isOpenedArchiveName(filename)) return { plates: [], sources: [] };
-  const { plates, sources } = await platesAndSourcesFromZip(tempPath);
-  // Only once it has given up something to print. A zip of nothing but scripts has no geometry in it, so the
-  // zip itself stands in as the model's file, and removing it would leave that pointing at nothing.
-  if (plates.length) await fs.rm(tempPath, { force: true }).catch(() => undefined);
+  const { files, held } = await siteZipFiles(tempPath, session, { noMesh: true });
+  const plates = files.filter((input) => !isGeneratorScript(input.filename));
+  const sources = files.filter((input) => isGeneratorScript(input.filename));
+  // Only once it has given up something the model stands on. Without a session (a repair), scripts alone aren't: the
+  // zip itself stands in as the model's file there, and removing it would leave that pointing at nothing.
+  if (!held && (plates.length || (session && sources.length))) {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
+  }
   return { plates, sources };
 }
 
@@ -1233,7 +1499,11 @@ export async function downloadSourcedModelFiles(
 
 /** For the link import (MakerWorld, and any other page or file link): whatever the link downloads to, unpacked the
  *  same way a new import would unpack it. */
-export async function downloadLinkedModelFiles(url: string, body: ImportRequestBody): Promise<DownloadedModelFiles> {
+export async function downloadLinkedModelFiles(
+  url: string,
+  body: ImportRequestBody,
+  { plateless = false }: { plateless?: boolean } = {},
+): Promise<DownloadedModelFiles> {
   const source = identifySourceModel(url);
   const { tempPath, filename, mime, meta } = await downloadImportToTemp(url, body);
   let plates: NewPlateInput[] = [];
@@ -1244,8 +1514,12 @@ export async function downloadLinkedModelFiles(url: string, body: ImportRequestB
     await fs.rm(tempPath, { force: true }).catch(() => undefined);
     throw err;
   }
-  if (!plates.length) {
+  // A model with no plates (`plateless`) stands on its scripts: a zip that gives them back repairs it, and is never made
+  // a plate it didn't have. A model whose plate is the zip itself, from before raw zips were opened so, gets it back.
+  if (!plates.length && !(plateless && isOpenedArchiveName(filename))) {
     plates = [{ filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null }];
+  } else if (!plates.length) {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
   }
   if (!sources.length) sources = await fetchParametricSources(meta.parametricSource);
   const profiles = makerworldProfileDetails(meta.makerworldProfile);

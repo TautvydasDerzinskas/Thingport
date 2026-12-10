@@ -52,3 +52,11 @@ test("a model's supporting files: listed in their tab, opened in place, linked, 
   await page.getByRole("menuitem", { name: "Download" }).click();
   expect((await download).suggestedFilename()).toBe("Assembly guide.pdf");
 });
+
+test("a MakerWorld design's raw files bring the README beside its model, listed in its tab", async ({ page, api }) => {
+  // A design id starting with 4 has no print profiles, so it downloads as raw-files.zip: a cube and its README.
+  const id = await api.importLink(`https://makerworld.com/en/models/4${String(Date.now() % 1e8).padStart(8, "0")}`);
+  await page.goto(`/models/${id}`);
+  await page.getByRole("tab", { name: /Supporting files/ }).click();
+  await expect(page.getByText("README.md", { exact: true })).toBeVisible();
+});

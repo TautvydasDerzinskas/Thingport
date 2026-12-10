@@ -5,7 +5,7 @@ import {
   setUserCults3dBrowser,
   setUserCults3dCredentials,
 } from "../../src/providers/cults3d/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
 import {
   binary,
   cloudflareChallenge,
@@ -14,6 +14,8 @@ import {
   loadFixture,
   loadFixtureHtml,
   redirect,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
   stl,
   text,
   zip,
@@ -58,6 +60,8 @@ const SIGNED_UPLOAD = `https://downloader.cults3d.com/uploaders/15745893/bluepri
  *  - "file-blocked": the signed link answers 429;
  *  - "nested-zip": the archive's only entry is the designer's own zip, which holds the model files;
  *  - "nested-zip-broken": and beside it an entry named like a zip that isn't one;
+ *  - "nested-zip-extras": and beside it what the site's zip holds besides the design (SITE_EXTRAS);
+ *  - "extras": the model's files with SITE_EXTRAS beside them;
  *  - "other-account": the site shows the sign-in as somebody other than the API key's account;
  *  - "missing": no such model. */
 /** Each plate's place in its model, folder and name: "H501/Top.stl". */
@@ -71,7 +75,7 @@ function handlerFor(scenario: string): FetchHandler {
     if (url.hostname === "download.cults3d.com") {
       if (scenario === "file-blocked") return new Response("slow down", { status: 429 });
       // What the site builds around an archive the designer uploaded: a zip whose only entry is their own zip.
-      if (scenario === "nested-zip" || scenario === "nested-zip-broken") {
+      if (scenario === "nested-zip" || scenario === "nested-zip-broken" || scenario === "nested-zip-extras") {
         const inner = await zip("cults3d-inner", {
           "H501/Top.stl": stl("h501-top"),
           "H501/base.stl": stl("h501-base"),
@@ -85,11 +89,20 @@ function handlerFor(scenario: string): FetchHandler {
             }),
           );
         }
+        if (scenario === "nested-zip-extras") {
+          const beside = Object.entries(SITE_EXTRAS).map(([name, bytes]) => [`3rdesignworks/${SLUG}/${name}`, bytes]);
+          return binary(
+            await zip("cults3d-nested-extras", {
+              [`3rdesignworks/${SLUG}/${SLUG}-v1.1.zip`]: inner,
+              ...Object.fromEntries(beside),
+            }),
+          );
+        }
         return binary(await zip("cults3d-nested", { [`3rdesignworks/${SLUG}/${SLUG}-v1.1.zip`]: inner }));
       }
-      return binary(
-        await zip("cults3d-model", { [`${SLUG}.stl`]: stl("benchy"), [`${SLUG}-base.stl`]: stl("benchy-base") }),
-      );
+      const model = { [`${SLUG}.stl`]: stl("benchy"), [`${SLUG}-base.stl`]: stl("benchy-base") };
+      if (scenario === "extras") return binary(await zip("cults3d-extras", { ...model, ...SITE_EXTRAS }));
+      return binary(await zip("cults3d-model", model));
     }
     if (url.hostname === "downloader.cults3d.com") {
       return binary(await zip("cults3d-upload", { [`${SLUG}-paid.stl`]: stl("benchy-paid") }));
@@ -224,6 +237,30 @@ describe("Cults3D specifics", () => {
       expectStatus(res, 200);
       // In the folders the inner zip has them in, less the ones it's wrapped in: "3rdesignworks/<slug>/<slug>-v1.1".
       expect(placesOf(res.body.plates)).toEqual(["H501/Top.stl", "H501/base.stl", "H502/Top.stl"]);
+      // The zip it opened is the design, never kept again beside it.
+      const [print] = await ctx.prints();
+      expect(await keptSiteFiles(print.id)).toEqual([]);
+      expect(res.body.skipped_files).toEqual([]);
+    });
+
+    it("keeps what its zip holds beside the design, as supporting files", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("extras");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+      expect(res.body.skipped_files).toEqual([]);
+    });
+
+    it("keeps what sits beside a zip the archive only wraps, in the folders the design's files lost", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("nested-zip-extras");
+      const res = await ctx.importUrl();
+      expectStatus(res, 200);
+      expect(placesOf(res.body.plates)).toEqual(["H501/Top.stl", "H501/base.stl", "H502/Top.stl"]);
+      const [print] = await ctx.prints();
+      expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
     });
 
     // A sibling entry named like a zip that isn't one: it's skipped, and the files already out of the good one stay.
@@ -233,6 +270,16 @@ describe("Cults3D specifics", () => {
       const res = await ctx.importUrl();
       expectStatus(res, 200);
       expect(placesOf(res.body.plates)).toEqual(["H501/Top.stl", "H501/base.stl", "H502/Top.stl"]);
+      // It held none of the design, so it's kept as the file it is, as any archive beside the design would be.
+      const [print] = await ctx.prints();
+      expect(await keptSiteFiles(print.id)).toEqual([
+        {
+          filename: `${SLUG}-cut-short.zip`,
+          folder: null,
+          role: "SUPPORTING",
+          importedFrom: `${SLUG}-cut-short.zip`,
+        },
+      ]);
     });
 
     it("downloads a model already in the user's orders without ordering it", async () => {

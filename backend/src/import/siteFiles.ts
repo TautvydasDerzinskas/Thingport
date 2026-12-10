@@ -14,6 +14,7 @@ import { stagingPath } from "../modelFiles/staging";
 import { isCloudflareChallenge, looksLikeCloudflareBlock } from "../services/flaresolverr";
 import { rawFetch } from "../services/guardedFetch";
 import { sha256OfRegularFile } from "../services/fileReuse";
+import { extractArchiveEntryToFile } from "../utils/archiveReader";
 import type { NewModelFile } from "../services/printCreation";
 import { normalizeFolder } from "../utils/fileFolder";
 import { guessMimeFromPath } from "../utils/fileUtils";
@@ -44,6 +45,15 @@ export type OfferedFile = {
   folder?: string | null;
 };
 
+/** An entry of a zip the import downloaded, beside the model's own files in it: offered by the import's zip path, never
+ *  by a provider, and read from the zip rather than fetched. */
+export type ZipEntryOffer = Omit<OfferedFile, "url"> & {
+  /** Its name as the zip stores it. */
+  entry: string;
+};
+
+type Offer = OfferedFile | (ZipEntryOffer & { zip: string });
+
 export type SkipReason =
   /** Not a kind kept from a site: a program, a CG scene, a system file. */
   | "kind"
@@ -63,7 +73,7 @@ export type SkippedFile = { name: string; reason: SkipReason; size?: number | nu
 /** A kept file, ready for createPrint. */
 export type KeptSiteFile = NewModelFile & { importedFrom: string; size: number };
 
-type Planned = OfferedFile & { filename: string; folderKept: string | null; picture: boolean; from: string };
+type Planned = Offer & { filename: string; folderKept: string | null; picture: boolean; from: string };
 
 /** What's left of the limit as an import keeps files; never below 0, and never more given back than was taken. */
 export class SiteFilesBudget {
@@ -89,7 +99,7 @@ export class SiteFilesBudget {
 }
 
 /** Where a file was on the site, as PrintFile.importedFrom keeps it. */
-function fromOf(file: OfferedFile): string {
+function fromOf(file: Offer): string {
   const folder = normalizeFolder(file.folder);
   return folder ? `${folder}/${file.name}` : file.name;
 }
@@ -101,7 +111,7 @@ function fromOf(file: OfferedFile): string {
  * Sizes are taken from the budget as listed; the fetch takes the real size instead (SiteFilesSession.collect).
  */
 export function planSiteFiles(
-  offered: readonly OfferedFile[],
+  offered: readonly Offer[],
   budget: SiteFilesBudget,
   { catalogue = false, taken = new Set<string>() }: { catalogue?: boolean; taken?: ReadonlySet<string> } = {},
 ): { fetch: Planned[]; skipped: SkippedFile[] } {
@@ -224,6 +234,28 @@ export async function fetchOptional(
   }
 }
 
+/** One entry of a zip the import holds: the file, "limit" when the zip lists it bigger than `maxBytes` (or it unpacks
+ *  to more), or null when it can't be read. Never throws. */
+async function fromZip(
+  zip: string,
+  entry: string,
+  filename: string,
+  listed: number | null | undefined,
+  maxBytes: number,
+): Promise<Fetched | "limit" | null> {
+  let tempPath: string | null = null;
+  try {
+    tempPath = await stagingPath("import", path.extname(filename));
+    const bytes = await extractArchiveEntryToFile(zip, entry, tempPath, maxBytes);
+    if (bytes !== null) return { path: tempPath, bytes };
+    // Unwritten: over the size, or not a file that can be read out (one stored past the zip's folder, say).
+    return listed == null || listed > maxBytes ? "limit" : null;
+  } catch {
+    if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => undefined);
+    return null;
+  }
+}
+
 /** A write can take less than it's given without failing; what's left is written until none is. */
 export async function writeWhole(handle: Pick<FileHandle, "write">, chunk: Uint8Array): Promise<void> {
   let offset = 0;
@@ -239,7 +271,9 @@ export async function writeWhole(handle: Pick<FileHandle, "write">, chunk: Uint8
  * the ones kept and the ones left out. A provider never counts bytes; it only offers (Review risk: one budget).
  */
 export class SiteFilesSession {
-  private readonly offered: OfferedFile[] = [];
+  private readonly offered: Offer[] = [];
+  /** The zips whose entries are offered, kept until the session is disposed. */
+  private readonly held: string[] = [];
 
   constructor(
     readonly limitBytes: number,
@@ -250,6 +284,18 @@ export class SiteFilesSession {
   offer = (files: readonly OfferedFile[]): void => {
     this.offered.push(...files);
   };
+
+  /** A downloaded zip's other entries. The session takes the zip, and removes it when it's disposed. */
+  offerZip = (zip: string, entries: readonly ZipEntryOffer[]): void => {
+    this.held.push(zip);
+    this.offered.push(...entries.map((entry) => ({ ...entry, zip })));
+  };
+
+  /** Removes the zips it holds; called once the import is done with them, whether or not it got that far. */
+  async dispose(): Promise<void> {
+    const held = this.held.splice(0);
+    await Promise.all(held.map((zip) => fs.rm(zip, { force: true }).catch(() => undefined)));
+  }
 
   /**
    * Fetches what fits, in the order offered, up to SITE_FILES_MAX_COUNT files and SITE_FILES_DOWNLOAD_FACTOR times the
@@ -283,21 +329,19 @@ export class SiteFilesSession {
       // The size it was planned at is what's held for it until it comes; then the size it came at is.
       const planned = file.size ?? 0;
       budget.giveBack(planned);
-      if (files.length >= SITE_FILES_MAX_COUNT || downloadLeft <= 0 || budget.left <= 0) {
+      // One read from a zip already here costs no download, and has no site to turn it away or wait for.
+      const inZip = "zip" in file;
+      if (files.length >= SITE_FILES_MAX_COUNT || (!inZip && downloadLeft <= 0) || budget.left <= 0) {
         skip("limit");
         continue;
       }
-      if (blocked || timeLeft() <= 0) {
+      if (!inZip && (blocked || timeLeft() <= 0)) {
         skip("fetch");
         continue;
       }
-      const got = await fetchOptional(
-        file.url,
-        file.filename,
-        Math.min(budget.left, downloadLeft),
-        timeLeft(),
-        downloads.read,
-      );
+      const got = inZip
+        ? await fromZip(file.zip, file.entry, file.filename, file.size, budget.left)
+        : await fetchOptional(file.url, file.filename, Math.min(budget.left, downloadLeft), timeLeft(), downloads.read);
       if (got === "blocked") blocked = true;
       if (got === "limit") {
         skip("limit");

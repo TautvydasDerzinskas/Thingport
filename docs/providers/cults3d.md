@@ -14,7 +14,8 @@ and downloads files with your browser's sign-in.
 ## What comes in
 
 - **Free models** you haven't downloaded yet are added to your Cults3D downloads first, as the site's own Download
-  button does. A model comes in as the zip Cults3D builds of its files, each one its own file in Thingport.
+  button does. A model comes in as the zip Cults3D builds of its files, each one its own file in Thingport, and
+  what else it holds (a README, a licence, instructions) is kept as [supporting files](../features/supporting-files.md), up to the [site files limit](../features/storage.md#site-files-kept-per-model).
 - **Paid models** download once you've bought them. Paid models you don't own are left out of likes and printlist
   imports and syncs.
 - Anyone's likes, and your own printlists (Cults3D's collections; its API shows no one else's).

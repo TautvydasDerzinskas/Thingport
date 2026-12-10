@@ -18,8 +18,19 @@ import {
   setUserFab365Session,
 } from "../../src/providers/fab365/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { binary, expectStatus, html, json, loadFixture, stl, zip, type FetchHandler } from "./support";
+import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
+import {
+  binary,
+  expectStatus,
+  html,
+  json,
+  loadFixture,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
+  stl,
+  zip,
+  type FetchHandler,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -72,7 +83,9 @@ function handlerFor(scenario: string, over: Overrides = {}): FetchHandler {
   return async ({ url, method, headers }) => {
     if (over.before?.path.test(url.pathname)) await over.before.run();
     if (url.hostname === ZIP_HOST && url.pathname.endsWith(".zip")) {
-      return binary(await zip("fab365", Object.fromEntries(PLATES.map((name) => [name, stl(name)]))));
+      const plates = Object.fromEntries(PLATES.map((name) => [name, stl(name)]));
+      if (scenario === "extras") return binary(await zip("fab365:extras", { ...plates, ...SITE_EXTRAS }));
+      return binary(await zip("fab365", plates));
     }
     if (url.hostname !== "fab365.net") return undefined;
     const p = url.pathname;
@@ -174,6 +187,16 @@ describe("Fab365 specifics", () => {
     // One download, from the signed link its API gave.
     expect(stub.calls.filter((call) => call.url.pathname === `${API}/my/downloads/116`)).toHaveLength(1);
     expect(stub.calls.some((call) => call.url.hostname === ZIP_HOST)).toBe(true);
+  });
+
+  it("keeps what its zip holds beside the design, as supporting files", async () => {
+    await connect(ctx.userId);
+    ctx.stub("extras");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
   });
 
   it("refuses a paid model the user hasn't bought, before asking for its files", async () => {

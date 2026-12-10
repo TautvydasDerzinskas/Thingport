@@ -81,7 +81,7 @@ export const fab365Import: SourcedImport<Connected, Fab365ModelResolution> = {
       resolveFab365Download(resolved.itemId, auth, resolved.ticket),
     );
     const name = `fab365-${resolved.itemId}.zip`;
-    return (await kit.downloadSignedFile({ url, name }, isFab365FileHost, RATE_LIMITED)) ?? [];
+    return (await kit.downloadSignedFile({ url, name }, isFab365FileHost, RATE_LIMITED, { others: true })) ?? [];
   },
 };
 

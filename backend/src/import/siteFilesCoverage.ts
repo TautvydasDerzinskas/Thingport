@@ -8,11 +8,11 @@ export type SiteFilesStance = "offers" | "not-yet" | { none: string };
 export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   thingiverse: "offers",
   // The zip sites: what their zips hold beside the design.
-  makerworld: "not-yet",
-  cults3d: "not-yet",
-  toymakr3d: "not-yet",
-  pixup3d: "not-yet",
-  fab365: "not-yet",
+  makerworld: "offers",
+  cults3d: "offers",
+  toymakr3d: "offers",
+  pixup3d: "offers",
+  fab365: "offers",
   // The sites that list a design's files one by one.
   printables: "not-yet",
   thangs: "not-yet",

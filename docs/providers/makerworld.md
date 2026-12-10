@@ -14,7 +14,8 @@ imports a model with its print profiles, imports collections, and keeps them in 
 
 - Every file of the model, and its print profiles: the one the link points to, all of the designer's, or the
   community's too. Each profile becomes its own 3MF file on the model, tagged with the profile.
-- Models with no print profiles, only the files behind **Download STL/CAD files**, import with those files.
+- Models with no print profiles, only the files behind **Download STL/CAD files**, import with those files, and
+  what else it holds (a README, a licence, instructions) is kept as [supporting files](../features/supporting-files.md), up to the [site files limit](../features/storage.md#site-files-kept-per-model). A zip of only CAD files or scripts makes a model with no plates.
 - The OpenSCAD script behind a model made with **Parametric Model Maker**, kept beside it as a related file so the
   model can be generated again rather than only printed as its creator set it up. A creator can choose not to share
   the script, and about two in five don't; MakerWorld answers a request for a withheld one with an empty download

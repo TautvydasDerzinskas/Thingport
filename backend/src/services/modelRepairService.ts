@@ -270,7 +270,10 @@ async function repairModel(userId: string, provider: ProviderId, model: BrokenMo
   // its print profiles comes back with that pick, and the others are added by importing their links again.
   const files = backend.sourcedImport
     ? await downloadSourcedModelFiles(userId, model.externalId!, backend.sourcedImport)
-    : await downloadLinkedModelFiles(url, await withLinkAuth<ImportRequestBody>(userId, { url }));
+    : await downloadLinkedModelFiles(url, await withLinkAuth<ImportRequestBody>(userId, { url }), {
+        // One with no plates stands on its scripts, and a repair never gives it a plate it didn't have.
+        plateless: !(await prisma.plate.count({ where: { printId: model.id } })),
+      });
   return (await replaceModelFiles(userId, model.id, files)) ? "repaired" : "whole";
 }
 
