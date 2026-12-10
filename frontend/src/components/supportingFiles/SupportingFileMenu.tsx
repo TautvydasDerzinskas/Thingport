@@ -9,6 +9,7 @@ import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutli
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import PrintDisabledOutlinedIcon from "@mui/icons-material/PrintDisabledOutlined";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
+import RestoreRoundedIcon from "@mui/icons-material/RestoreRounded";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import LinkIcon from "@mui/icons-material/Link";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
@@ -23,6 +24,8 @@ const NO_TARGETS: SendTargetSummary[] = [];
 
 /** What the model's owner may do to the file, each left out where it doesn't apply. */
 export type FileManageActions = {
+  /** Fetches a missing file again from the site that gave it. */
+  onRestore?: () => void;
   onRename?: () => void;
   /** Makes a sliced file the model's prepared print. */
   onMakePrint?: () => void;
@@ -115,7 +118,18 @@ export default function SupportingFileMenu({
           <ListItemText primaryTypographyProps={{ variant: "body2" }}>{target.name}</ListItemText>
         </MenuItem>
       ))}
-      {manage?.onRename || manage?.onMakePrint || manage?.onStopPrint || manage?.onMakePlate ? <Divider /> : null}
+      {(onOpen || onDownload || onCopyLink || sendTargets.length > 0) &&
+      (manage?.onRestore || manage?.onRename || manage?.onMakePrint || manage?.onStopPrint || manage?.onMakePlate) ? (
+        <Divider />
+      ) : null}
+      {manage?.onRestore && (
+        <MenuItem onClick={run(manage.onRestore)}>
+          <ListItemIcon>
+            <RestoreRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("models:supporting.restore")}</ListItemText>
+        </MenuItem>
+      )}
       {manage?.onRename && (
         <MenuItem onClick={run(manage.onRename)}>
           <ListItemIcon>
@@ -148,7 +162,18 @@ export default function SupportingFileMenu({
           <ListItemText>{t("models:supporting.makePlate")}</ListItemText>
         </MenuItem>
       )}
-      {manage?.onRemove && <Divider />}
+      {manage?.onRemove &&
+      (onOpen ||
+        onDownload ||
+        onCopyLink ||
+        sendTargets.length > 0 ||
+        manage.onRestore ||
+        manage.onRename ||
+        manage.onMakePrint ||
+        manage.onStopPrint ||
+        manage.onMakePlate) ? (
+        <Divider />
+      ) : null}
       {manage?.onRemove && (
         <MenuItem onClick={run(manage.onRemove)} sx={{ color: "error.main" }}>
           <ListItemIcon sx={{ color: "inherit" }}>

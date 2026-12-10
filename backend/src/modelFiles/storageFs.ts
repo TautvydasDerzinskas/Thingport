@@ -25,6 +25,7 @@ export const STORAGE_SITES = [
   "repair.look",
   "repair.sweep",
   "repair.gallery",
+  "missing.look",
   "migrate.export",
   "publish.file",
   "rename.look",

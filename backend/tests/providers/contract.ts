@@ -1,8 +1,11 @@
 /* oxlint-disable vitest/no-conditional-expect, vitest/no-conditional-tests, vitest/no-disabled-tests, vitest/expect-expect, vitest/valid-title --
    the tests are generated from a provider's spec, so which assertions run, skip or differ is the spec's, by design. */
+import fs from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { setProviderEnabled } from "../../src/services/providerSettingsService";
@@ -155,6 +158,31 @@ export async function keptSiteFiles(printId: string) {
     select: { filename: true, folder: true, role: true, importedFrom: true },
   });
   return rows.toSorted((a, b) => (a.filename < b.filename ? -1 : 1));
+}
+
+/** Loses the files the model kept from its site, asks for them back as the model page does
+ *  (POST /print/:id/files/missing/restore), and expects each in its own entry again with the bytes it had: what every
+ *  provider that keeps a site's files gives back (SITE_FILES_RESTORE). */
+export async function expectSiteFilesRestored(ctx: ContractContext, printId: string): Promise<void> {
+  const kept = await prisma.printFile.findMany({
+    where: { printId, role: "SUPPORTING", importedFrom: { not: null } },
+    orderBy: { id: "asc" },
+  });
+  expect(kept.length).toBeGreaterThan(0);
+  const at = (row: { storagePath: string }) => join(STORAGE, row.storagePath);
+  const bytes = new Map(kept.map((row) => [row.id, fs.readFileSync(at(row))]));
+  for (const row of kept) fs.rmSync(at(row));
+  const res = await ctx.post(`/api/print/${printId}/files/missing/restore`, {});
+  expectStatus(res, 200);
+  expect({ restored: [...res.body.restored].toSorted(), left: res.body.left }).toEqual({
+    restored: kept.map((row) => row.id).toSorted(),
+    left: [],
+  });
+  for (const row of kept) {
+    const now = await prisma.printFile.findUniqueOrThrow({ where: { id: row.id } });
+    expect([now.filename, now.folder, fs.readFileSync(at(now))]).toEqual([row.filename, row.folder, bytes.get(row.id)]);
+  }
+  expect(res.body.print.supporting_files.filter((file: { missing?: boolean }) => file.missing)).toEqual([]);
 }
 
 export function describeProviderContract(spec: ProviderContractSpec): ContractContext {

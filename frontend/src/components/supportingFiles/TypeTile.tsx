@@ -12,6 +12,7 @@ import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import type { ContentKind, FileView } from "../../api/prints";
 import { neutralTint, statusTint } from "../../theme";
 import { tileLook, type TileGlyph, type TileTone } from "./tileLook";
@@ -52,18 +53,23 @@ export function tileParts(
   return { ...toneColors(theme, tone), Icon: GLYPHS[glyph] };
 }
 
-/** A file's kind as a soft square: its colour and glyph. Decorative; the name beside it says what it is. */
+/** A file's kind as a soft square: its colour and glyph; amber with a warning sign for a file that's `missing`.
+ *  Decorative; the name and details beside it say what it is. */
 export default function TypeTile({
   kind,
   view,
   size = 36,
+  missing = false,
 }: {
   kind?: ContentKind;
   view?: FileView | null;
   size?: number;
+  missing?: boolean;
 }) {
   const theme = useTheme();
-  const { background, text, Icon } = tileParts(theme, kind, view);
+  const { background, text, Icon } = missing
+    ? { ...statusTint(theme, "warning"), Icon: WarningAmberRoundedIcon }
+    : tileParts(theme, kind, view);
   return (
     <Box
       aria-hidden

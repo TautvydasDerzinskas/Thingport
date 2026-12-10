@@ -10,6 +10,7 @@ import {
   disposeSiteFiles,
   writeWhole,
   type OfferedFile,
+  placesAsked,
 } from "../src/import/siteFiles";
 import { siteFilesLimitBytes } from "../src/services/settingsService";
 import { IMPORT_MAX_BYTES } from "../src/config";
@@ -287,6 +288,41 @@ describe("one import's site files", () => {
     }
   });
 
+  it("counts a file kept some other way among the 100, and never the model's own", async () => {
+    stub = installFetch(async () => binary(Buffer.from("%PDF-1.4 page")));
+    const pages = () => Array.from({ length: SITE_FILES_MAX_COUNT }, (_, at) => offer(`page-${at}.pdf`));
+    // The model's own beside 100 of the site's: all of them kept.
+    const owning = new SiteFilesSession(siteFilesLimitBytes(100), { own: new Set(["own.f3d"]) });
+    owning.offer([offer("own.f3d"), ...pages()]);
+    const all = await owning.collect();
+    // A restore's CAD file the zip brought as a model file, reserved, before 100 of the site's: one of them left out.
+    const reserving = new SiteFilesSession(siteFilesLimitBytes(100));
+    expect(reserving.reserve(10)).toBe(true);
+    reserving.offer(pages());
+    const some = await reserving.collect();
+    try {
+      expect([all.files.length, all.skipped]).toEqual([SITE_FILES_MAX_COUNT + 1, []]);
+      expect(some.files).toHaveLength(SITE_FILES_MAX_COUNT - 1);
+      expect(some.skipped.map((file) => [file.name, file.reason])).toEqual([["page-99.pdf", "limit"]]);
+    } finally {
+      await disposeSiteFiles([...all.files, ...some.files]);
+    }
+  });
+
+  it("reserves no more than 100 files, and says one left out by what was reserved is over the limit, not Off", async () => {
+    const many = new SiteFilesSession(siteFilesLimitBytes(100));
+    const taken = Array.from({ length: SITE_FILES_MAX_COUNT + 1 }, () => many.reserve(1));
+    expect(taken.filter(Boolean)).toHaveLength(SITE_FILES_MAX_COUNT);
+    stub = installFetch(async () => binary(Buffer.from("%PDF-1.4 guide")));
+    const full = new SiteFilesSession(1000);
+    expect(full.reserve(1000)).toBe(true);
+    full.offer([offer("guide.pdf")]);
+    const { files, skipped } = await full.collect();
+    expect(files).toEqual([]);
+    expect(skipped.map((file) => [file.name, file.reason])).toEqual([["guide.pdf", "limit"]]);
+    expect(stub.calls).toEqual([]);
+  });
+
   it("stops asking once it has downloaded 2.5 times the limit, counting what it read and left out and the gallery's photos", async () => {
     const photo = Buffer.concat([ONE_PIXEL_PNG, Buffer.alloc(1000 - ONE_PIXEL_PNG.length)]);
     stub = installFetch(async ({ url }) => {
@@ -312,6 +348,31 @@ describe("one import's site files", () => {
     } finally {
       await disposeSiteFiles(files);
     }
+  });
+});
+
+describe("the places a restore asks for", () => {
+  const asked = (wanted: string[], places: string[]) => Object.fromEntries(placesAsked(new Set(wanted), places));
+
+  it("finds each where it was kept, else the one place that differs by top folders alone", () => {
+    expect(asked(["guide.pdf", "Box/README.md"], ["guide.pdf", "Box/README.md", "other.txt"])).toEqual({
+      "guide.pdf": "guide.pdf",
+      "Box/README.md": "Box/README.md",
+    });
+    // The zip's own files share fewer top folders now, or more.
+    expect(asked(["hinge.f3d", "Box/README.md"], ["CAD/hinge.f3d", "README.md"])).toEqual({
+      "CAD/hinge.f3d": "hinge.f3d",
+      "README.md": "Box/README.md",
+    });
+  });
+
+  it("takes the place itself over one a folder apart, and none where two are", () => {
+    expect(asked(["notes.txt"], ["Old/notes.txt", "notes.txt"])).toEqual({ "notes.txt": "notes.txt" });
+    expect(asked(["notes.txt"], ["A/notes.txt", "B/notes.txt"])).toEqual({});
+    // One place two of them could be: whose file it is can't be told.
+    expect(asked(["A/README.md", "B/README.md"], ["README.md"])).toEqual({});
+    // Only at a folder's edge: "Xnotes.txt" isn't it.
+    expect(asked(["notes.txt"], ["Xnotes.txt"])).toEqual({});
   });
 });
 

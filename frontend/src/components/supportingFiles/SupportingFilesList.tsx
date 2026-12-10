@@ -14,6 +14,7 @@ import type { ContentKind, FileCaps } from "../../api/prints";
 import type { ModelFile } from "../../pages/ModelDetailPage/useOpenInSlicer";
 import { useSendTo } from "../../pages/ModelDetailPage/useSendTo";
 import { legacyCaps } from "../../utils/fileCaps";
+import { statusTint } from "../../theme";
 import { formatFileSize } from "../../utils/fileSize";
 import SupportingFileMenu, { type FileManageActions, type FileMenuAnchor } from "./SupportingFileMenu";
 import TypeTile from "./TypeTile";
@@ -30,6 +31,10 @@ export type SupportingItem = {
   caps?: FileCaps;
   /** The model's prepared print: marked as it, and not opened in the viewer, which shows the supporting files. */
   print?: boolean;
+  /** Its entry is there and its file isn't: shown greyed, with only restoring or removing it to do. */
+  missing?: boolean;
+  /** How the site that gave a missing file gives it again; absent when it can't. */
+  restore?: "listed" | "zip";
 };
 
 /** As Send to takes a file: by the key it sends (the file's own id, the print's too, so what's sent is the file shown,
@@ -47,12 +52,12 @@ export function toModelFile(item: SupportingItem): ModelFile {
   };
 }
 
-/** A row's type tile, name (marked when it's the print) and details. */
+/** A row's type tile, name (marked when it's the print) and details; greyed, with an amber tile, when it's missing. */
 function row(item: SupportingItem, details: string, printLabel: string) {
   return (
     <>
       <ListItemIcon sx={{ minWidth: 44 }}>
-        <TypeTile kind={item.kind} view={item.caps?.view} size={32} />
+        <TypeTile kind={item.kind} view={item.caps?.view} size={32} missing={item.missing} />
       </ListItemIcon>
       <ListItemText
         primary={
@@ -75,7 +80,18 @@ function row(item: SupportingItem, details: string, printLabel: string) {
           )
         }
         secondary={details || undefined}
-        primaryTypographyProps={{ noWrap: true, title: item.name }}
+        primaryTypographyProps={{
+          noWrap: true,
+          title: item.name,
+          sx: {
+            color: item.missing ? "text.disabled" : undefined,
+            transition: "color 200ms ease",
+            "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+          },
+        }}
+        secondaryTypographyProps={
+          item.missing ? { sx: (theme) => ({ color: statusTint(theme, "warning").text }) } : undefined
+        }
       />
     </>
   );
@@ -102,8 +118,11 @@ export default function SupportingFilesList({
 }) {
   const { t } = useTranslation(["models"]);
   const [menu, setMenu] = useState<{ item: SupportingItem; anchor: FileMenuAnchor } | null>(null);
-  // Only the open menu's file is offered to the places, each filtering by its own file types.
-  const entry = useMemo(() => (menu && sendTo && menu.item.url ? toModelFile(menu.item) : null), [menu, sendTo]);
+  // Only the open menu's file is offered to the places, each filtering by its own file types; a missing one to none.
+  const entry = useMemo(
+    () => (menu && sendTo && menu.item.url && !menu.item.missing ? toModelFile(menu.item) : null),
+    [menu, sendTo],
+  );
   const send = useSendTo(sendTo?.printId ?? "", entry, sendTo?.onUnauthorized);
   const targets = useMemo(() => [...send.menu, ...send.buttons], [send.menu, send.buttons]);
   const opened = menu?.item;
@@ -114,7 +133,13 @@ export default function SupportingFilesList({
       <List dense disablePadding>
         {items.map((item) => {
           const label = t("models:supporting.actionsFor", { name: item.name });
-          const details = [item.folder, item.size == null ? null : formatFileSize(item.size)]
+          // A missing file can't be opened, downloaded or sent, so with nothing to manage it has no menu.
+          const hasMenu = !item.missing || manage !== undefined;
+          const details = (
+            item.missing
+              ? [t("models:supporting.missing"), item.folder]
+              : [item.folder, item.size == null ? null : formatFileSize(item.size)]
+          )
             .filter(Boolean)
             .join(" · ");
           return (
@@ -122,24 +147,27 @@ export default function SupportingFilesList({
               key={item.key}
               disableGutters
               onContextMenu={(event) => {
+                if (!hasMenu) return;
                 event.preventDefault();
                 setMenu({ item, anchor: { top: event.clientY, left: event.clientX } });
               }}
               secondaryAction={
-                <Tooltip title={label}>
-                  <IconButton
-                    edge="end"
-                    size="small"
-                    aria-label={label}
-                    aria-haspopup="menu"
-                    onClick={(event) => setMenu({ item, anchor: { element: event.currentTarget } })}
-                  >
-                    <MoreVertIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
+                hasMenu ? (
+                  <Tooltip title={label}>
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      aria-label={label}
+                      aria-haspopup="menu"
+                      onClick={(event) => setMenu({ item, anchor: { element: event.currentTarget } })}
+                    >
+                      <MoreVertIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                ) : undefined
               }
             >
-              {onOpen && !item.print ? (
+              {onOpen && !item.print && !item.missing ? (
                 <ListItemButton onClick={() => onOpen(item)} sx={{ borderRadius: 1, pl: 1 }}>
                   {row(item, details, printLabel)}
                 </ListItemButton>
@@ -158,9 +186,9 @@ export default function SupportingFilesList({
       <SupportingFileMenu
         anchor={menu?.anchor ?? null}
         onClose={() => setMenu(null)}
-        onOpen={opened && onOpen && !opened.print ? () => onOpen(opened) : undefined}
-        onDownload={opened?.url ? () => onDownload(opened) : undefined}
-        onCopyLink={opened && onCopyLink && !opened.print ? () => onCopyLink(opened) : undefined}
+        onOpen={opened && onOpen && !opened.print && !opened.missing ? () => onOpen(opened) : undefined}
+        onDownload={opened?.url && !opened.missing ? () => onDownload(opened) : undefined}
+        onCopyLink={opened && onCopyLink && !opened.print && !opened.missing ? () => onCopyLink(opened) : undefined}
         sendTargets={targets}
         sending={send.sending}
         onSend={(target) => void send.send(target)}

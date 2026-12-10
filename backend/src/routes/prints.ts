@@ -59,6 +59,7 @@ import {
   type PrintLicenseState,
 } from "../services/licenseService";
 import { readableCollection, readablePrintOutById, readablePrintWhere, withOwners } from "../services/socialService";
+import { resetPrintSource } from "../services/printFileService";
 
 const router = Router();
 router.use(requireAuth);
@@ -955,10 +956,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const print = await prisma.print.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!print) throw new HttpError(404, "Print not found");
-    await prisma.print.update({
-      where: { id: print.id },
-      data: { authorId: null, creator: null, sourceProvider: null, sourceExternalId: null },
-    });
+    await resetPrintSource(print.id);
     if (print.authorId) await deleteAuthorIfOrphaned(print.authorId);
     await relocatePrintsForToken("creator", [print.id]);
     // LICENSE.txt names who made it and where it's from, whatever the storage structure uses.

@@ -7,6 +7,7 @@ import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
 import { siteLinkProvidersOf, siteLinksOf, type SiteLinkOut } from "./siteLinkService";
+import { missingSupportingIds, siteFilesRestoreOf } from "./siteFilesRestore";
 import {
   Prisma,
   type Author,
@@ -93,7 +94,10 @@ export async function printOutById(
   return {
     ...out,
     ...withProfiles,
-    supporting_files: supportingFilesOut(full.files),
+    supporting_files: supportingFilesOut(full.files, {
+      missing: await missingSupportingIds(full.files),
+      restore: siteFilesRestoreOf(full.print.sourceProvider),
+    }),
     license_pending: licensePending(full.print),
     license_filling: licenseFillRunning(full.print.id),
     license_failed: !licenseFillRunning(full.print.id) && licenseReadFailed(full.print.id),

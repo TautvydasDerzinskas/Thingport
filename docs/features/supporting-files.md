@@ -43,6 +43,23 @@ and the supporting files) and **Pictures** save each change as you make it.
   <img src="../../frontend/src/assets/screenshots/light/58_supporting_file_viewer.png" alt="A model's README open in the supporting files viewer, the model's other files beside it" width="100%">
 </picture>
 
+## When a file is missing
+
+A supporting file whose entry is there but whose file is gone from storage (a folder deleted, or storage restored
+without it) is shown greyed with an amber mark, **Missing from storage**, and can't be opened or downloaded; **Download
+all** leaves it out. A band over the list counts them. One that came with an import, from Thingiverse, MakerWorld,
+Cults3D, Toymakr3D, PIXUP or Fab365, and remembers where it was on the site, can come back (a script that came out of a
+site's zip with the model's files doesn't, nor does a file someone added): **Restore from** the site fetches the missing
+files again and puts each back in its own place, under the name and folder it had, within the limit an admin set for a
+site's files. Thingiverse is asked for those files alone; the other sites hand them over in the model's zip, so a
+restore downloads the zip again, which the site may count against your downloads for the day. **Remove entries**, or
+**Remove** in a file's **⋮** menu, drops the entries instead. A removal that would take every script or CAD file a model
+with no 3D files stands on keeps their entries instead. A CAD file that a site's zip brought as such a model's own comes
+back with **Restore from** here, whatever the limit; one beside a model's 3D files is one of the site's files like the
+rest, and counts against it. A script comes back with [the repair](storage.md#when-the-files-are-gone) once every file
+its model stands on is gone, when the model's site can still give it; an uploaded one has no site to come from, and one
+beside plates that are still there stays missing.
+
 ## Models you can generate again
 
 Some sites let a creator publish the script a model is built from rather than only the finished mesh —

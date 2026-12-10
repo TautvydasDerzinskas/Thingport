@@ -5,7 +5,12 @@ import {
   setUserCults3dBrowser,
   setUserCults3dCredentials,
 } from "../../src/providers/cults3d/session";
-import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   binary,
   cloudflareChallenge,
@@ -251,6 +256,8 @@ describe("Cults3D specifics", () => {
       const [print] = await ctx.prints();
       expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
       expect(res.body.skipped_files).toEqual([]);
+      // Lost later, they come back from the zip, into their own entries.
+      await expectSiteFilesRestored(ctx, print.id);
     });
 
     it("keeps what sits beside a zip the archive only wraps, in the folders the design's files lost", async () => {
@@ -261,6 +268,7 @@ describe("Cults3D specifics", () => {
       expect(placesOf(res.body.plates)).toEqual(["H501/Top.stl", "H501/base.stl", "H502/Top.stl"]);
       const [print] = await ctx.prints();
       expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+      await expectSiteFilesRestored(ctx, print.id);
     });
 
     // A sibling entry named like a zip that isn't one: it's skipped, and the files already out of the good one stay.

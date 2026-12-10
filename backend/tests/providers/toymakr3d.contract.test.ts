@@ -8,7 +8,12 @@ import {
   normalizeToymakr3dSession,
   setUserToymakr3dSession,
 } from "../../src/providers/toymakr3d/session";
-import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   assertThat,
   binary,
@@ -194,6 +199,8 @@ describe("Toymakr3D specifics", () => {
     ).toEqual(PLATES);
     expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
     expect(res.body.skipped_files).toEqual([]);
+    // Lost later, they come back from the zip, into their own entries.
+    await expectSiteFilesRestored(ctx, print.id);
   });
 
   it("keeps the printing settings from the model's Setting tab in its notes", async () => {

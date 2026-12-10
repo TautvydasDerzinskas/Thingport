@@ -9,7 +9,7 @@ import { thingiverseConnection } from "../../src/providers/thingiverse/connectio
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import { tar } from "../helpers/tar";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import { describeProviderContract, expectSiteFilesRestored, type ProviderContractSpec } from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -311,6 +311,18 @@ describe("an NSFW Thing (#470)", () => {
         { filename: "instructions.pdf", role: "SUPPORTING", importedFrom: "instructions.pdf" },
       ]);
       expect(res.body.skipped_files).toEqual([]);
+    });
+
+    it("gives a lost one back by asking for that file alone, never the model's files again", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("ok");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const stub = ctx.stub("ok");
+      await expectSiteFilesRestored(ctx, print.id);
+      expect(stub.callsTo("cdn.thingiverse.com").map((call) => call.url.pathname.split("/").pop())).toEqual([
+        "instructions.pdf",
+      ]);
     });
 
     it("keeps none with the limit Off, never asking for them", async () => {

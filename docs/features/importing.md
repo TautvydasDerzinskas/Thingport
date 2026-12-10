@@ -65,7 +65,8 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   gallery's photos byte for byte, a program, a CG scene and what a computer leaves among files are never kept, and a
   site's `LICENSE.txt` is kept as `LICENSE (original).txt` beside the one Thingport writes. A file that doesn't come,
   or doesn't fit, is left out: the model imports without it, and its import in the queue shows **N files not kept**,
-  which opens their names and why. Each one kept remembers where it was on the site. So far
+  which opens their names and why. Each one kept remembers where it was on the site, so one lost later
+  [comes back](supporting-files.md#when-a-file-is-missing) from the model's page. So far
   these come from **Thingiverse**, and from what the zip of **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP** and
   **Fab365** holds beside the design. Where a site hands over a model's files in one archive (a `.zip`, `.tar`,
   `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a file. A zip from one of

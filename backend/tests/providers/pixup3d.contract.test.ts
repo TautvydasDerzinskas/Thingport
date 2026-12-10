@@ -22,7 +22,12 @@ import {
 } from "../../src/providers/pixup3d/session";
 import { withImportActivity } from "../../src/services/importActivity";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   binary,
   expectStatus,
@@ -394,6 +399,8 @@ describe("PIXUP specifics", () => {
       "STL_Pre-supported/Instructions.pdf",
       "STL_Unsupported/Instructions.pdf",
     ]);
+    // Lost later, each comes back from the zip into its own folder's entry.
+    await expectSiteFilesRestored(ctx, print.id);
   });
 
   it("names the files as their designer did, without the upload numbers PIXUP's zip puts in front", async () => {

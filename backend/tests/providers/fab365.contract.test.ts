@@ -18,7 +18,12 @@ import {
   setUserFab365Session,
 } from "../../src/providers/fab365/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
-import { describeProviderContract, keptSiteFiles, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   binary,
   expectStatus,
@@ -197,6 +202,8 @@ describe("Fab365 specifics", () => {
     const [print] = await ctx.prints();
     expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
     expect(res.body.skipped_files).toEqual([]);
+    // Lost later, they come back from the zip, into their own entries.
+    await expectSiteFilesRestored(ctx, print.id);
   });
 
   it("refuses a paid model the user hasn't bought, before asking for its files", async () => {
