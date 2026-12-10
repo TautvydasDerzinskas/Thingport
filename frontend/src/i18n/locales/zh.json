@@ -6754,6 +6754,8 @@
       "removeMissingOne": "{{name}} 的条目将从模型中移除。文件本身已经不在了。",
       "removeMissingConfirm": "没有文件的条目：{{count}}。它们将从模型中移除。",
       "removedMissing": "已移除条目：{{count}}",
+      "removeMissingKeeps": "模型所依赖的文件在全部缺失期间保留条目，以便模型库修复能重新获取它们。",
+      "keptMissing": "为模型库修复保留：{{count}}",
       "restored": "已恢复文件：{{count}}",
       "notRestored": "未恢复（{{reason}}）：{{names}}",
       "nothingToRestore": "没有需要恢复的了"

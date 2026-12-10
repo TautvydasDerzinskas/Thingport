@@ -87,18 +87,18 @@ export async function restoreMissingSiteFiles(
   if (!restore || !url || !print.sourceExternalId || !isProviderId(print.sourceProvider!)) {
     throw new HttpError(409, "This model's site can't give its files back", "no_site_files_restore");
   }
-  const missing = await missingSupportingIds(print.files);
-  const asked = fileIds ? new Set(fileIds) : null;
-  const wanted = print.files.filter(
-    (row) => missing.has(row.id) && row.importedFrom !== null && (!asked || asked.has(row.id)),
-  );
-  if (!wanted.length) return { restored: [], left: [] };
-  await assertUrlProviderEnabled(url);
   if (restoring.has(printId)) {
     throw new HttpError(409, "This model's files are already being restored", "site_files_restoring");
   }
   restoring.add(printId);
   try {
+    const missing = await missingSupportingIds(print.files);
+    const asked = fileIds ? new Set(fileIds) : null;
+    const wanted = print.files.filter(
+      (row) => missing.has(row.id) && row.importedFrom !== null && (!asked || asked.has(row.id)),
+    );
+    if (!wanted.length) return { restored: [], left: [] };
+    await assertUrlProviderEnabled(url);
     return await restoreWanted(
       userId,
       printId,
@@ -131,10 +131,13 @@ async function restoreWanted(
   wanted: readonly PrintFile[],
 ): Promise<RestoreOutcome> {
   // A zip with no mesh or laser file in it brought its CAD files as the model's own, kept beside it (importService's
-  // cadBeside) whatever the limit; with one, they were the site's other files, within it.
+  // cadBeside) whatever the limit; with one, they were the site's other files, within it. A listing site offers a CAD
+  // file as one of its other files, within the limit, whatever else the model has.
   const meshPlate = print.plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
   const own = new Set(
-    meshPlate ? [] : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
+    meshPlate || siteFilesRestoreOf(print.provider) !== "zip"
+      ? []
+      : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
   );
   const limit = siteFilesLimitBytes(await getSiteFilesLimit());
   // What the model keeps of its site's files counts against the limit, as it did when it was imported.
@@ -210,19 +213,15 @@ export async function removeMissingSupportingFiles(
       if (standing.length && standing.every((id) => targets.has(id))) for (const id of standing) targets.delete(id);
     }
     if (!targets.size) return [];
+    // The sweep looks again and drops only what it finds gone, which it says.
+    const dropped: string[] = [];
     await removeMissingPrintFilesIn(
       lane,
       printId,
       new Set(rows.filter((row) => !targets.has(row.id)).map((row) => row.id)),
-      { strict: true },
+      { strict: true, dropped },
     );
-    // The sweep looks again and drops only what it finds gone.
-    const left = new Set(
-      (await prisma.printFile.findMany({ where: { id: { in: [...targets] } }, select: { id: true } })).map(
-        (row) => row.id,
-      ),
-    );
-    return [...targets].filter((id) => !left.has(id));
+    return dropped;
   });
   if (removed.length) forgetMissingFilesScan(userId);
   return removed;

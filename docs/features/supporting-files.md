@@ -53,12 +53,13 @@ MyMiniFactory or 3DExport, can come back: **Restore from** the site fetches the 
 in its own place, under the name and folder it had, within the limit an admin set for a site's files. Thingiverse,
 Printables, Makerables, Pinshape, YouMagine, Redpah, CGTrader and GrabCAD are asked for those files alone; the other
 sites hand them over in the model's zip or archives, so a restore downloads those again, which the site may count
-against your downloads for the day. A Pinshape model that came
-as a zip, its page listing no files, can't have them back. **Remove entries**, or **Remove** in a file's **⋮** menu,
-drops the entries instead. A model with no 3D files keeps the entries of the scripts or CAD files it stands on while
-every one of them is missing. A CAD file that a site brought as such a model's own comes back with **Restore from**
-here, whatever the limit; one beside a model's 3D files is one of the site's files like the rest, and counts against it.
-A script comes back with [the repair](storage.md#when-the-files-are-gone).
+against your downloads for the day. A Pinshape model that came as a zip, its page listing no files, can't have them
+back. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A model with no 3D files
+keeps the entries of the scripts or CAD files it stands on while every one of them is missing. A CAD file that a site
+brought as such a model's own comes back with **Restore from** here, whatever the limit; one beside a model's 3D files
+is one of the site's files like the rest, and counts against it. A script comes back with
+[the repair](storage.md#when-the-files-are-gone) once every file its model stands on is gone; one beside plates that
+are still there stays missing.
 
 ## Models you can generate again
 

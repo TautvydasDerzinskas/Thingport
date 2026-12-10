@@ -9,8 +9,8 @@ import { SITE_FILES_COVERAGE, SITE_FILES_RESTORE } from "../src/import/siteFiles
 import { PROVIDER_IDS } from "../src/providers/index.generated";
 import { PROVIDERS } from "../src/providers/registry";
 import { setSiteFilesLimit } from "../src/services/settingsService";
-import { faults, useStorageKit, type KitModel, type KitUser } from "./harness";
-import { installFetch } from "./providers/support";
+import { checkLibraryInvariants, faults, useStorageKit, type KitModel, type KitUser } from "./harness";
+import { expectStatus, installFetch } from "./providers/support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -50,6 +50,14 @@ const supportingOf = async (owner: KitUser, printId: string) =>
 
 const fileOf = (model: KitModel, name: string) => model.files.find((file) => file.filename === name)!;
 
+/** The owner's library is whole but for the files `stillGone` names, each one's file still missing. */
+async function expectLibrary(owner: KitUser, ...stillGone: { storagePath: string }[]) {
+  const found = await checkLibraryInvariants({ userIds: [owner.id] });
+  expect(found.map(({ rule, path: where }) => `${rule} ${where}`).toSorted()).toEqual(
+    stillGone.map((row) => `file-missing ${at(row)}`).toSorted(),
+  );
+}
+
 describe("a model's missing supporting files", () => {
   afterEach(async () => {
     await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
@@ -78,6 +86,7 @@ describe("a model's missing supporting files", () => {
         .filter((file: { missing?: boolean }) => file.missing)
         .map((file: { filename: string }) => file.filename),
     ).toEqual(["guide.pdf", "notes.txt"]);
+    await expectLibrary(owner, fileOf(model, "guide.pdf"), fileOf(model, "notes.txt"));
   });
 
   it("doesn't mark one the disk can't answer for", async () => {
@@ -85,6 +94,7 @@ describe("a model's missing supporting files", () => {
     const model = await kit.model(owner, { supporting: ["guide.pdf"] });
     faults.at("fileState:missing.look", 1, "EIO", { path: at(model.files[0]) });
     expect((await supportingOf(owner, model.print.id)).map((file) => file.missing)).toEqual([undefined]);
+    await expectLibrary(owner);
   });
 
   it("removes the entries of the missing ones only, the prepared print's and LICENSE.txt's left be", async () => {
@@ -102,6 +112,7 @@ describe("a model's missing supporting files", () => {
     const rows = await prisma.printFile.findMany({ where: { printId: model.print.id }, orderBy: { filename: "asc" } });
     expect(rows.map((row) => row.filename)).toEqual(["LICENSE.txt", "here.txt", "plate.gcode"]);
     expect(res.body.print.supporting_files.map((file: { filename: string }) => file.filename)).toEqual(["here.txt"]);
+    await expectLibrary(owner, fileOf(model, "plate.gcode"), fileOf(model, "LICENSE.txt"));
   });
 
   it("answers the entries removed when the model can't be read after them", async () => {
@@ -120,6 +131,7 @@ describe("a model's missing supporting files", () => {
     } finally {
       reading.mockRestore();
     }
+    await expectLibrary(owner);
   });
 
   it("removes nothing when the disk can't answer for one of them", async () => {
@@ -135,6 +147,7 @@ describe("a model's missing supporting files", () => {
         (row) => row.filename,
       ),
     ).toEqual(["gone.txt", "unread.txt"]);
+    await expectLibrary(owner, fileOf(model, "gone.txt"));
   });
 
   it("removes only the entries named, when it's given some", async () => {
@@ -150,6 +163,7 @@ describe("a model's missing supporting files", () => {
     expect(
       (await prisma.printFile.findMany({ where: { printId: model.print.id } })).map((row) => row.filename),
     ).toEqual(["one.txt"]);
+    await expectLibrary(owner, fileOf(model, "one.txt"));
   });
 
   it("keeps what a model with no plates stands on when all of it is gone, for the library repair", async () => {
@@ -165,6 +179,10 @@ describe("a model's missing supporting files", () => {
     expect(
       (await prisma.printFile.findMany({ where: { printId: model.print.id } })).map((row) => row.filename),
     ).toEqual(["box.scad"]);
+    await expectLibrary(
+      owner,
+      rows.find((row) => row.filename === "box.scad")!,
+    );
   });
 
   it("refuses to restore an upload's files, which no site gave", async () => {
@@ -174,6 +192,19 @@ describe("a model's missing supporting files", () => {
     const res = await request(app).post(`/api/print/${model.print.id}/files/missing/restore`).set(owner.auth).send({});
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("no_site_files_restore");
+    await expectLibrary(owner, fileOf(model, "notes.txt"));
+  });
+
+  it("forgets where a model's files were on its site once the model is reset to the owner's own", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["README.md"] });
+    await fromThingiverse(model, ["README.md"]);
+    expectStatus(await request(app).post(`/api/print/${model.print.id}/author-reset`).set(owner.auth).send({}), 200);
+    // A source linked later is another model's: none of these rows is one to fill from it.
+    expect(
+      (await prisma.printFile.findMany({ where: { printId: model.print.id } })).map((row) => row.importedFrom),
+    ).toEqual(model.files.map(() => null));
+    await expectLibrary(owner);
   });
 
   it("with the limit Off, leaves them all out without asking the site", async () => {
@@ -194,6 +225,29 @@ describe("a model's missing supporting files", () => {
       site.restore();
     }
     expect(site.calls).toEqual([]);
+    await expectLibrary(owner, fileOf(model, "guide.pdf"));
+  });
+
+  it("holds a CAD file a listing site offered to the limit, even beside a model with no plates", async () => {
+    await setSiteFilesLimit("off");
+    const owner = await kit.user();
+    // A script is never a plate, so the model stands on it; the CAD file was one of the Thing's other files.
+    const model = await kit.model(owner, { plates: ["box.scad"], supporting: ["design.f3d"] });
+    await fromThingiverse(model, ["design.f3d"]);
+    lose(fileOf(model, "design.f3d"));
+    const site = installFetch(() => undefined);
+    try {
+      const res = await request(app)
+        .post(`/api/print/${model.print.id}/files/missing/restore`)
+        .set(owner.auth)
+        .send({});
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ restored: [], left: [{ name: "design.f3d", reason: "off" }] });
+    } finally {
+      site.restore();
+    }
+    expect(site.calls).toEqual([]);
+    await expectLibrary(owner, fileOf(model, "design.f3d"));
   });
 
   it("answers another user's model as not found, and touches nothing of it", async () => {
@@ -209,6 +263,7 @@ describe("a model's missing supporting files", () => {
       expect(res.status).toBe(404);
     }
     expect(await prisma.printFile.count({ where: { printId: model.print.id } })).toBe(1);
+    await expectLibrary(owner, fileOf(model, "notes.txt"));
   });
 });
 

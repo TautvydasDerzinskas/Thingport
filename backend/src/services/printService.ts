@@ -84,6 +84,8 @@ type PathOwner = {
   assetsOf?: string;
   at?: string;
   replacing?: ReadonlySet<string>;
+  /** Its own file is gone and stored again: a place its own row reserves is free only while nothing is there. */
+  refill?: boolean;
 };
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
@@ -95,7 +97,7 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
 async function placeAt(relative: string, owner: PathOwner): Promise<"free" | "taken" | "blocked"> {
   const abs = path.join(STORAGE, relative);
   const reserved = await reservedBy(relative, owner);
-  if (reserved === "own") return "free";
+  if (reserved === "own" && !owner.refill) return "free";
   // Anything there is in the way, a folder or a link that leads nowhere too, unless it's the owner's own file. A look
   // that fails throws: nothing is saved over a file it couldn't see. A folder on the way being a file blocks every
   // name in it, also one a row reserves, so no numbered name is tried.
@@ -162,16 +164,14 @@ async function freePlatePath(relative: string, printId: string, owner: PathOwner
  *  files already has its name. */
 async function freePrintFilePath(
   relative: string,
-  printFileId?: string,
-  at?: string,
+  owner: PathOwner = {},
   taken?: ReadonlySet<string>,
-  plateId?: string,
 ): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
   for (let suffix = 2; ; suffix++) {
     if (!taken?.has(candidate)) {
-      const place = await placeAt(candidate, { printFileId, plateId, at });
+      const place = await placeAt(candidate, owner);
       if (place === "free") return candidate;
       // Every number goes in the same folder: a file in that folder's way is in the way of them all.
       if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
@@ -190,12 +190,7 @@ export async function renderPrintFileStoragePath(
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
-  return freePrintFilePath(
-    renderFilePath(print, template, values, filename, null, folder),
-    undefined,
-    undefined,
-    taken,
-  );
+  return freePrintFilePath(renderFilePath(print, template, values, filename, null, folder), {}, taken);
 }
 
 /** Where one of the model's files goes as a supporting or prepared file under `filename`: a renamed one, or a plate
@@ -203,17 +198,19 @@ export async function renderPrintFileStoragePath(
  *  temporary name); else the next free place, its own file and row not counting as in the way. */
 export async function printFileStoragePathFor(
   print: PrintLike,
-  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string },
+  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string; refill?: boolean },
   filename: string,
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
   const relative = renderFilePath(print, template, values, filename, null, file.folder);
-  const at = path.join(STORAGE, file.storagePath);
-  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows.
-  const own = { printFileId: file.printFileId, plateId: file.plateId, at };
+  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows. A file
+  // stored again whose place holds something else now, a folder or a link that leads nowhere, goes beside it instead.
+  const own: PathOwner = file.refill
+    ? { printFileId: file.printFileId, refill: true }
+    : { printFileId: file.printFileId, plateId: file.plateId, at: path.join(STORAGE, file.storagePath) };
   if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
-  return freePrintFilePath(relative, file.printFileId, at, undefined, file.plateId);
+  return freePrintFilePath(relative, own);
 }
 
 /** Where one of the model's supporting or prepared files goes as a plate under `filename` at `position`: its own place
@@ -534,7 +531,7 @@ async function relocatePrintFiles(
     const rendered = renderFilePath(print, template, printValues, file.filename, null, file.folder);
     const newRelative = samePath(file.storagePath, rendered)
       ? rendered
-      : await freePrintFilePath(rendered, file.id, at);
+      : await freePrintFilePath(rendered, { printFileId: file.id, at });
     if (file.storagePath === newRelative) continue;
     await moves.move(at, path.join(STORAGE, newRelative), (tx, moved) =>
       tx.printFile.update({

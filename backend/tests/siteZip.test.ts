@@ -23,7 +23,7 @@ import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
 import { BOOT_ID, STAGING } from "../src/modelFiles/staging";
 import { downloadLinkedModelFiles, replaceModelFiles } from "../src/services/importService";
 import { setSiteFilesLimit } from "../src/services/settingsService";
-import { faults } from "./harness";
+import { checkLibraryInvariants, faults } from "./harness";
 import { keptSiteFiles } from "./providers/contract";
 import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
 
@@ -382,6 +382,39 @@ describe("a site's zip", () => {
     expect(await platesOf(printId)).toEqual([]);
   }, 120000);
 
+  it("finds a file the zip still holds, though its own files share fewer top folders now", async () => {
+    const designId = serveRawZip(await zipOf({ "CAD/hinge.f3d": "fusion design", "Box/README.md": "# Hinge\n" }));
+    const { printId } = await importDesign(designId);
+    const cad = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "hinge.f3d" } });
+    expect(cad.importedFrom).toBe("hinge.f3d");
+    // A mesh in a folder of its own since: the CAD file's place in the zip loses no top folder now.
+    serveRawZip(
+      await zipOf({ "STL/hinge.stl": stl("hinge"), "CAD/hinge.f3d": "fusion design", "Box/README.md": "# Hinge\n" }),
+      designId,
+    );
+    await fs.rm(path.join(STORAGE, cad.storagePath));
+    const res = await restore(printId);
+    expect({ restored: res.body.restored, left: res.body.left }).toEqual({ restored: [cad.id], left: [] });
+    expect(await fs.readFile(path.join(STORAGE, cad.storagePath), "utf8")).toBe("fusion design");
+  }, 120000);
+
+  it("stores a file again beside a folder that took its place, and leaves the folder", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Box/box.stl": stl("box"), "Box/README.md": "# Box\n" })),
+    );
+    const readme = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "README.md" } });
+    const at = path.join(STORAGE, readme.storagePath);
+    await fs.rm(at);
+    await fs.mkdir(at);
+    const res = await restore(printId);
+    expect({ restored: res.body.restored, left: res.body.left }).toEqual({ restored: [readme.id], left: [] });
+    const now = await prisma.printFile.findUniqueOrThrow({ where: { id: readme.id } });
+    expect(now.storagePath).not.toBe(readme.storagePath);
+    expect([now.filename, now.folder]).toEqual([readme.filename, readme.folder]);
+    expect(await fs.readFile(path.join(STORAGE, now.storagePath), "utf8")).toBe("# Box\n");
+    expect((await fs.stat(at)).isDirectory()).toBe(true);
+  }, 120000);
+
   it("forgets the library's scan once a file is back, though putting back a later one fails", async () => {
     const { printId } = await importDesign(serveRawZip(await zipOf({ "a.f3d": "design a", "b.f3d": "design b" })));
     const cads = await prisma.printFile.findMany({ where: { printId } });
@@ -393,8 +426,10 @@ describe("a site's zip", () => {
           .set(auth())
       ).body.broken as number;
     const before = await brokenCount(true);
-    // The second file's placing fails, after the first is in: the model stands on that one again.
-    faults.at("rename:journal.place", 2, "ENOSPC");
+    // The second file's placing fails, after the first is in: the model stands on that one again. By its place, so
+    // nothing else placing a file meanwhile shifts which one fails.
+    const second = cads.find((row) => row.filename === "b.f3d")!;
+    faults.at("rename:journal.place", 1, "ENOSPC", { path: path.join(STORAGE, second.storagePath) });
     const res = await restore(printId);
     expect(res.status).toBeGreaterThanOrEqual(500);
     const back = await prisma.printFile.findMany({ where: { printId } });
@@ -408,6 +443,38 @@ describe("a site's zip", () => {
     );
     expect(there.filter(Boolean)).toHaveLength(1);
     expect(await brokenCount(false)).toBe(before - 1);
+    // The model's library is whole but for the file that wasn't put back: no file left unowned or at the wrong size,
+    // and no operation left running.
+    const owner = await prisma.user.findFirstOrThrow({ where: { email: `site-zip-${stamp}@example.com` } });
+    const folder = path.dirname(path.join(STORAGE, second.storagePath));
+    const found = (await checkLibraryInvariants({ userIds: [owner.id] })).filter(
+      (violation) => violation.printId === printId || violation.path?.startsWith(`${folder}${path.sep}`),
+    );
+    expect(found.map(({ rule, path: where }) => `${rule} ${where}`)).toEqual([
+      `file-missing ${path.join(STORAGE, second.storagePath)}`,
+    ]);
+  }, 120000);
+
+  it("leaves a file missing when two of the zip's entries are at its place, as neither can be told to be its", async () => {
+    // Names alike but for their spaces, which a kept place doesn't keep.
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "A B/hinge.f3d": "design one", "A  B/hinge.f3d": "design two", "guide.pdf": "%PDF" })),
+    );
+    const rows = await prisma.printFile.findMany({
+      where: { printId, filename: { endsWith: ".f3d" } },
+      orderBy: { id: "asc" },
+    });
+    expect(new Set(rows.map((row) => row.importedFrom)).size).toBe(1);
+    const second = rows[1];
+    await fs.rm(path.join(STORAGE, second.storagePath));
+    const res = await restore(printId);
+    expect({
+      restored: res.body.restored,
+      left: res.body.left.map((file: { name: string; reason: string }) => [file.name, file.reason]),
+    }).toEqual({
+      restored: [],
+      left: [[second.importedFrom, "fetch"]],
+    });
   }, 120000);
 
   it("leaves nothing it took out of the zip behind, its scripts included", async () => {
@@ -443,8 +510,14 @@ describe("a site's zip", () => {
     const first = restore(printId).then((res) => res);
     await asked;
     const second = await restore(printId);
+    // Asked for a file that's there, too: the answer says one is running, not that nothing was missing.
+    const hinge = await prisma.printFile.findFirstOrThrow({ where: { printId, filename: "hinge.f3d" } });
+    const present = await request(app)
+      .post(`/api/print/${printId}/files/missing/restore`)
+      .set(auth())
+      .send({ file_ids: [hinge.id] });
     release();
-    expect(second.status).toBe(409);
+    expect([second.status, present.status]).toEqual([409, 409]);
     expect(second.body.code).toBe("site_files_restoring");
     expect((await first).body.restored).toEqual([readme.id]);
     // Done, it can be asked again.
