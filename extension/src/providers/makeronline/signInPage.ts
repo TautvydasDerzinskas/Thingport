@@ -56,7 +56,10 @@ export async function signInPage(
   /** One ask, with a fresh Risk-Token, and a solved puzzle's answer where there is one. */
   const ask = async (request: DownloadRequest, puzzle: { validate: string; level: number } | null) => {
     const abort = new AbortController();
-    const timer = limits ? setTimeout(() => abort.abort(), limits.askMs) : undefined;
+    // An ask begun just before the total time is up ends with it, not one whole ask later.
+    const timer = limits
+      ? setTimeout(() => abort.abort(), Math.max(0, Math.min(limits.askMs, limits.untilMs - Date.now())))
+      : undefined;
     let risk: string | undefined;
     // The time limit covers the token too, which the site's script may be slow to make.
     const given = new Promise<null>((resolve) => abort.signal.addEventListener("abort", () => resolve(null)));

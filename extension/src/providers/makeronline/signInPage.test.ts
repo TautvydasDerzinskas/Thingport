@@ -173,6 +173,26 @@ describe("MakerOnline's download call, made in its page", () => {
       expect(asked).toEqual([]);
     });
 
+    it("ends an ask begun just before the total time is up with it, not one whole ask later", async () => {
+      page();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async (_url: string, init: { signal: AbortSignal }) =>
+            new Promise((_resolve, reject) =>
+              init.signal.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+        ),
+      );
+      const started = Date.now();
+      const answers = await signInPage([REQUEST], 0, "mo_access_token", HOSTS, 0, undefined, {
+        askMs: 5_000,
+        untilMs: started + 30,
+      });
+      expect(answers).toEqual([{ code: null, message: "aborted", data: null }]);
+      expect(Date.now() - started).toBeLessThan(2_000);
+    });
+
     it("gives up waiting for the site's token too", async () => {
       const nuxt = page();
       nuxt.$ensureNeg = async () => ({ getToken: () => new Promise(() => undefined) });
