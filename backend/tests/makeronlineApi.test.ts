@@ -238,6 +238,30 @@ describe("MakerOnline model details", () => {
     ]);
   });
 
+  it("keeps a plan with many extras within what an import takes: the model's own files first", () => {
+    const many = Array.from({ length: 250 }, (_, at) => ({ key: `k${at}`, file_name: `page-${at}.pdf` }));
+    const files = [...DETAIL.files, { key: "aa11bb", file_name: "scraper.scad" }, ...many];
+    const plan = (profiles: boolean) =>
+      makeronlineDownloadPlan(
+        "281521",
+        makeronlineMetaFromDetail({ ...DETAIL, files, ...(profiles ? {} : { print_profiles: [] }) }),
+        "url",
+        null,
+        { extras: true },
+      );
+    const withProfile = plan(true);
+    expect(withProfile).toHaveLength(200);
+    expect(withProfile.slice(0, 2).map((request) => request.name)).toEqual(["scraper.3mf", "scraper.scad"]);
+    expect(withProfile.slice(2).every((request) => request.extra)).toBe(true);
+    const bare = plan(false);
+    expect(bare).toHaveLength(200);
+    expect(bare.slice(0, 3).map((request) => request.name)).toEqual([
+      "Left Hand Version.stl",
+      "Right Hand Version.stl",
+      "scraper.scad",
+    ]);
+  });
+
   it("asks only for the extras named, for a model the library has", () => {
     const files = [...DETAIL.files, { key: "cc22dd", file_name: "guide.pdf" }];
     const resolution = makeronlineMetaFromDetail({ ...DETAIL, files });

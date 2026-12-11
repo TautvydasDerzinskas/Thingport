@@ -1,6 +1,7 @@
 // What every import route takes, the shared ones and providers' own (providers/routes.ts).
 
 import { z } from "zod";
+import { MAX_SIGNED_FILES } from "../config";
 import { assertUrlProviderEnabled } from "../services/providerSettingsService";
 import { normalizeImportUrl } from "../utils/urlUtils";
 
@@ -15,7 +16,7 @@ export const resolvedFilesSchema = z
       extra: z.boolean().optional(),
     }),
   )
-  .max(200);
+  .max(MAX_SIGNED_FILES);
 
 export const importRequestSchema = z.object({
   url: z.string(),
