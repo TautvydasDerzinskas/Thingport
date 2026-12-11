@@ -33,13 +33,15 @@ stop() {
 # nginx's QUIT lets the requests it's passing on finish. It goes first, without waiting, so they get all of the
 # backend's grace: its TERM lets requests and saves under way finish, within SHUTDOWN_GRACE_MS. Postgres's INT is its
 # fast shutdown, which writes everything out without waiting for clients, as its one client, the backend, has gone.
+# nginx is waited for last: a slow client can keep it sending what it has buffered, which needs no database, and
+# Docker's stop timeout ends it.
 stop_all() {
   trap '' TERM INT
   [ -z "$web_pid" ] || kill -s QUIT "$web_pid" 2> /dev/null
   stop "$app_pid" TERM
-  [ -z "$web_pid" ] || wait "$web_pid" 2> /dev/null
   stop "$migrate_pid" TERM
   stop "$db_pid" INT
+  [ -z "$web_pid" ] || wait "$web_pid" 2> /dev/null
 }
 
 fail() {
