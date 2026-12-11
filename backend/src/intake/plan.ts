@@ -28,7 +28,6 @@ const folderOf = (file: string) => {
   return dir === "." ? "" : dir;
 };
 const segments = (folder: string) => (folder ? folder.split("/") : []);
-const within = (folder: string, root: string) => !root || folder === root || folder.startsWith(`${root}/`);
 const nameOf = (file: string) => {
   const base = path.posix.basename(file);
   const ext = path.posix.extname(base);
@@ -46,9 +45,37 @@ function modelFolders(files: readonly string[]): string[] {
 }
 
 /** The deepest folder of `roots` that holds `file`, or is above it; undefined when none does. */
-function homeOf(file: string, roots: readonly string[]): string | undefined {
-  const folder = folderOf(file);
-  return roots.filter((root) => within(folder, root)).toSorted((a, b) => b.length - a.length)[0];
+function homeOf(file: string, roots: ReadonlySet<string>): string | undefined {
+  for (let folder = folderOf(file); ; folder = folderOf(folder)) {
+    if (roots.has(folder)) return folder;
+    if (!folder) return undefined;
+  }
+}
+
+const isScene = (file: string) => path.posix.extname(file).toLowerCase() === ".gltf";
+
+/** What each .gltf takes beside it in "files" mode: the scene parts and pictures in its folder and below, each going to
+ *  the scene of the nearest folder above it that holds one, and to none where that folder holds two. */
+function sceneCompanions(files: readonly string[], standing: ReadonlySet<string>): Map<string, string[]> {
+  const scenesIn = new Map<string, string[]>();
+  for (const scene of [...standing].filter(isScene)) {
+    scenesIn.set(folderOf(scene), [...(scenesIn.get(folderOf(scene)) ?? []), scene]);
+  }
+  const companions = new Map<string, string[]>();
+  if (!scenesIn.size) return companions;
+  for (const part of files) {
+    const kind = kindOfStored(path.posix.basename(part));
+    if (standing.has(part) || (kind !== "scene-part" && kind !== "picture")) continue;
+    for (let folder = folderOf(part); ; folder = folderOf(folder)) {
+      const scenes = scenesIn.get(folder);
+      if (scenes) {
+        if (scenes.length === 1) companions.set(scenes[0], [...(companions.get(scenes[0]) ?? []), part]);
+        break;
+      }
+      if (!folder) break;
+    }
+  }
+  return companions;
 }
 
 /** The folder every file shares, "" when they share none. */
@@ -71,7 +98,8 @@ function sharedFolder(files: readonly string[]): string {
  *   the folders above it are its category path. Folders side by side never join (D4-E). A file under no such folder is
  *   skipped.
  * - "files": each file that stands alone is a model of its own; a .gltf's model takes the scene parts and pictures
- *   in its folder and below, where it's the only .gltf there. Anything else is skipped.
+ *   in its folder and below, but those of a folder with another scene of its own (sceneCompanions). Anything else is
+ *   skipped.
  */
 export function planIntake(paths: readonly string[], mode: PlanMode): IntakePlan {
   const files = [...new Set(paths)].filter((file) => !isJunk(file));
@@ -83,9 +111,10 @@ export function planIntake(paths: readonly string[], mode: PlanMode): IntakePlan
   if (mode === "folder") {
     const roots = modelFolders(files);
     const byRoot = new Map<string, string[]>(roots.map((root) => [root, []]));
+    const rootSet = new Set(roots);
     const skipped: string[] = [];
     for (const file of files) {
-      const root = homeOf(file, roots);
+      const root = homeOf(file, rootSet);
       if (root === undefined) skipped.push(file);
       else byRoot.get(root)!.push(file);
     }
@@ -96,22 +125,11 @@ export function planIntake(paths: readonly string[], mode: PlanMode): IntakePlan
     return { mode, models, skipped };
   }
   const standing = files.filter(standsAlone);
-  const taken = new Set(standing);
+  const companions = sceneCompanions(files, new Set(standing));
+  const taken = new Set([...standing, ...[...companions.values()].flat()]);
   const models: PlannedModel[] = standing.map((file) => {
     const root = folderOf(file);
-    const own = [file];
-    const scenes = standing.filter((each) => path.posix.extname(each).toLowerCase() === ".gltf");
-    const onlyScene = scenes.length && scenes.filter((each) => within(folderOf(each), root)).length === 1;
-    if (path.posix.extname(file).toLowerCase() === ".gltf" && onlyScene) {
-      for (const part of files) {
-        const kind = kindOfStored(path.posix.basename(part));
-        if (!taken.has(part) && within(folderOf(part), root) && (kind === "scene-part" || kind === "picture")) {
-          own.push(part);
-          taken.add(part);
-        }
-      }
-    }
-    return { name: nameOf(file), category: segments(root), root, files: own };
+    return { name: nameOf(file), category: segments(root), root, files: [file, ...(companions.get(file) ?? [])] };
   });
   return { mode, models, skipped: files.filter((file) => !taken.has(file)) };
 }
@@ -123,7 +141,7 @@ export function defaultMode(paths: readonly string[]): "one" | "folder" {
 
 /** Whether the files could become more than one model (D4-D): only then does an upload ask how. */
 export function couldSplit(paths: readonly string[]): boolean {
-  return paths.filter((file) => !isJunk(file) && standsAlone(file)).length >= 2;
+  return [...new Set(paths)].filter((file) => !isJunk(file) && standsAlone(file)).length >= 2;
 }
 
 /** A file's folder in its planned model: its own folder under the model's, null at the model's top. */

@@ -957,10 +957,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       importable.map((item) => item.rel),
       "folder",
     );
-    const byRel = new Map(importable.map((item) => [item.rel, item]));
+    // Every item at a path: two zips can each bring one there.
+    const byRel = new Map<string, Item[]>();
+    for (const item of importable) byRel.set(item.rel, [...(byRel.get(item.rel) ?? []), item]);
     const planned = new Set(plan.models.flatMap((model) => model.files));
     for (const model of plan.models) {
-      const group = model.files.map((rel) => byRel.get(rel)!);
+      const group = model.files.flatMap((rel) => byRel.get(rel) ?? []);
       if (model.root) await importFolder(model.root.split("/"), group);
       else for (const item of group) await importEach(item);
     }

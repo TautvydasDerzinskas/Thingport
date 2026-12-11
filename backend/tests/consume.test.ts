@@ -149,6 +149,21 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("imports both files two zips bring to one path, in folder mode", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    for (const name of ["First.zip", "Second.zip"]) {
+      const zip = new JSZip();
+      // Each holds one folder, which it unpacks into rather than into a folder of its own name.
+      zip.file("Rover/body.stl", `solid ${name} endsolid`);
+      put(name, await zip.generateAsync({ type: "nodebuffer" }));
+    }
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, files: 2, failed: [] });
+    expect((await printsNamed("Rover"))[0].plates).toHaveLength(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("unpacks a zip's files and passes over a link stored beside them, never reading it", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "folder" });

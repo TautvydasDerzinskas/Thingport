@@ -61,7 +61,12 @@ export async function withGltfPacked<T extends UploadedFile>(
   options: PackOptions = {},
 ): Promise<{ files: T[]; glbs: string[] }> {
   if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
-  const named = files.map((file) => ({ name: file.originalname, path: file.path, file }));
+  // By its path where it has a folder, so a scene's references resolve in its own folder, never in another's.
+  const named = files.map((file) => ({
+    name: file.folder ? path.posix.join(file.folder, file.originalname) : file.originalname,
+    path: file.path,
+    file,
+  }));
   // Staged on the storage disk, as the uploads they're packed from are (Staging 1).
   const staging = await bootStaging();
   const { files: left } = await packGltfFiles(
@@ -70,7 +75,7 @@ export async function withGltfPacked<T extends UploadedFile>(
     (gltf, glbPath, glbName) => ({
       name: glbName,
       path: glbPath,
-      file: { ...gltf.file, path: glbPath, originalname: glbName, mimetype: "model/gltf-binary" },
+      file: { ...gltf.file, path: glbPath, originalname: path.posix.basename(glbName), mimetype: "model/gltf-binary" },
     }),
     options,
   );

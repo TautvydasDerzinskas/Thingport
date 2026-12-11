@@ -79,6 +79,13 @@ describe("the intake planner", () => {
     });
   });
 
+  it("gives each scene the parts of its own folder, where another scene sits in a folder inside it", () => {
+    expect(shown(["main.gltf", "main.bin", "variants/alt.gltf", "variants/alt.bin"], "files").models).toEqual([
+      ["main", "", ["main.gltf", "main.bin"]],
+      ["alt", "variants", ["variants/alt.gltf", "variants/alt.bin"]],
+    ]);
+  });
+
   it("proposes a model per folder only when two folders each hold a file that stands alone (D4-C)", () => {
     expect(defaultMode(shape4)).toBe("folder");
     expect(defaultMode(shape4b)).toBe("one");
@@ -90,5 +97,7 @@ describe("the intake planner", () => {
     expect(couldSplit(["Benchy.stl", "Assembly.pdf", "photo.png"])).toBe(false);
     expect(couldSplit(["Lid.stl", "Base.3mf"])).toBe(true);
     expect(couldSplit(["box.scad", "__MACOSX/._box.scad"])).toBe(false);
+    // One file listed twice, as "part.stl" and "./part.stl" are once normalized, is still one.
+    expect(couldSplit(["part.stl", "part.stl"])).toBe(false);
   });
 });

@@ -434,6 +434,25 @@ describe("zip import", () => {
     expect(await filesOf(prints[1].id)).toMatchObject({ plates: [], files: [[null, "box.scad"]] });
   });
 
+  it("packs each scene of one model with its own folder's buffer, though another folder has one of that name", async () => {
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "scene.bin" }] });
+    const zip = new JSZip();
+    for (const folder of ["left", "right"]) {
+      zip.file(`${folder}/scene.gltf`, scene);
+      zip.file(`${folder}/scene.bin`, Buffer.from([1, 2, 3, 4]));
+    }
+    const zipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "thingport-test-")), "scenes.zip");
+    fs.writeFileSync(zipPath, await zip.generateAsync({ type: "nodebuffer" }));
+    const entries = ["left/scene.gltf", "left/scene.bin", "right/scene.gltf", "right/scene.bin"];
+    const { prints, failed } = await extractZipEntriesToPrints(userId, zipPath, entries, { mode: "one" });
+    expect(failed).toEqual([]);
+    const plates = await prisma.plate.findMany({ where: { printId: prints[0].id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => [plate.folder, plate.filename])).toEqual([
+      ["left", "scene.glb"],
+      ["right", "scene.glb"],
+    ]);
+  });
+
   it("makes one model, named after the zip, of entries a request sent without a mode", async () => {
     const entries = ["Frog.stl", "docs/Assembly.pdf"];
     const { prints } = await extractZipEntriesToPrints(userId, await zipOf(entries), entries, {
