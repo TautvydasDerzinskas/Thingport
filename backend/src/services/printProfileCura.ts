@@ -5,7 +5,7 @@
 // so it stays unknown. A UCP (Cura 5.7 on) also has the settings it shares, worked out (user-settings.json), which win.
 
 import type { ProfileFileFacts, ProfileFilePlate } from "./printProfileFile";
-import { percentText, rounded, text } from "./printProfileFacts";
+import { percentText, rounded, settingCount, text } from "./printProfileFacts";
 
 type Read = (entry: string, limit: number) => Promise<string | null>;
 type Value = string | number | boolean;
@@ -191,7 +191,7 @@ export async function readCuraProject(entries: Set<string>, read: Read): Promise
     nozzleMm: rounded(settingOf(extruderStacks, "machine_nozzle_size"), 2),
     layerMm: rounded(settingOf(globalStacks, "layer_height"), 3),
     infill: percentText(settingOf(extruderStacks, "infill_sparse_density")),
-    walls: rounded(settingOf(extruderStacks, "wall_line_count")),
+    walls: settingCount(settingOf(extruderStacks, "wall_line_count")),
     supports: flag(settingOf(globalStacks, "support_enable")),
     // Cura prints on one build plate.
     plates: [plate],

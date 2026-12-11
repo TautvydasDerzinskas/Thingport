@@ -11,6 +11,7 @@ import {
   plainText,
   positive,
   rounded,
+  settingCount,
 } from "../src/services/printProfileFacts";
 import { curaProject, profileProject, prusaProject } from "./helpers/profileProject";
 import { adapt3mf } from "../src/adapter";
@@ -111,6 +112,24 @@ describe("a print profile's 3MF", () => {
     // One that needs Cura to work out stays unknown, rather than falling back to a lower container's.
     const formula = await readProfileFile(await curaProject(dir, "cura-formula.3mf", { wallFormula: true }));
     expect(formula).toMatchObject({ walls: null, infill: "15%" });
+  });
+
+  it("keeps walls a project sets to 0 as 0, its own setting rather than an unknown", async () => {
+    expect(await readProfileFile(await profileProject(dir, "no-walls.3mf", "none", { walls: 0 }))).toMatchObject({
+      walls: 0,
+    });
+    expect(await readProfileFile(await prusaProject(dir, "no-walls-prusa.3mf", { walls: 0 }))).toMatchObject({
+      walls: 0,
+    });
+    expect(await readProfileFile(await curaProject(dir, "no-walls-cura.3mf", { walls: 0 }))).toMatchObject({
+      walls: 0,
+    });
+    expect([settingCount("2"), settingCount(" 0 "), settingCount("-1"), settingCount("n/a")]).toEqual([
+      2,
+      0,
+      null,
+      null,
+    ]);
   });
 
   it("lets a disk failure on a Cura project's worked-out values reach the retry, a damaged file aside", async () => {

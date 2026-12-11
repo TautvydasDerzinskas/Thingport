@@ -15,7 +15,7 @@ export async function profileProject(
   dir: string,
   name: string,
   sliced: "none" | "first" | "all" | "times" | "incomplete" = "first",
-  { printer = "Bambu Lab X1 Carbon" }: { printer?: string } = {},
+  { printer = "Bambu Lab X1 Carbon", walls = 3 }: { printer?: string; walls?: number } = {},
 ) {
   const zip = new JSZip();
   zip.file("3D/3dmodel.model", '<?xml version="1.0"?><model unit="millimeter"><resources/><build/></model>');
@@ -27,7 +27,7 @@ export async function profileProject(
       nozzle_diameter: ["0.4"],
       layer_height: "0.16",
       sparse_infill_density: "20%",
-      wall_loops: "3",
+      wall_loops: String(walls),
       enable_support: "1",
       filament_type: ["PLA", "PETG", "PLA"],
       filament_colour: ["#FFFFFF", "#000000", "#FF0000"],
@@ -97,7 +97,11 @@ export async function profileProject(
 export async function prusaProject(
   dir: string,
   name: string,
-  { beds = 3, printer = "Original Prusa MK4S HF0.4 nozzle" }: { beds?: number; printer?: string } = {},
+  {
+    beds = 3,
+    printer = "Original Prusa MK4S HF0.4 nozzle",
+    walls = 3,
+  }: { beds?: number; printer?: string; walls?: number } = {},
 ) {
   const zip = new JSZip();
   zip.file("3D/3dmodel.model", '<?xml version="1.0"?><model unit="millimeter"><resources/><build/></model>');
@@ -110,7 +114,7 @@ export async function prusaProject(
       "; filament_type = PLA;PETG",
       "; layer_height = 0.2",
       "; nozzle_diameter = 0.4,0.4",
-      "; perimeters = 3",
+      `; perimeters = ${walls}`,
       "; printer_model = MK4S",
       `; printer_settings_id = ${printer}`,
       "; support_material = 1",
@@ -137,7 +141,11 @@ export async function prusaProject(
 /** A Cura project as Cura 5 saves one: the printer's and each extruder's stack (Cura/*.global.cfg, *.extruder.cfg),
  *  every container they list as an instance (*.inst.cfg) or a whole definition (*.def.json), empty ones left out. The
  *  first extruder's user changes set infill and, as a formula, walls (one Cura can't work out with `wallFormula`). */
-export async function curaProject(dir: string, name: string, { wallFormula = false }: { wallFormula?: boolean } = {}) {
+export async function curaProject(
+  dir: string,
+  name: string,
+  { wallFormula = false, walls = 3 }: { wallFormula?: boolean; walls?: number } = {},
+) {
   const ini = (sections: Record<string, Record<string, string>>) =>
     Object.entries(sections)
       .map(([section, values]) =>
@@ -228,7 +236,7 @@ export async function curaProject(dir: string, name: string, { wallFormula = fal
     "Cura/Main_user.inst.cfg",
     instance("user", {
       infill_sparse_density: "15",
-      wall_line_count: wallFormula ? "=round(wall_thickness / line_width)" : "=3",
+      wall_line_count: wallFormula ? "=round(wall_thickness / line_width)" : `=${walls}`,
     }),
   );
   zip.file("Cura/creality_base_0.6.inst.cfg", instance("variant", { machine_nozzle_size: "0.6" }, "0.6mm Nozzle"));

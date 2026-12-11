@@ -60,6 +60,12 @@ export function positive(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** A whole count a slicer's own settings give, 0 included: a project saying 0 walls means none, not unknown. */
+export function settingCount(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+}
+
 /** `positive`, rounded to `digits` places. */
 export function rounded(value: unknown, digits = 0): number | null {
   const n = positive(value);

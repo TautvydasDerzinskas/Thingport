@@ -8,7 +8,7 @@ import { parsePrusaConfig } from "../adapter/readers/prusaProject";
 import { decodeHtmlEntities } from "../utils/htmlEntities";
 import { readCuraProject } from "./printProfileCura";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
-import { hexColor, percentText, rounded, text, type ProfileFilament } from "./printProfileFacts";
+import { hexColor, percentText, rounded, settingCount, text, type ProfileFilament } from "./printProfileFacts";
 
 const SETTINGS_LIMIT = 8 * 1024 * 1024;
 const CONFIG_LIMIT = 16 * 1024 * 1024;
@@ -158,7 +158,7 @@ function readSettings(json: string): Settings | null {
     return null;
   }
   const supports = text(first(config.enable_support));
-  const walls = rounded(first(config.wall_loops));
+  const walls = settingCount(first(config.wall_loops));
   return {
     printer: text(config.printer_model) ?? printerOfPreset(config.printer_settings_id),
     nozzleMm: rounded(first(config.nozzle_diameter), 2),
@@ -179,7 +179,7 @@ function readPrusaSettings(config: Record<string, string>): Settings {
     nozzleMm: rounded(config.nozzle_diameter?.split(/[,;]/)[0], 2),
     layerMm: rounded(config.layer_height, 3),
     infill: percentText(config.fill_density),
-    walls: rounded(config.perimeters),
+    walls: settingCount(config.perimeters),
     supports: supports ? supports === "1" : null,
   };
 }
