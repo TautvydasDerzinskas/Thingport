@@ -63,8 +63,14 @@ reads travel unencrypted, so use it on a network you trust. Revoke the token onc
 ## 1. Stop the old instance's backend
 
 The dump and the storage copy are what comes, so nothing may change on the old instance once they're made: a model
-imported after the dump wouldn't come. Stop its backend, but leave its database running for the dump. With Docker
-Compose, from the folder its `docker-compose.yml` is in:
+imported after the dump wouldn't come. Stop its backend, but leave its database running for the dump.
+
+Is its database bundled in the container, with no `db` service in its Compose file? Then skip the command below, as it
+would stop the database too: [step 2](#2-make-the-dump) stops the container after the dump. Until then nothing may
+change: as for [online](#online-with-a-token), tell its people to stop using it, and set
+`COLLECTION_SYNC_ENABLED=false` and restart it.
+
+Otherwise, with Docker Compose, from the folder its `docker-compose.yml` is in:
 
 ```sh
 docker compose stop thingport
@@ -75,11 +81,6 @@ the commands below.
 
 Keep it stopped until this instance takes over. Running both would also run synced collections and provider sign-ins
 twice, and a site that renews a sign-in only once signs one of them out.
-
-Is its database bundled in the container, with no `db` service in its Compose file? Then stopping `thingport` stops the
-database too, so leave it running and stop it after the dump, in [step 2](#2-make-the-dump). Until then nothing may
-change: as for [online](#online-with-a-token), tell its people to stop using it, and set
-`COLLECTION_SYNC_ENABLED=false` and restart it.
 
 ## 2. Make the dump
 

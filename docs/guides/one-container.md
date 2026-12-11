@@ -11,6 +11,11 @@ as they are.
 
 ## Before you start
 
+**Built from source**, with the repository's own `docker-compose.yml`? Leave that file as it is: it builds the two
+containers and keeps your data in `./data`, and `git pull` with `docker compose up -d --build` updates it as before. The
+steps below are for the pre-built images: their file keeps the data in Docker volumes, so in a source checkout it would
+start with an empty library.
+
 These are the ways to lose data. Each step below avoids them:
 
 - **Run everything from the folder your `docker-compose.yml` is in now.** Docker names your volumes after that folder,
