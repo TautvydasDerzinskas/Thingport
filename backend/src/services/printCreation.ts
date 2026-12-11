@@ -53,6 +53,7 @@ import {
   type StorageSite,
 } from "../modelFiles/storageFs";
 import { inspectPreparedPrint, isPreparedPrintFilename, type PreparedMetadata } from "./preparedPrint";
+import { readsProfileFacts } from "./printProfileFile";
 import {
   availableFilename,
   availableModelName,
@@ -445,8 +446,9 @@ async function createPlateAtPosition(
     // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which
     // would leave the plate in the model behind a failed request (and a retry would add it twice).
     if (o.sniff !== "after") await sniffPlate(lane, record, effectivePath);
-    // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
-    if (record.sourceInstanceId) {
+    // A print profile's facts, and any 3MF's, are read once its import has settled. Loaded when used: the service
+    // reaches this file.
+    if (readsProfileFacts(record)) {
       lane.afterCommit("profile fill", async () => {
         const { scheduleProfileFill } = await import("./printProfileService");
         scheduleProfileFill(print.id);
@@ -988,7 +990,7 @@ export async function replacePlatesIn(
       { reread: () => prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } }) },
     );
     for (const plate of plates) await sniffPlate(lane, plate, plate.sourcePath ?? "current");
-    if (plates.some((plate) => plate.sourceInstanceId)) {
+    if (plates.some(readsProfileFacts)) {
       lane.afterCommit("profile fill", async () => {
         const { scheduleProfileFill } = await import("./printProfileService");
         scheduleProfileFill(print.id);
@@ -1085,7 +1087,7 @@ async function afterCreate(
   for (const one of plan.kept) await markSharedFile(one);
   if (plan.meta.licenseColumns?.licenseReadAt) await afterLicenseChange(print.id);
   else if (print.sourceProvider) scheduleLicenseFill(print.id);
-  if (plates.some((plate) => plate.sourceInstanceId)) {
+  if (plates.some(readsProfileFacts)) {
     // Loaded when used: the service reaches this file.
     const { scheduleProfileFill } = await import("./printProfileService");
     scheduleProfileFill(print.id);
@@ -1633,6 +1635,13 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   );
   await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
   if (position === 0) await refreshAfterRoleChange(print.id);
+  // A 3MF made a plate again is read as any other. Loaded when used: the service reaches this file.
+  if (readsProfileFacts(plate)) {
+    lane.afterCommit("profile fill", async () => {
+      const { scheduleProfileFill } = await import("./printProfileService");
+      scheduleProfileFill(print.id);
+    });
+  }
   return plate;
 }
 
