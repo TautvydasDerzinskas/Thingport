@@ -63,12 +63,13 @@ const COLLECTED = ["10602179", "9610105", "9578063", "9560984"];
 const LIKED = COLLECTED.slice(1);
 const TITLE = "Flexi mechanical dragon";
 
-type Model = "several" | "bare" | "folder" | "hidden" | "listed" | "listedProfiles" | "cad";
+type Model = "several" | "bare" | "folder" | "hidden" | "listed" | "listedProfiles" | "cad" | "mixed";
 
 const FILES = "https://webimage.voxelshare.com/models/a788c00971f80477/files";
 
 /** The model's own files: as recorded; "listed" (the cow) and "listedProfiles" (the dragon) add a guide in a folder of
- *  its own, and "cad" (the cow) has a CAD file alone. */
+ *  its own, "cad" (the cow) has a CAD file alone, and "mixed" (the cow) a zip of G-codes listed before its STL, and a
+ *  zip of documents. */
 function filesOf(model: Model) {
   const recorded = loadFixture("voxelshare", model === "folder" ? "files-folder" : "files");
   const file = (name: string, size: number) => ({
@@ -83,6 +84,10 @@ function filesOf(model: Model) {
     return { ...recorded, data: { ...recorded.data, items: [...recorded.data.items, folder] } };
   }
   if (model === "cad") return { ...recorded, data: { ...recorded.data, items: [file("cow.f3d", 15)] } };
+  if (model === "mixed") {
+    const items = [file("prints.zip", 120), file("cow.stl", 84), file("docs.zip", 140)];
+    return { ...recorded, data: { ...recorded.data, items } };
+  }
   return recorded;
 }
 
@@ -90,7 +95,7 @@ function filesOf(model: Model) {
  *  as the site lists several; for "hidden", the recorded one made private, as its page leaves it out. */
 function profiles(model: Model) {
   const recorded = loadFixture("voxelshare", "profiles");
-  if (["bare", "folder", "listed", "cad"].includes(model)) return loadFixture("voxelshare", "profiles-none");
+  if (["bare", "folder", "listed", "cad", "mixed"].includes(model)) return loadFixture("voxelshare", "profiles-none");
   const [first] = recorded.data.items;
   if (model === "hidden") return { ...recorded, data: { items: [{ ...first, privateFlag: true }] } };
   const other = (id: string, designer: boolean) => ({
@@ -113,6 +118,10 @@ function handlerFor(scenario: string, model: Model = "several"): FetchHandler {
       if (scenario === "fileDown" && !/\.(png|jpe?g|webp)$/i.test(url.pathname)) return json({}, 404);
       if (url.pathname.endsWith(".3mf")) return binary(await threeMf(url.pathname.split("/").pop()!));
       if (url.pathname.endsWith(".stl.zip")) return binary(await zip("cow", { "highland.stl": stl("cow") }));
+      if (url.pathname.endsWith("/prints.zip"))
+        return binary(await zip("prints", { "cow.gcode": Buffer.from("G28\n") }));
+      if (url.pathname.endsWith("/docs.zip"))
+        return binary(await zip("docs", { "notes.pdf": Buffer.from("%PDF-1.4\n") }));
       if (url.pathname.endsWith(".stl")) return binary(stl(url.pathname));
       if (url.pathname.endsWith(".pdf")) return binary(Buffer.from("%PDF-1.4\n% guide\n"), "application/pdf");
       if (url.pathname.endsWith(".f3d")) return binary(Buffer.from("fusion design"));
@@ -260,6 +269,20 @@ describe("VoxelShare specifics", () => {
     expect(await keptSiteFiles(print.id)).toEqual([
       { filename: "cow.f3d", folder: null, role: "SUPPORTING", importedFrom: "cow.f3d" },
     ]);
+  });
+
+  it("judges the mesh over all of a design's files: a zip of G-codes beside its STL is kept whole beside it", async () => {
+    // Listed before the STL, the zip is still read knowing a mesh came, so it gives the model nothing: like a zip of
+    // documents, it's kept as it is.
+    ctx.install(handlerFor("ok", "mixed"));
+    expectStatus(await ctx.importUrl(`https://www.voxelshare.com/en/models/${BARE_ID}`), 200);
+    expect((await plateRows()).map((plate) => plate.filename)).toEqual(["cow.stl"]);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["docs.zip", "docs.zip"],
+      ["prints.zip", "prints.zip"],
+    ]);
+    await expectSiteFilesRestored(ctx, print.id);
   });
 
   it("answers a model VoxelShare doesn't have with 404, and its own outage otherwise", async () => {

@@ -73,3 +73,11 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   voxelshare: "zip",
   qidimaker: "zip",
 };
+
+/** Sites whose print profiles bring other files beside their plate, so a restore asks each of a model's profiles in
+ *  turn. The rest repeat the model in each profile (Q5): only its first is asked. */
+export const SITE_FILES_FROM_PROFILES: ReadonlySet<string> = new Set<ProviderId>([
+  "nexprint",
+  "crealitycloud",
+  "snapmaker",
+]);

@@ -187,13 +187,26 @@ export async function saveFileFromTempIn(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    const saved = await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
-    const { shared, contentSha256 } = staged;
-    lane.afterCommit("reuse marker", () => markSharedFileRow(saved.id, { shared, contentSha256 }));
-    return saved;
+    return await placeStagedFileIn(lane, userId, printId, staged, contentType, options);
   } finally {
     await staged.dispose();
   }
+}
+
+/** A file staged before the turn (stageSupportingFile, Lane 4), placed in it; the caller disposes of it. */
+export async function placeStagedFileIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  staged: StagedFile,
+  contentType: string | null | undefined,
+  options: SaveFileOptions = {},
+): Promise<PrintFile> {
+  assertLane(lane, printId);
+  const saved = await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+  const { shared, contentSha256 } = staged;
+  lane.afterCommit("reuse marker", () => markSharedFileRow(saved.id, { shared, contentSha256 }));
+  return saved;
 }
 
 /** A supporting file ready to place: its name, the file to rename into place (a stored copy's clone where the admin

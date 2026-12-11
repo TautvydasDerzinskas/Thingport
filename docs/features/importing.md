@@ -73,10 +73,10 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   **MyMiniFactory**, hold beside the design, and from the documents and pictures of the catalogue sites, **CGTrader**,
   **GrabCAD** and **3DExport**, never the design in its other formats. From the print-profile sites, **NexPrint**,
   **Creality Cloud**, **eufyMake**, **Snapmaker Space**, **VoxelShare** and **QIDI Maker**, they're what a profile's zip
-  holds beside its plate (not QIDI Maker's or eufyMake's, which repeat the model), what a model without profiles lists or
-  zips beside its design, Snapmaker Space's documents and VoxelShare's listed files; a profile added later to a model you have
-  brings its own, within what's left of the limit beside the files the model keeps. A profile of only a G-code imports
-  with it as its plate, MakerOnline's too. Where a site hands over a model's files in one
+  holds beside its plate (eufyMake's, VoxelShare's and QIDI Maker's profiles are one 3MF each), what a model without
+  profiles lists or zips beside its design, Snapmaker Space's documents and VoxelShare's listed files; a profile added
+  later to a model you have brings its own, within what's left of the limit beside the files the model keeps. On
+  NexPrint, Creality Cloud, Snapmaker Space and MakerOnline, a profile of only a G-code imports with it as its plate. Where a site hands over a model's files in one
   archive (a `.zip`, `.tar`, `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a
   file. A zip from one of those seven with no model or laser file in it still imports when it holds a CAD, sliced or
   script file: its sliced files are plates, and its CAD files and scripts make a model with no plates. A design with no

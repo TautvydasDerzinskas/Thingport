@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SiteFilesSession } from "../../src/import/siteFiles";
+import { SITE_FILES_FROM_PROFILES } from "../../src/import/siteFilesCoverage";
 import { withModel } from "../../src/modelFiles/lane";
 import request from "supertest";
 import { createApp } from "../../src/app";
@@ -226,6 +227,10 @@ export function describeProfileExtras(ctx: ContractContext): void {
   };
 
   describe(`${spec.name}: a profile's other files`, () => {
+    it("is a site a restore asks each of a model's profiles of", () => {
+      expect(SITE_FILES_FROM_PROFILES.has(spec.id)).toBe(true);
+    });
+
     it("keeps what a profile added to a model holds beside its plate, and gives it back", async () => {
       const print = await addProfile();
       const res = await ctx.importUrl(profile.url, profile.body?.());

@@ -62,17 +62,21 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `tests/importSkipped.test.ts` and `tests/storageCleanup.test.ts` ("counts every file from before it as added by
   someone").
 - **A print profile brings its one plate; the rest is the site's other files.** A profile's file
-  (`kit.downloadSignedFile` with `profile`) gives the profile the first mesh, laser or sliced file in it, a G-code alone or zipped included, and
-  nothing else; one with none of those is turned down. With `others`, everything else its zip holds, another model file
-  or a script among them, is offered as the site's other files. A profile added to a model later keeps them too, within
-  the limit less what the model keeps of its site's files (`SiteFilesSession`'s `keeping`), read again in the turn that
-  saves them, so files another import kept meanwhile count. A site that lists a model's files apart from its profiles
-  hands them to `kit.downloadListedFiles`: the design, or with no mesh what it stands on, as the model's, the rest
-  offered. A restore downloads the model again and then each of its profiles, until every place it asks for is offered.
-  Pinned by `tests/providers/contract.ts` ("a profile added to a model", "keeps none of them", "keeps none another
-  import filled"), `tests/providers/crealitycloud.contract.test.ts` ("another model file and a script", "a G-code
-  alone", "nothing to print"), `tests/makeronlineImport.test.ts` ("a G-code alone") and
-  `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone").
+  (`kit.downloadSignedFile` with `profile`) gives the profile the first mesh, laser or sliced file in it, a zip's first
+  plate ahead of a G-code, a G-code alone or zipped included, and nothing else; one with none of those brings nothing,
+  which NexPrint, Creality Cloud and Snapmaker turn down. With `others`, everything else its zip holds, another model
+  file or a script among them, is offered as the site's other files. A profile added to a model later keeps them too,
+  within the limit less what the model keeps of its site's files (`SiteFilesSession`'s `keeping`), staged before its
+  turn and read again in it, so files another import kept meanwhile count. A site that lists a model's files apart from
+  its profiles hands them to `kit.downloadListedFiles`: the design as the model's, a mesh judged over all of it (loose
+  files before zips, a repair as an import), with no mesh what it stands on too, and the rest offered, a zip that gives
+  the model nothing kept whole. A restore downloads the model again, then on a site whose profiles bring files
+  (`SITE_FILES_FROM_PROFILES`) each of its other profiles until every place it asks for is offered; one that won't come
+  ends the asking. Pinned by `tests/providers/contract.ts` ("each of a model's profiles", "a profile added to a model",
+  "keeps none of them", "keeps none another import filled"), `tests/providers/crealitycloud.contract.test.ts`
+  ("another model file and a script", "ahead of a G-code", "a G-code alone", "nothing to print"),
+  `tests/makeronlineImport.test.ts` ("a G-code alone"), `tests/siteZip.test.ts` ("gives a repair its G-codes") and
+  `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone", "judges the mesh").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says

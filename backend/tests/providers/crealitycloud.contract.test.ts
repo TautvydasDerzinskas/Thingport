@@ -57,13 +57,15 @@ const PROFILE_EXT: Record<string, string> = {
   "gcode-zip": ".zip",
   "empty-profile": ".zip",
   "gcode-profile": ".gcode",
+  "sliced-zip": ".zip",
 };
 
 /** The other profile's zip: its 3MF and SITE_EXTRAS; "profile-plates" with another model file and a script beside them;
- *  "gcode-zip" a G-code and a README; "empty-profile" the README alone. */
+ *  "gcode-zip" a G-code and a README; "empty-profile" the README alone; "sliced-zip" a G-code before a sliced 3MF. */
 async function profileZip(scenario: string, name: string): Promise<Record<string, Buffer>> {
   if (scenario === "gcode-zip") return { "Fine.gcode": GCODE, "README.md": SITE_EXTRAS["README.md"] };
   if (scenario === "empty-profile") return { "README.md": SITE_EXTRAS["README.md"] };
+  if (scenario === "sliced-zip") return { "Fine.gcode": GCODE, "Fine.gcode.3mf": await threeMf(name) };
   const plates: Record<string, Buffer> = { "Fine.3mf": await threeMf(name) };
   if (scenario === "profile-plates")
     Object.assign(plates, { "lid.stl": stl("lid"), "lid.scad": Buffer.from("cube(4);\n") });
@@ -216,6 +218,15 @@ describe("Creality Cloud specifics", () => {
     const [zipped] = await ctx.prints();
     expect(await platesOf(zipped.id)).toEqual([[OTHER_PROFILE, "gcode"]]);
     expect((await keptSiteFiles(zipped.id)).map((row) => row.filename)).toEqual(["README.md"]);
+  });
+
+  it("takes a profile's sliced 3MF for its plate, ahead of a G-code before it in its zip", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("sliced-zip");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
+    expect((await keptSiteFiles(print.id)).map((row) => row.filename)).toEqual(["Fine.gcode"]);
   });
 
   it("turns down a profile with nothing to print in it", async () => {

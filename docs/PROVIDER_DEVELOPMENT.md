@@ -238,10 +238,12 @@ Rules of thumb:
   do (PIXUP's file groups). A zip the provider holds already, one it put back together, goes through
   `kit.openZip(zipPath, { others: true, names })` the same way (QIDI Maker). A site that lists a model's files with
   their links hands them all to `kit.downloadListedFiles(files, isFileHost, { blocked, failed })`: the design comes as
-  the model's, with no mesh among it the files the model stands on too, and the rest is offered (NexPrint, VoxelShare).
+  the model's, with no mesh among all of it the files the model stands on too, and the rest is offered, a zip that
+  gives the model nothing whole (NexPrint, VoxelShare).
   A print profile's file comes by `kit.downloadSignedFile` with `{ profile: true }`: its first mesh, laser or sliced
   file, a G-code alone or zipped included, is the profile's plate, the first input back, and with `others` the rest of
-  its zip is offered, scripts as well; a profile with none of those brings nothing. A file's `url` is fetched without the provider's credentials, each within
+  its zip is offered, scripts as well; a profile with none of those brings nothing. Where a site's profiles do bring
+  such files, name it in `SITE_FILES_FROM_PROFILES`, so a restore asks each of a model's profiles in turn. A file's `url` is fetched without the provider's credentials, each within
   `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
