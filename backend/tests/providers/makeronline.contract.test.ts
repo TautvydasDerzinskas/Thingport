@@ -1,6 +1,11 @@
+import fs from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
+import { missingFilesScan } from "../../src/services/missingFilesService";
+import { assetTarget, galleryImageFile } from "../../src/services/modelAssets";
 import { setUserMakeronlineToken } from "../../src/providers/makeronline/session";
 import { describeProviderContract, type ProviderContractSpec } from "./contract";
 import { binary, json, loadFixture, stl, threeMf, type FetchHandler, expectStatus } from "./support";
@@ -30,12 +35,14 @@ const profileFile = (profileId: string, name: string) => ({
 });
 const DESIGNER_FILE = profileFile("176077", "scraper.3mf");
 const REMIX_FILE = profileFile("215390", "remix.3mf");
+const F3D = "a Fusion design\n";
 
 /** Scenarios beyond "ok" and "list": "without-profiles" (a model with none), "missing" (not there). */
 function handlerFor(scenario: string): FetchHandler {
   return async ({ url }) => {
     if (url.hostname === "cdn-acop.makeronline.com" && url.pathname.startsWith("/signed/")) {
       const name = url.pathname.split("/").pop()!;
+      if (name.endsWith(".f3d")) return binary(Buffer.from(F3D));
       return binary(name.endsWith(".stl") ? stl(name) : await threeMf(url.pathname));
     }
     if (url.hostname !== "www.makeronline.com" || !url.pathname.startsWith("/api/")) return undefined;
@@ -176,6 +183,34 @@ describe("MakerOnline specifics", () => {
         [null, "Left Hand Version.stl"],
         [null, "Right Hand Version.stl"],
       ]);
+    });
+
+    it("puts the CAD file a model without profiles stands on back into its entry when Grab brings it again", async () => {
+      ctx.stub("without-profiles");
+      const cad = { url: `${SIGNED}/f/part.f3d?sig=1`, name: "part.f3d", profile_id: null };
+      expectStatus(await ctx.importUrl(MODEL_URL, { resolved_files: [cad] }), 200);
+      const [print] = await ctx.prints();
+      const [row] = await prisma.printFile.findMany({ where: { printId: print.id, role: "SUPPORTING" } });
+      expect([row.filename, row.importedFrom]).toEqual(["part.f3d", "part.f3d"]);
+      // Its gallery lost with it.
+      const pictures = async () => {
+        const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: print.id } });
+        const images = await prisma.previewImage.findMany({ where: { printId: print.id } });
+        return images.map((image) => assetTarget(assetsPath!, galleryImageFile(image.id)));
+      };
+      expect(await pictures()).toHaveLength(2);
+      for (const picture of await pictures()) fs.rmSync(picture);
+      fs.rmSync(join(STORAGE, row.storagePath));
+      expect((await missingFilesScan(ctx.userId)).broken.map((model) => model.id)).toEqual([print.id]);
+
+      expectStatus(await ctx.importUrl(MODEL_URL, { resolved_files: [cad] }), 200);
+      const now = await prisma.printFile.findUniqueOrThrow({ where: { id: row.id } });
+      expect([now.filename, fs.readFileSync(join(STORAGE, now.storagePath), "utf8")]).toEqual(["part.f3d", F3D]);
+      // Never a plate (K3).
+      expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+      // The gallery comes back as a repair's does, and the library's next look at its missing files sees it whole.
+      expect((await pictures()).map((picture) => fs.existsSync(picture))).toEqual([true, true]);
+      expect((await missingFilesScan(ctx.userId)).broken).toEqual([]);
     });
 
     it("takes only links on MakerOnline's own hosts, and says the links may have run out when none downloads", async () => {

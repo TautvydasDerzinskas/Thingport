@@ -410,9 +410,9 @@ describe("PIXUP specifics", () => {
     const [print] = await ctx.prints();
     const plates = await prisma.plate.findMany({ where: { printId: print.id } });
     expect(plates.map((plate) => plate.filename)).toEqual(["Phrozen XP Finder.stl"]);
-    // The instructions beside them in the zip too, kept as a supporting file.
+    // The instructions beside them in the zip too, kept as a supporting file, found again by the zip's name for it.
     expect(await keptSiteFiles(print.id)).toEqual([
-      { filename: "Instructions.pdf", folder: null, role: "SUPPORTING", importedFrom: "Instructions.pdf" },
+      { filename: "Instructions.pdf", folder: null, role: "SUPPORTING", importedFrom: "18751_Instructions.pdf" },
     ]);
   });
 

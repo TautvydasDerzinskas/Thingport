@@ -229,12 +229,21 @@ Rules of thumb:
   the model as the rest, looking whole. Every provider says what it does with them in
   `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to each
   other). Thingiverse, Printables and the catalogue sites offer everything they don't import; a format a site packs in a
-  zip of its own is offered whole, with the kind of files it `holds` (3DExport). A repair or a later profile import
-  offers nothing (`offerFiles` does nothing there). A site that hands over a zip asks
+  zip of its own is offered whole, with the kind of files it `holds` (3DExport). A repair offers nothing (`offerFiles`
+  does nothing there); a profile added to a model later does, within what's left of the limit. A site that hands over a
+  zip asks
   `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is offered
   for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's
   own. Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered ones go where those
-  do (PIXUP's file groups). A file's `url` is fetched without the provider's credentials, each within
+  do (PIXUP's file groups). A zip the provider holds already, one it put back together, goes through
+  `kit.openZip(zipPath, { others: true, names })` the same way (QIDI Maker). A site that lists a model's files with
+  their links hands them all to `kit.downloadListedFiles(files, isFileHost, { blocked, failed })`: the design comes as
+  the model's, with no mesh among all of it the files the model stands on too, and the rest is offered, a zip that
+  gives the model nothing whole (NexPrint, VoxelShare).
+  A print profile's file comes by `kit.downloadSignedFile` with `{ profile: true }`: its first mesh, laser or sliced
+  file, a G-code alone or zipped included, is the profile's plate, the first input back, and with `others` the rest of
+  its zip is offered, scripts as well; a profile with none of those brings nothing. Where a site's profiles do bring
+  such files, name it in `SITE_FILES_FROM_PROFILES`, so a restore asks each of a model's profiles in turn. A file's `url` is fetched without the provider's credentials, each within
   `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
@@ -546,7 +555,8 @@ Open an issue first, then:
    `browse.ts` and `sync.ts` for its lists, and `categories.json`. Add its entry to `PROVIDERS` in
    `providers/registry.ts`; tsc requires it, with whatever its manifest's capabilities call for. Add any routes of its
    own to `providers/routes.ts`.
-5. **Its site's other files**: offer them with `kit.offerFiles`, or `{ others: true }` for a zip (see
+5. **Its site's other files**: offer them with `kit.offerFiles`, `kit.downloadListedFiles` for a list of a model's
+   files, or `{ others: true }` for a zip, a profile's too (see
    [Getting files](#getting-files)), or say in
    `backend/src/import/siteFilesCoverage.ts` why there are none; tsc requires its entry.
 6. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`

@@ -14,7 +14,12 @@ import { voxelshareTrending } from "../../src/providers/voxelshare";
 import { voxelshareBrowse } from "../../src/providers/voxelshare/browse";
 import { modelUrl } from "../../src/providers/index.generated";
 import { getTrending } from "../../src/services/providerTrendingService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, threeMf, zip, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -58,13 +63,39 @@ const COLLECTED = ["10602179", "9610105", "9578063", "9560984"];
 const LIKED = COLLECTED.slice(1);
 const TITLE = "Flexi mechanical dragon";
 
-type Model = "several" | "bare" | "folder" | "hidden";
+type Model = "several" | "bare" | "folder" | "hidden" | "listed" | "listedProfiles" | "cad" | "mixed";
+
+const FILES = "https://webimage.voxelshare.com/models/a788c00971f80477/files";
+
+/** The model's own files: as recorded; "listed" (the cow) and "listedProfiles" (the dragon) add a guide in a folder of
+ *  its own, "cad" (the cow) has a CAD file alone, and "mixed" (the cow) a zip of G-codes listed before its STL, and a
+ *  zip of documents. */
+function filesOf(model: Model) {
+  const recorded = loadFixture("voxelshare", model === "folder" ? "files-folder" : "files");
+  const file = (name: string, size: number) => ({
+    id: name,
+    name,
+    type: 2,
+    fileCount: 1,
+    fileInfo: { url: `${FILES}/${encodeURIComponent(name)}?t=6af96c41&sign=s`, size },
+  });
+  if (model === "listed" || model === "listedProfiles") {
+    const folder = { id: "docs", name: "docs", type: 1, fileCount: 1, children: [file("guide.pdf", 27)] };
+    return { ...recorded, data: { ...recorded.data, items: [...recorded.data.items, folder] } };
+  }
+  if (model === "cad") return { ...recorded, data: { ...recorded.data, items: [file("cow.f3d", 15)] } };
+  if (model === "mixed") {
+    const items = [file("prints.zip", 120), file("cow.stl", 84), file("docs.zip", 140)];
+    return { ...recorded, data: { ...recorded.data, items } };
+  }
+  return recorded;
+}
 
 /** The model's print profiles: the recorded one, with a second of the designer's and one of someone else's after it,
  *  as the site lists several; for "hidden", the recorded one made private, as its page leaves it out. */
 function profiles(model: Model) {
   const recorded = loadFixture("voxelshare", "profiles");
-  if (model === "bare" || model === "folder") return loadFixture("voxelshare", "profiles-none");
+  if (["bare", "folder", "listed", "cad", "mixed"].includes(model)) return loadFixture("voxelshare", "profiles-none");
   const [first] = recorded.data.items;
   if (model === "hidden") return { ...recorded, data: { items: [{ ...first, privateFlag: true }] } };
   const other = (id: string, designer: boolean) => ({
@@ -87,7 +118,13 @@ function handlerFor(scenario: string, model: Model = "several"): FetchHandler {
       if (scenario === "fileDown" && !/\.(png|jpe?g|webp)$/i.test(url.pathname)) return json({}, 404);
       if (url.pathname.endsWith(".3mf")) return binary(await threeMf(url.pathname.split("/").pop()!));
       if (url.pathname.endsWith(".stl.zip")) return binary(await zip("cow", { "highland.stl": stl("cow") }));
+      if (url.pathname.endsWith("/prints.zip"))
+        return binary(await zip("prints", { "cow.gcode": Buffer.from("G28\n") }));
+      if (url.pathname.endsWith("/docs.zip"))
+        return binary(await zip("docs", { "notes.pdf": Buffer.from("%PDF-1.4\n") }));
       if (url.pathname.endsWith(".stl")) return binary(stl(url.pathname));
+      if (url.pathname.endsWith(".pdf")) return binary(Buffer.from("%PDF-1.4\n% guide\n"), "application/pdf");
+      if (url.pathname.endsWith(".f3d")) return binary(Buffer.from("fusion design"));
       return undefined;
     }
     const china = url.hostname === "api.voxelshare.cn";
@@ -99,7 +136,7 @@ function handlerFor(scenario: string, model: Model = "several"): FetchHandler {
     );
     const signedIn = headers.authorization === `Bearer ${china ? CHINA_TOKEN : TOKEN}`;
     if (scenario === "outage") return json({ code: 500, msg: "system error" }, 500);
-    const bare = model !== "several";
+    const bare = model !== "several" && model !== "listedProfiles";
     switch (url.pathname.slice(API.length)) {
       case "model/detail/info":
         if (scenario === "missing") return json(loadFixture("voxelshare", "model-missing"));
@@ -107,7 +144,7 @@ function handlerFor(scenario: string, model: Model = "several"): FetchHandler {
       case "model/detail/print_configs":
         return json(profiles(model));
       case "model/detail/source_files":
-        return json(loadFixture("voxelshare", model === "folder" ? "files-folder" : "files"));
+        return json(filesOf(model));
       case "model/recommend":
         return json(loadFixture("voxelshare", "trending"));
       case "model/collection/detail":
@@ -202,6 +239,52 @@ async function plateRows() {
 }
 
 describe("VoxelShare specifics", () => {
+  const GUIDE = { filename: "guide.pdf", folder: "docs", role: "SUPPORTING", importedFrom: "docs/guide.pdf" };
+
+  it("keeps the files a model lists beside its design, in their folders, and gives them back", async () => {
+    ctx.install(handlerFor("ok", "listed"));
+    const res = await ctx.importUrl(`https://www.voxelshare.com/en/models/${BARE_ID}`);
+    expectStatus(res, 200);
+    expect((await plateRows()).map((plate) => plate.filename)).toEqual(["highland.stl"]);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([GUIDE]);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("keeps them beside a profile too", async () => {
+    ctx.install(handlerFor("ok", "listedProfiles"));
+    expectStatus(await ctx.importUrl(), 200);
+    expect((await plateRows()).map((plate) => plate.sourceInstanceId)).toEqual([DESIGNER_FIRST]);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([GUIDE]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("imports a design of a CAD file alone as a model with no plates, standing on it", async () => {
+    ctx.install(handlerFor("ok", "cad"));
+    expectStatus(await ctx.importUrl(`https://www.voxelshare.com/en/models/${BARE_ID}`), 200);
+    expect(await plateRows()).toEqual([]);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "cow.f3d", folder: null, role: "SUPPORTING", importedFrom: "cow.f3d" },
+    ]);
+  });
+
+  it("judges the mesh over all of a design's files: a zip of G-codes beside its STL is kept whole beside it", async () => {
+    // Listed before the STL, the zip is still read knowing a mesh came, so it gives the model nothing: like a zip of
+    // documents, it's kept as it is.
+    ctx.install(handlerFor("ok", "mixed"));
+    expectStatus(await ctx.importUrl(`https://www.voxelshare.com/en/models/${BARE_ID}`), 200);
+    expect((await plateRows()).map((plate) => plate.filename)).toEqual(["cow.stl"]);
+    const [print] = await ctx.prints();
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["docs.zip", "docs.zip"],
+      ["prints.zip", "prints.zip"],
+    ]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
   it("answers a model VoxelShare doesn't have with 404, and its own outage otherwise", async () => {
     ctx.stub("missing");
     expect((await ctx.importUrl("https://www.voxelshare.com/en/models/99999999999")).status).toBe(404);

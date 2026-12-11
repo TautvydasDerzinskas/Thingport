@@ -242,7 +242,7 @@ export type VoxelshareProfile = VoxelshareFile & {
 };
 
 /** One of the model's own files, in the folder the designer put it in, if any. */
-export type VoxelshareModelFile = VoxelshareFile & { folder: string | null };
+export type VoxelshareModelFile = VoxelshareFile & { folder: string | null; size: number | null };
 
 export type VoxelshareModelResolution = {
   meta: Partial<ImportedPageMetadata>;
@@ -395,11 +395,13 @@ export function voxelshareProfilesFrom(items: unknown, fileName: string): Voxels
  *  are kept zipped one by one, which the link's name says, so the download is named as a zip and unpacked. */
 export function voxelshareFilesFrom(items: unknown): VoxelshareModelFile[] {
   const fileOf = (item: Record<string, unknown>, folder: string | null): VoxelshareModelFile[] => {
-    const url = fileLink(asRecord(item.fileInfo)?.url);
+    const info = asRecord(item.fileInfo);
+    const url = fileLink(info?.url);
     const shown = str(item.name);
     if (!url || !shown) return [];
     const zipped = /\.zip$/i.test(nameFromUrl(url, "")) && !/\.zip$/i.test(shown);
-    return [{ name: zipped ? `${shown}.zip` : shown, url, folder }];
+    const size = typeof info?.size === "number" && Number.isFinite(info.size) && info.size >= 0 ? info.size : null;
+    return [{ name: zipped ? `${shown}.zip` : shown, url, folder, size }];
   };
   return recordsOf(items).flatMap((item) =>
     item.type === 1 ? recordsOf(item.children).flatMap((child) => fileOf(child, str(item.name))) : fileOf(item, null),
@@ -534,6 +536,12 @@ export async function resolveVoxelshareModel(externalId: string): Promise<Voxels
     resolution.files = voxelshareFilesFrom(await fetchVoxelshareFiles(id, region));
   }
   return resolution;
+}
+
+/** A model's own files, by the id Thingport keeps, for a model whose profiles resolveVoxelshareModel read instead. */
+export async function fetchVoxelshareModelFiles(externalId: string): Promise<VoxelshareModelFile[]> {
+  const { region, id } = voxelshareSiteIdOf(externalId);
+  return voxelshareFilesFrom(await fetchVoxelshareFiles(id, region));
 }
 
 // ---- Lists ----------------------------------------------------------------------------------------------------------

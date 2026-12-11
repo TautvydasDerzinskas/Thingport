@@ -169,7 +169,7 @@ export async function checkEufymakeAuth(
   }
 }
 
-export type EufymakeFile = { name: string; url: string };
+export type EufymakeFile = { name: string; url: string; size?: number | null };
 
 /** One of a model's print files: its print profiles, eufyMake Studio projects its designer made, by the site's id,
  *  shown by its name and its picture. */
@@ -241,13 +241,15 @@ export function eufymakeMetaFromDetail(model: Record<string, unknown>): Eufymake
   meta.license = eufymakeLicenseFrom(model);
   const listed = records(model.model_file).flatMap((file) => {
     const url = str(file.download_link);
-    return url ? [{ type: file.file_type, name: str(file.file_name) ?? nameFromUrl(url, `${modelId}`), url }] : [];
+    const size = typeof file.file_size === "number" && file.file_size >= 0 ? file.file_size : null;
+    return url
+      ? [{ type: file.file_type, name: str(file.file_name) ?? nameFromUrl(url, `${modelId}`), url, size }]
+      : [];
   });
   const own = listed.filter((file) => file.type === FILE_TYPE_MODEL);
-  const files = (own.length ? own : listed.filter((file) => file.type === FILE_TYPE_ZIP)).map(({ name, url }) => ({
-    name,
-    url,
-  }));
+  const files = (own.length ? own : listed.filter((file) => file.type === FILE_TYPE_ZIP)).map(
+    ({ name, url, size }) => ({ name, url, size }),
+  );
   const profiles = records(model.model_print_infos).flatMap((info) => {
     const id = printFileId(info.info_id);
     const url = str(info.file_3mf_key);

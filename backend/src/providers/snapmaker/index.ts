@@ -21,7 +21,6 @@ import {
   resolveSnapmakerModel,
   selectSnapmakerProfiles,
   SnapmakerAuthError,
-  type SnapmakerFile,
   type SnapmakerModelResolution,
   snapmakerModelUrl,
   fetchSnapmakerFeatured,
@@ -44,9 +43,11 @@ const BLOCKED =
   "Snapmaker blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
 const MISSING = "This Snapmaker model could not be found, or isn't public.";
 
-/** One of a Snapmaker model's signed files; a zip is unpacked into its model files. Null when it didn't download. */
-function downloadFile(file: SnapmakerFile, kit: ImportKit): Promise<NewPlateInput[] | null> {
-  return kit.downloadSignedFile(file, isSnapmakerFileHost, BLOCKED);
+const FILE_FAILED = "Snapmaker didn't hand over one of this model's files. Try the import again in a while.";
+
+/** The documents its designer added, offered as the model's other files, whichever way it's imported. */
+function offerDocuments(resolved: Pick<SnapmakerModelResolution, "documents"> | null, kit: ImportKit): void {
+  if (resolved?.documents.length) kit.offerFiles(resolved.documents);
 }
 
 /** Downloads one print profile's 3MF, tagged with the profile; null when the profile isn't among the downloads.
@@ -61,11 +62,12 @@ async function downloadProfile(
   if (!downloads) throw new HttpError(404, MISSING);
   const file = downloads.profiles.find((profile) => profile.profileId === profileId);
   if (!file) return null;
-  const inputs = await downloadFile(file, kit);
+  // The rest of what it unpacks to is offered as the model's other files.
+  const inputs = await kit.downloadSignedFile(file, isSnapmakerFileHost, BLOCKED, { others: true, profile: true });
   if (!inputs?.length) {
     throw new HttpError(400, "Couldn't download this print profile from Snapmaker. Try again later.");
   }
-  // A profile is one 3MF; anything else it unpacked to is dropped.
+  // A profile brings its one plate: a script beside it isn't the profile's.
   await Promise.all(inputs.slice(1).map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
   return { ...inputs[0], sourceInstanceId: profileId };
 }
@@ -102,8 +104,14 @@ export const snapmakerImport: SourcedImport<string, SnapmakerModelResolution> = 
       if (!downloaded.length) {
         const downloads = await fetchSnapmakerDownloads(externalId, token);
         if (!downloads) throw new HttpError(404, MISSING);
-        for (const file of downloads.modelFiles) downloaded.push(...((await downloadFile(file, kit)) ?? []));
+        downloaded.push(
+          ...(await kit.downloadListedFiles(downloads.modelFiles, isSnapmakerFileHost, {
+            blocked: BLOCKED,
+            failed: FILE_FAILED,
+          })),
+        );
       }
+      offerDocuments(resolved, kit);
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;

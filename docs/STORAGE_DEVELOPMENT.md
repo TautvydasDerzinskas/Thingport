@@ -61,6 +61,27 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   other files"), `tests/providers/threedexport.contract.test.ts` ("3DExport's other files"),
   `tests/importSkipped.test.ts` and `tests/storageCleanup.test.ts` ("counts every file from before it as added by
   someone").
+- **A print profile brings its one plate; the rest is the site's other files.** A profile's file
+  (`kit.downloadSignedFile` with `profile`) gives the profile the first mesh, laser or sliced file in it, a zip's first
+  plate ahead of a G-code, a G-code alone or zipped included, and nothing else; one with none of those brings nothing,
+  which NexPrint, Creality Cloud and Snapmaker turn down. Its zip is read for that plate alone, never for its CAD files.
+  With `others`, everything else its zip holds, another model file, a CAD file or a script among them, is offered as the
+  site's other files. A profile added to a model later keeps them too, a plate the model had untagged that is the
+  profile's file byte for byte and is tagged with it included, within the limit less what the model keeps of its site's
+  files (`SiteFilesSession`'s `keeping`), staged before its turn and read again in it, so files another import kept
+  meanwhile count, and one from a place on the site the model keeps a file from already, renamed since or not, is left
+  out. A site that lists a model's files apart from
+  its profiles hands them to `kit.downloadListedFiles`: the design as the model's, a mesh judged over all of it (loose
+  files before zips, a repair as an import), with no mesh what it stands on too, and the rest offered, a zip that gives
+  the model nothing kept whole. A restore downloads the model again, then on a site whose profiles bring files
+  (`SITE_FILES_FROM_PROFILES`) each of its other profiles until every place it asks for is offered at that very place;
+  one that won't come ends the asking, what the site said stopping a run of many as a refusal of a file does, and one
+  it no longer lists is passed over. Pinned by `tests/providers/contract.ts` ("each of a model's profiles", "a profile
+  added to a model", "keeps none of them", "keeps none another import filled", "renamed since"),
+  `tests/providers/crealitycloud.contract.test.ts` ("another model file and a script", "ahead of a G-code", "a G-code
+  alone", "nothing to print", "untagged was its plate", "a later profile the site turns down"),
+  `tests/makeronlineImport.test.ts` ("a G-code alone"), `tests/siteZip.test.ts` ("gives a repair its G-codes") and
+  `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone", "judges the mesh").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
@@ -73,7 +94,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. Of
   the files a site offers at one place, only the first is ever kept there, even when it's left out, so a restore asks
   for the one it was (`planSiteFiles`); the same goes for the files a model stands on that a provider downloads as they
-  are (`firstAtEachPlace`). A model reset to its owner's own forgets its files' places, so no source linked
+  are (`firstAtEachPlace`). A zip's entry is at the place the zip gives it, where a provider keeps it under a name of
+  its own (QIDI Maker's after the model, PIXUP's without upload numbers, `keptAs`). A model reset to its owner's own forgets its files' places, so no source linked
   later fills them. A CAD file a design with no mesh or laser file brought, from its zip or as its site lists it (K3),
   is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and doesn't count
   against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files
@@ -94,13 +116,18 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   site that restores is repaired through the restore: a CAD file alone it stands on comes back by the restore, which
   fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
   by a download and the rest by the restore after it. What a repair's restore hears that would stop a run stops it,
-  the model counted repaired. Pinned by
+  the model counted repaired. On a site whose files come only with Grab (MakerOnline), the CAD files a reimport brings
+  go back into their entries (`refillCadEntries`), never as plates, and a gallery missing pictures comes back as a
+  repair's does (`bringGalleryBack`). Whatever puts a model's files back forgets the library's last scan of its missing
+  files (`forgetMissingFilesScan`), those back before a failure included. Pinned by
   `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own"),
   `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
   mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",
   "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file
   kept some other way"), `tests/missingFiles.test.ts` ("supporting files gone from models that still stand"),
-  `tests/repairKeeps.test.ts` ("for a restore to fill"), `tests/providers/printables.contract.test.ts` ("the library's
+  `tests/repairKeeps.test.ts` ("for a restore to fill"), `tests/providers/makeronline.contract.test.ts` ("puts the CAD
+  file"), `tests/providers/qidimaker.contract.test.ts` ("named after the model too"),
+  `tests/providers/pixup3d.contract.test.ts` ("without the upload numbers"), `tests/providers/printables.contract.test.ts` ("the library's
   missing site files in one run", "only a CAD file", "coming too often", "turns the sign-in down",
   "turns its other files away"), `tests/providers/thingiverse.contract.test.ts` ("a script and a
   CAD file") and each zip or listing site's contract test (`expectSiteFilesRestored`).

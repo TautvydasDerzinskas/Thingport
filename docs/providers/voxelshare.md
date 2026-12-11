@@ -25,6 +25,10 @@ with Grab. A model is one print:
   filament and plates beside it.
 - **Without**, it brings the model's own files, in the folders the designer put them in. Many are kept zipped one by
   one, which Thingport unpacks.
+- **Other files.** What else a model lists beside its design -- documents, CAD files, pictures -- comes in as
+  [supporting files](../features/supporting-files.md), in their folders, with a profile too, up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model). A design of a CAD file alone is a model
+  with no plates, standing on it. A lost one comes back from the model's page, which downloads the model again.
 
 Every file is a signed link on VoxelShare's image server, so nothing needs a sign-in. The site's own Download then
 reports the download to count it on your account; Thingport doesn't, so a sync's imports stay out of your download

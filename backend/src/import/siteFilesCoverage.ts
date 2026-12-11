@@ -24,13 +24,14 @@ export const SITE_FILES_COVERAGE: Record<ProviderId, SiteFilesStance> = {
   threedexport: "offers",
   youmagine: "offers",
   redpah: "offers",
-  // The print-profile sites: what a profile, or a design's zip without one, brings beyond its first file.
-  nexprint: "not-yet",
-  crealitycloud: "not-yet",
-  eufymake: "not-yet",
-  snapmaker: "not-yet",
-  voxelshare: "not-yet",
-  qidimaker: "not-yet",
+  // The print-profile sites: what a profile, or a design's files without one, bring beyond its first file.
+  nexprint: "offers",
+  crealitycloud: "offers",
+  eufymake: "offers",
+  snapmaker: "offers",
+  voxelshare: "offers",
+  qidimaker: "offers",
+  // Its files come only by links Grab signs, which an import has no session to keep from yet.
   makeronline: "not-yet",
   meshy: {
     none: "Meshy lists no attachments: another format is a conversion counted against the user's monthly downloads, and texture maps come only with the user's own generations.",
@@ -64,4 +65,19 @@ export const SITE_FILES_RESTORE: Partial<Record<ProviderId, "listed" | "zip">> =
   thangs: "zip",
   myminifactory: "zip",
   threedexport: "zip",
+  // A profile's other files come with it again, and a model's own with its files.
+  nexprint: "zip",
+  crealitycloud: "zip",
+  eufymake: "zip",
+  snapmaker: "zip",
+  voxelshare: "zip",
+  qidimaker: "zip",
 };
+
+/** Sites whose print profiles bring other files beside their plate, so a restore asks each of a model's profiles in
+ *  turn. The rest repeat the model in each profile (Q5): only its first is asked. */
+export const SITE_FILES_FROM_PROFILES: ReadonlySet<string> = new Set<ProviderId>([
+  "nexprint",
+  "crealitycloud",
+  "snapmaker",
+]);

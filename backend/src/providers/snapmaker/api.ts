@@ -197,6 +197,8 @@ export type SnapmakerModelResolution = {
   galleryImages: { url: string; filename: string }[];
   creatorId: string | null;
   profiles: SnapmakerProfile[];
+  /** The documents its designer added (assembly guides, part lists, their pictures), public on the site's CDN. */
+  documents: SnapmakerFile[];
 };
 
 /** The model's category, then its parents up to the top level (Snapmaker's root, "Categories", left out), so a
@@ -283,12 +285,30 @@ export function snapmakerMetaFromDetail(
         ];
       })
     : [];
+  const documents = Array.isArray(detail.documents)
+    ? detail.documents.flatMap((doc) => {
+        const url = isRecord(doc) ? str(doc.url) : null;
+        const name = isRecord(doc) ? str(doc.name) : null;
+        return url && name && isSnapmakerDocumentUrl(url) ? [{ name, url }] : [];
+      })
+    : [];
   return {
     meta,
     galleryImages: images.map((url, index) => ({ url, filename: imageName(url, index) })),
     creatorId: id(detail.creatorId),
     profiles,
+    documents,
   };
+}
+
+/** Where a designer's documents are: the site's public CDN. */
+function isSnapmakerDocumentUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" && /^cdn-model\.snapmaker\.(com|cn)$/i.test(hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** The model's public details as its site answers them, profiles included, by the id Thingport keeps (`cn-<id>` the

@@ -16,6 +16,11 @@ details and collections, private ones included, need nothing; its files go only 
 - A model comes in like a MakerWorld one: its print profile's 3MF, as a file tagged with the profile. Another profile
   (`?printConfigId=` in the link, or picking the designer's or all profiles) adds more; a model without print profiles
   brings its model files instead.
+- **Other files.** What a profile's zip or the model's files hold beside the model -- a README,
+  instructions, another model file -- comes in as [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model), for a profile added later too. A model
+  without profiles whose files hold no mesh or laser file stands on its G-code, CAD files or scripts instead. A lost
+  one comes back from the model's page, which downloads the model and its profiles again.
 - Collections, private ones too. NexPrint lists no liked models anywhere, so there are no likes to import.
 - Its 3MFs are Elegoo Slicer projects; other slicers open them as [adapted 3MFs](../features/adapted-3mf.md), and Thingport
   Grab downloads them adapted on NexPrint itself, once you allow it there.

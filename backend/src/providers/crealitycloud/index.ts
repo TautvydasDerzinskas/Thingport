@@ -22,7 +22,6 @@ import { MANIFESTS } from "../index.generated";
 import {
   CrealitycloudAuthError,
   type CrealitycloudAuth,
-  type CrealitycloudFile,
   type CrealitycloudModelResolution,
   crealitycloudModelUrl,
   fetchCrealitycloudModelFiles,
@@ -47,9 +46,7 @@ const BLOCKED =
   "Creality Cloud blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
 const MISSING = "This Creality Cloud model could not be found, or isn't public.";
 
-function downloadFile(file: CrealitycloudFile, kit: ImportKit): Promise<NewPlateInput[] | null> {
-  return kit.downloadSignedFile(file, isCrealitycloudFileHost, BLOCKED);
-}
+const FILE_FAILED = "Creality Cloud didn't hand over one of this model's files. Try the import again in a while.";
 
 /** Downloads one print profile's 3MF, tagged with the profile; null when the model has no such profile. */
 async function downloadProfile(
@@ -61,11 +58,12 @@ async function downloadProfile(
   const profile = resolved.profiles.find((p) => p.id === profileId);
   const file = profile ? await fetchCrealitycloudProfileFile(profile, auth) : null;
   if (!file) return null;
-  const inputs = await downloadFile(file, kit);
+  // The rest of what it unpacks to is offered as the model's other files.
+  const inputs = await kit.downloadSignedFile(file, isCrealitycloudFileHost, BLOCKED, { others: true, profile: true });
   if (!inputs?.length) {
     throw new HttpError(400, "Couldn't download this print profile from Creality Cloud. Try again later.");
   }
-  // A profile is one 3MF; anything else it unpacked to is dropped.
+  // A profile brings its one plate: a script beside it isn't the profile's.
   await Promise.all(inputs.slice(1).map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
   return { ...inputs[0], sourceInstanceId: profileId };
 }
@@ -103,7 +101,9 @@ export const crealitycloudImport: SourcedImport<CrealitycloudAuth, Crealitycloud
       if (!downloaded.length) {
         const files = await fetchCrealitycloudModelFiles(resolved.groupId, auth);
         if (!files) throw new HttpError(404, MISSING);
-        for (const file of files) downloaded.push(...((await downloadFile(file, kit)) ?? []));
+        downloaded.push(
+          ...(await kit.downloadListedFiles(files, isCrealitycloudFileHost, { blocked: BLOCKED, failed: FILE_FAILED })),
+        );
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
