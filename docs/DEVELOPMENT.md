@@ -390,10 +390,11 @@ taking the key out clears it.
 ```
 
 - `status` is `deprecated` (it still gets updates, for a limited time) or `ended` (it gets no more).
-- `last_version`, once `ended`, is the last release published for it, which the notice names.
+- `last_version`, once `ended`, is the last release published for it, which the update check's notice names (What's
+  New's band doesn't).
 - `guide` is optional, `https://` only: the migration guide by default.
-- It says no date, on purpose. Announce the end in an entry of its own, with `setup: "split"`, so instances from
-  before 1.10.0 get it too.
+- It says no date, on purpose. Announce the end in an entry of its own in the `notifications` list, with
+  `setup: "split"`: every version reads that list, and those from before 1.10.0, all split, ignore `setup`.
 
 An entry past those 90 days is spent: no instance will ever be sent it again. Move it to
 [`system-notifications-archive.json`](../system-notifications-archive.json), which nothing fetches, rather than

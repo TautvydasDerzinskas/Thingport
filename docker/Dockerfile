@@ -35,8 +35,10 @@ ENV GIT_SHA=${APP_GIT_SHA} \
     THINGPORT_VERSION=${APP_VERSION}
 
 EXPOSE 8080
-# Through nginx and the backend to the database. The first start sets up the database and applies every migration.
+# Through nginx and the backend to the database, on the port in nginx's config as written at the start, whatever
+# NGINX_PORT said. The first start sets up the database and applies every migration.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5m --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8080/api/health || exit 1
+  CMD port=$(awk '$1 == "listen" { sub(";", "", $2); print $2; exit }' /etc/nginx/thingport/site.conf) && \
+    wget -q -O /dev/null "http://127.0.0.1:${port:-8080}/api/health" || exit 1
 ENTRYPOINT ["/sbin/tini", "--", "docker-entrypoint.sh"]
 CMD ["thingport-run.sh"]

@@ -38,13 +38,21 @@ describe("updateStatus", () => {
     expect(updateStatus(single({ latest_app_sha: "newer" }), null)).toEqual({ kind: "outdated", parts: ["app"] });
   });
 
-  it("can't check a build without commits, and takes no answer from GitHub as up to date", () => {
+  it("can't check a build without commits, and takes no answer from GitHub as a failed check", () => {
     expect(updateStatus(split({ backend_sha: null }), "front")).toEqual({ kind: "unknown" });
     expect(updateStatus(split(), null)).toEqual({ kind: "unknown" });
     expect(updateStatus(single({ backend_sha: null }), "front")).toEqual({ kind: "unknown" });
-    expect(updateStatus(single({ latest_app_sha: null }), null)).toEqual({ kind: "up-to-date" });
+    expect(updateStatus(single({ latest_app_sha: null }), null)).toEqual({ kind: "error" });
     expect(updateStatus(split({ latest_backend_sha: null, latest_frontend_sha: null }), "front")).toEqual({
-      kind: "up-to-date",
+      kind: "error",
+    });
+  });
+
+  it("compares the half GitHub knows a build of when it knows only one", () => {
+    expect(updateStatus(split({ latest_frontend_sha: null }), "front")).toEqual({ kind: "up-to-date" });
+    expect(updateStatus(split({ latest_backend_sha: "newer", latest_frontend_sha: null }), "front")).toEqual({
+      kind: "outdated",
+      parts: ["backend"],
     });
   });
 });
