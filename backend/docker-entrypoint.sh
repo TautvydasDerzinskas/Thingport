@@ -47,7 +47,9 @@ if [ "${THINGPORT_SETUP:-}" = single ]; then
   if [ "$(readlink /proc/self/fd/1)" != /dev/null ]; then
     chown "$PUID" /proc/self/fd/1 2> /dev/null || true
   fi
-  thingport-nginx-config.sh /etc/nginx/thingport/default.conf.template /etc/nginx/thingport/site.conf
+  # An empty NGINX_PORT is this image's default, not nginx-config.sh's 80, which the app user couldn't listen on.
+  NGINX_PORT=${NGINX_PORT:-8080} thingport-nginx-config.sh \
+    /etc/nginx/thingport/default.conf.template /etc/nginx/thingport/site.conf
 else
   # Managed migrations: apply any pending Prisma migrations before the app starts.
   npx prisma migrate deploy

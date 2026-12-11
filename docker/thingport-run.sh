@@ -13,6 +13,7 @@ secret_file=$data/auth-secret
 guide=https://thingport.net/docs/guides/one-container/
 
 db_pid=
+migrate_pid=
 app_pid=
 web_pid=
 
@@ -35,6 +36,7 @@ stop_all() {
   trap '' TERM INT
   stop "$web_pid" TERM
   stop "$app_pid" TERM
+  stop "$migrate_pid" TERM
   stop "$db_pid" INT
 }
 
@@ -139,7 +141,11 @@ if [ -z "${AUTH_SECRET:-}" ]; then
   export AUTH_SECRET
 fi
 
-./node_modules/.bin/prisma migrate deploy || fail "applying the database migrations failed"
+# In the background, so a stop during a long migration is taken at once rather than after it.
+./node_modules/.bin/prisma migrate deploy &
+migrate_pid=$!
+wait "$migrate_pid" || fail "applying the database migrations failed"
+migrate_pid=
 
 node dist/server.js &
 app_pid=$!

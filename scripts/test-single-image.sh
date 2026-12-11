@@ -2,10 +2,11 @@
 # Starts the one-container image and checks that it works, as app-image.yml does before it tags a build:
 # 1. On its own: the app and the API answer through nginx, an upload over UPLOAD_MAX_MB gets the app's own message,
 #    and the first person can register.
-# 2. Stopped and started again as another PUID/PGID (Unraid's 99:100): the stop is clean, within Docker's 10 s, and
-#    the same person signs in, so the database kept their account.
+# 2. Stopped and started again as another PUID/PGID (Unraid's 99:100), and an empty NGINX_PORT: the stop is clean,
+#    within Docker's 10 s, and the same person signs in, so the database kept their account.
 # 3. With a database of its own in DATABASE_URL, the way a setup moved over from two containers keeps its db
-#    container: no database is set up inside. nginx runs on another NGINX_PORT here, which the health check follows.
+#    container: no database is set up inside. nginx runs on another NGINX_PORT here.
+# Each start also runs the image's own health check, which has to follow the port nginx was given.
 #
 # Usage: scripts/test-single-image.sh [image]     (thingport:local by default)
 # Uses port 18080 (TEST_PORT), and removes the containers, volumes and network it makes.
@@ -41,12 +42,16 @@ ok() {
 inner_port=8080
 start() {
   docker run -d --name "$name" -p "127.0.0.1:$port:$inner_port" -e UPLOAD_MAX_MB=1 "$@" "$image" > /dev/null
+  local up=
   for _ in $(seq 150); do
     [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped while starting"
-    if curl -fsS "$base/api/health" 2> /dev/null | grep -q '"ok":true'; then return; fi
+    if curl -fsS "$base/api/health" 2> /dev/null | grep -q '"ok":true'; then up=1 && break; fi
     sleep 2
   done
-  fail "/api/health didn't answer within 5 minutes"
+  [ -n "$up" ] || fail "/api/health didn't answer within 5 minutes"
+  # Run now rather than waited for.
+  docker exec "$name" sh -c "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' "$name")" \
+    || fail "the image's health check fails with nginx on port $inner_port"
 }
 
 post() {
@@ -75,7 +80,7 @@ docker stop "$name" > /dev/null
 docker logs "$name" 2>&1 | grep -q 'database system is shut down' || fail "the database didn't shut down cleanly"
 ok "the stop was clean"
 docker rm "$name" > /dev/null
-start "${volumes[@]}" -e PUID=99 -e PGID=100
+start "${volumes[@]}" -e PUID=99 -e PGID=100 -e NGINX_PORT=
 [ "$(post /api/login "$account")" = 200 ] || fail "the same person can't sign in after the restart"
 ok "the same person signs in"
 docker rm -f "$name" > /dev/null
@@ -90,10 +95,6 @@ start --network "$name" -e AUTH_SECRET=single-test-secret -e NGINX_PORT=$inner_p
   -e DATABASE_URL="postgresql://thingport:thingport@$name-db:5432/thingport?schema=public"
 [ "$(post /api/register "$account")" = 200 ] || fail "registering failed with the database in DATABASE_URL"
 docker exec "$name" test ! -e /app/data/postgres || fail "a database was set up inside anyway"
-ok "it uses that database, and sets up none inside"
-# The image's own health check, run now rather than waited for.
-docker exec "$name" sh -c "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' "$name")" \
-  || fail "the health check fails with nginx on port $inner_port"
-ok "the health check follows NGINX_PORT"
+ok "it uses that database, and sets up none inside, and the health check follows NGINX_PORT"
 
 echo "All checks passed for $image."

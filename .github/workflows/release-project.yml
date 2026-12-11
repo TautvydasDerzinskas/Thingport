@@ -116,6 +116,7 @@ jobs:
 
           if grep -q '^version=' "$RUNNER_TEMP/release-$PROJECT.env"; then
             cat "$RUNNER_TEMP/release-$PROJECT.env" >> "$GITHUB_OUTPUT"
+            tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/release-$PROJECT.env")
           else
             # Released after this commit by the other project's workflow: build that version.
             version=$(node -p "require('./$PROJECT/package.json').version")
@@ -123,6 +124,9 @@ jobs:
             if git merge-base --is-ancestor "$GITHUB_SHA" "$tag" 2> /dev/null; then
               echo "version=$version" >> "$GITHUB_OUTPUT"
               echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            else
+              tag=
             fi
           fi
-          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # The version's own commit, as main may have moved past it to a later release meanwhile.
+          echo "ref=$(git rev-parse "${tag:-HEAD}^{commit}")" >> "$GITHUB_OUTPUT"
