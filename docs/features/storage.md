@@ -221,7 +221,7 @@ other generated files. **Administration → Storage** splits it by kind and free
 [disk space](#disk-space). [System Health](../guides/system-health.md) warns when the storage folder runs low on space
 or can't be written to.
 
-The storage folder is the `thingport_storage` volume, mounted at `/app/storage` in the backend container.
+The storage folder is the `thingport_storage` volume, mounted at `/app/storage` in the `thingport` container (`backend` on the two-container setup).
 
 Two hidden folders in it are Thingport's own: `.staging`, where uploads, imports and copies wait to be put in place
 (placed by a rename on the same disk, never copied), and `.migrate`, for migrations. A backup can skip both: what's in

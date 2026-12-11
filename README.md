@@ -70,6 +70,9 @@ These guides, and the one for Docker Compose below, are also on the **[Thingport
 
 Runs entirely from the pre-built images on GHCR -- no local build, no git clone needed. Works on any Docker host, including a NAS (Synology, QNAP, Unraid, etc).
 
+> **Running the older two-container setup** (separate `backend` and `frontend` containers)? It works until Thingport
+> 2.0.0. [Move to one container](docs/guides/one-container.md): same folder, same data, a few minutes.
+
 Create a folder for Thingport and add these two files to it:
 
 <details>
@@ -103,14 +106,19 @@ services:
     networks:
       - app-net
 
-  backend:
-    image: ghcr.io/tautvydasderzinskas/thingport-backend:latest
+  # Thingport: the web app and the backend in one container. It uses the db service above through DATABASE_URL.
+  thingport:
+    image: ghcr.io/tautvydasderzinskas/thingport:latest
     restart: unless-stopped
+    # Time for saves under way to finish when it's stopped (SHUTDOWN_GRACE_MS), and for the parts to close in turn.
+    stop_grace_period: 30s
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - SHUTDOWN_GRACE_MS=${SHUTDOWN_GRACE_MS:-8000}
+      # The most one upload may carry, in MB: the web server's limit and the backend's cap on one file.
       - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
@@ -129,6 +137,8 @@ services:
         condition: service_healthy
       flaresolverr:
         condition: service_started
+    ports:
+      - "${WEB_PORT:-80}:8080"
     volumes:
       - thingport_storage:/app/storage
       # Optional consume folder: files and folders dropped in it are imported automatically
@@ -136,19 +146,6 @@ services:
       # - /path/to/consume:/app/consume
       # Optional: another Thingport instance's database dump and storage folder, read by Administration -> Migrate.
       # - /path/to/old-thingport:/app/migrate:ro
-    networks:
-      - app-net
-
-  frontend:
-    image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
-    restart: unless-stopped
-    environment:
-      # The most one upload may carry, in MB. The backend reads the same setting as its cap on one file.
-      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
-    ports:
-      - "${WEB_PORT:-80}:80"
-    depends_on:
-      - backend
     networks:
       - app-net
 
@@ -183,8 +180,8 @@ POSTGRES_DB=thingport
 PUBLIC_URL=
 # access token lifetime, in seconds; the browser renews it
 AUTH_TOKEN_TTL=43200
-# how long a browser stays signed in without being used, in seconds (0 = off); until set in Administration -> Auth
-# REMEMBER_SESSION_TTL=2592000
+# how long a stop lets saves under way finish, in milliseconds; keep it well under the compose file's stop_grace_period (10 s where none is set)
+SHUTDOWN_GRACE_MS=8000
 # the most one upload may carry, in MB (one file, or all of a model's files); a reverse proxy in front must allow as much
 UPLOAD_MAX_MB=512
 SMTP_HOST=

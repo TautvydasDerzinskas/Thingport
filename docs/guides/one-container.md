@@ -1,0 +1,183 @@
+# Move to one container
+
+From Thingport 1.10.0, the backend and the web app run in one container, `thingport`, in place of the two containers
+`backend` and `frontend`. It's one image with one version, and it's what NAS app stores can list. The two-container
+setup keeps working, and gets every release, until **Thingport 2.0.0**, which drops it. Administration shows which
+setup an instance runs, and links here while it's the older one.
+
+Moving over takes a few minutes and keeps everything: your models and files, accounts, settings, and the address, so
+Thingport Grab, Bridge, MCP clients and API tokens carry on as they were. The `db` and `flaresolverr` containers stay
+as they are.
+
+## Before you start
+
+These are the ways to lose data. Each step below avoids them:
+
+- **Run everything from the folder your `docker-compose.yml` is in now.** Docker names your volumes after that folder,
+  so the same file in another folder starts with an empty library.
+- **Keep `.env` exactly as it is**, `POSTGRES_PASSWORD` and `AUTH_SECRET` included.
+- **Keep `DATABASE_URL` pointing at the `db` container.** Without it, Thingport starts a new, empty database of its own
+  inside its container, and your library looks gone. It isn't: it's still in the `db` container. Put `DATABASE_URL`
+  back and run `docker compose up -d`.
+- **Never run `docker compose down -v`.** The `-v` deletes the volumes, and with them the database and your files.
+
+## 1. Update the two-container setup
+
+Bring the current setup to the latest release first, so the move changes one thing at a time:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+**Administration → Overview → Update Checker** then shows no newer version, and a "two containers" chip.
+
+## 2. Back up
+
+The move doesn't touch your volumes, but a backup costs little. With Thingport running, from the same folder:
+
+```bash
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > thingport-db.dump
+docker compose cp backend:/app/storage ./thingport-storage-backup
+```
+
+The first line saves the database, the second a copy of your models' files. That copy is as big as your library: if
+there's no room for it, the database dump is the part to keep.
+
+## 3. Switch
+
+For an install made with `install.sh` or from the [Docker Compose guide](https://thingport.net/docs/install/), in the
+folder with your `docker-compose.yml` and `.env`:
+
+```bash
+docker compose down
+mv docker-compose.yml docker-compose.split.yml
+curl -fsSL https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docker-compose.deploy.yml -o docker-compose.yml
+docker compose pull
+docker compose up -d
+```
+
+`docker compose down` stops and removes the old containers and keeps the volumes. Your old file stays next to the new
+one as `docker-compose.split.yml`, for the [way back](#going-back). Have a `docker-compose.override.yml` too? Move its
+`backend` lines to `thingport`, and drop `frontend`.
+
+The first start takes a minute or two while Thingport checks the database. To follow it:
+`docker compose logs -f thingport`.
+
+### Your own compose file
+
+Changed the compose file yourself? Make the same change by hand. Remove the `frontend` service, and turn `backend`
+into `thingport`, keeping its environment and volumes, your own lines included:
+
+```diff
+-  backend:
+-    image: ghcr.io/tautvydasderzinskas/thingport-backend:latest
++  thingport:
++    image: ghcr.io/tautvydasderzinskas/thingport:latest
+     restart: unless-stopped
++    stop_grace_period: 30s
+     environment:
+       ...
+       - DATABASE_URL=postgresql://...@db:5432/...
+     depends_on:
+       ...
++    ports:
++      - "${WEB_PORT:-80}:8080"
+     volumes:
+       - thingport_storage:/app/storage
+       ...
+-
+-  frontend:
+-    image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
+-    ...
+```
+
+- The web app now listens on port 8080 inside the container, so the port line ends in `:8080`. The port on the left,
+  your `WEB_PORT`, stays as it was.
+- Had `UPLOAD_MAX_MB` or other settings on `frontend`? Put them on `thingport`.
+- `stop_grace_period` gives saves under way time to finish when Thingport is stopped.
+- A `container_name: backend` line can go. Nothing looks the container up by that name any more.
+- Pinned images (`BACKEND_IMAGE`, `FRONTEND_IMAGE`) become one: `THINGPORT_IMAGE`, with the same version tags, such as
+  `ghcr.io/tautvydasderzinskas/thingport:1.10.0`.
+
+Then run the commands above, skipping the `curl` line.
+
+### Unraid
+
+In the Docker tab's **Compose** section:
+
+1. On the Thingport stack, click **Compose Down**.
+2. Open the stack's compose file, replace it with the
+   [Unraid compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/unraid/docker-compose.yml)
+   and save. Leave the stack's `.env` as it is.
+3. Click **Compose Up**.
+
+Your data is in `/mnt/user/appdata/thingport`, which the new file uses too. If `WEB_PORT` isn't in your `.env`, the new
+file's default is 8580, not 80: add `WEB_PORT=80` to keep the old address.
+
+### TrueNAS SCALE
+
+- **Custom App:** **Apps** → Thingport → **Edit**, replace the YAML with the
+  [TrueNAS compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/truenas/docker-compose.yml),
+  keep the environment variables as they are, and save.
+- **Over SSH:** follow the [standard switch](#3-switch) in your dataset folder, with the TrueNAS file's address in the
+  `curl` line.
+
+Your data stays on the `APPDATA_PATH` dataset. If `WEB_PORT` isn't set, the new file's default is 8580, not 80: set
+`WEB_PORT=80` to keep the old address.
+
+### CasaOS
+
+- **Customized app:** open the app's settings, replace its compose source with the
+  [CasaOS compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/casaos/docker-compose.yml),
+  keep the environment variables, and save.
+- **Over SSH:** follow the [standard switch](#3-switch) in your stack folder, with the CasaOS file's address in the
+  `curl` line.
+
+Your data stays in `/DATA/AppData/thingport`. If `WEB_PORT` isn't set, the new file's default is 8580, not 80: set
+`WEB_PORT=80` to keep the old address.
+
+### Portainer
+
+1. **Stacks** → your Thingport stack → **Stop this stack**.
+2. **Editor**: make the change from [your own compose file](#your-own-compose-file), keeping the environment variables.
+3. **Update the stack**, with **Re-pull image** on.
+4. If the old `backend` and `frontend` containers are still listed under **Containers**, remove them. Their data is in
+   the volumes, which stay.
+
+Keep the stack's name: Portainer names its volumes after it.
+
+### Behind a reverse proxy
+
+A proxy that points at the host and `WEB_PORT` needs no change. One in the same Docker network that points at
+`frontend:80` now points at `thingport:8080`. See [Behind a reverse proxy](reverse-proxy.md).
+
+## 4. Check
+
+1. Open Thingport at its usual address, sign in and open a model.
+2. **Administration → Overview → Update Checker** shows a "one container" chip.
+3. **Administration → Overview → System Health**: click **Run full test**. The **Database** row says "from
+   DATABASE_URL". If it says "bundled in the container", `DATABASE_URL` is missing: see
+   [Before you start](#before-you-start).
+
+When all is well, the backup from step 2 can go.
+
+## Going back
+
+The two-container setup uses the same database and volumes, so you can go back to it, at the same version, until
+2.0.0:
+
+```bash
+docker compose down
+mv docker-compose.yml docker-compose.one.yml
+mv docker-compose.split.yml docker-compose.yml
+docker compose up -d
+```
+
+No old file? [docker-compose.split.yml](../../docker-compose.split.yml) is the two-container file.
+
+## Why is the `db` container still there?
+
+So the move never has to touch your database. The `thingport` image can also run Postgres inside itself, when no
+`DATABASE_URL` is set: that's for NAS app stores, which install one container per app. The compose files keep `db`,
+and that's the setup to stay on.
