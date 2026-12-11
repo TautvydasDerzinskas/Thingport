@@ -405,8 +405,8 @@ function sortItems<T extends ReleaseNoteItem>(items: T[]): T[] {
 }
 
 /** The backend's releases after `since` up to `version` (just `version` without it), plus the frontend's releases
- *  out by then since the oldest of those: the two are versioned apart but released together. One change touching
- *  both shows once. */
+ *  out by then since the oldest of those: they were versioned apart before 1.10.0 and share one version since. One
+ *  change touching both shows once. */
 export function notesFromChangelogs(
   backend: ChangelogRelease[],
   frontend: ChangelogRelease[],

@@ -1700,6 +1700,8 @@
           "untested": "Netikrinta"
         },
         "facts": {
+          "databaseBundled": "įtraukta į konteinerį",
+          "databaseExternal": "iš DATABASE_URL",
           "diskFree": "laisva {{free}} iš {{total}}",
           "memory": "laisva {{available}} iš {{total}}",
           "memoryContainer": "laisva {{available}} iš konteineriui skirtų {{total}}",
@@ -1812,8 +1814,11 @@
       },
       "updateCheck": {
         "heading": "Atnaujinimų tikrinimas",
-        "subtitle": "Patikrina, ar yra naujesnė Thingport versija šiam backend ir frontend.",
+        "subtitle": "Patikrina, ar yra naujesnė Thingport versija.",
         "running": "Veikia serveris {{backend}} · sąsaja {{frontend}}",
+        "runningVersion": "Veikia Thingport {{version}}",
+        "setupSingle": "vienas konteineris",
+        "setupSplit": "du konteineriai",
         "checking": "Tikrinama, ar yra atnaujinimų…",
         "unknown": "Negalima patikrinti atnaujinimų — ši versija nebuvo paskelbta kaip Docker atvaizdas (pvz., vietinė kūrimo versija).",
         "failed": "Nepavyko patikrinti atnaujinimų. Bandykite vėliau.",
@@ -1821,7 +1826,19 @@
         "availableTitle": "Yra atnaujinimas",
         "backendOutdated": "Backend turi naujesnę versiją.",
         "frontendOutdated": "Frontend turi naujesnę versiją.",
-        "howTo": "Atnaujinkite atsisiųsdami naujausius Docker atvaizdus: paleiskite „docker compose pull“, o tada „docker compose up -d“ (arba atitinkamą komandą pagal jūsų diegimą)."
+        "appOutdated": "Yra naujesnė Thingport versija.",
+        "howTo": "Atnaujinkite atsisiųsdami naujausius Docker atvaizdus: paleiskite „docker compose pull“, o tada „docker compose up -d“ (arba atitinkamą komandą pagal jūsų diegimą).",
+        "oneContainer": {
+          "availableTitle": "Thingport dabar veikia viename konteineryje",
+          "availableBody": "Šis serveris veikia dviejuose. Vieną konteinerį paprasčiau prižiūrėti, o pereinant duomenys išlieka.",
+          "deprecatedTitle": "Pereikite prie vieno konteinerio",
+          "deprecatedBody": "Dviejų konteinerių sąranka pasenusi ir atnaujinimus gaus tik ribotą laiką.",
+          "endedTitle": "Dviejų konteinerių sąranka nebegauna atnaujinimų",
+          "endedBody": "Pereikite prie vieno konteinerio, kad toliau gautumėte atnaujinimus.",
+          "endedBodyVersion": "{{version}} buvo paskutinė jos versija. Pereikite prie vieno konteinerio, kad toliau gautumėte atnaujinimus.",
+          "help": "Viename konteineryje yra programa, nginx ir savo duomenų bazė: atnaujinti reikia vieno atvaizdo, o NAS programėlių parduotuvės gali jį įtraukti. Pereinant išlieka jūsų modeliai, failai, nustatymai ir paskyros.",
+          "howToMove": "Kaip pereiti"
+        }
       },
       "storage": {
         "heading": "Saugojimo struktūra",
@@ -4154,6 +4171,12 @@
         "play": "Paleisti vaizdo įrašą: {{title}}",
         "openYoutube": "{{title}} YouTube (atsidaro naujame skirtuke)",
         "watchOnYoutube": "Žiūrėti YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport dabar veikia viename konteineryje.",
+        "deprecated": "Dviejų konteinerių sąranka pasenusi.",
+        "ended": "Dviejų konteinerių sąranka nebegauna atnaujinimų.",
+        "move": "Pereiti prie vieno konteinerio"
       }
     },
     "floatingPanel": {

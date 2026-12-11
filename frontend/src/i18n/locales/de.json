@@ -1621,6 +1621,8 @@
           "untested": "Nicht getestet"
         },
         "facts": {
+          "databaseBundled": "im Container enthalten",
+          "databaseExternal": "aus DATABASE_URL",
           "diskFree": "{{free}} von {{total}} frei",
           "memory": "{{available}} von {{total}} verfügbar",
           "memoryContainer": "{{available}} von {{total}} des Containers verfügbar",
@@ -1733,8 +1735,11 @@
       },
       "updateCheck": {
         "heading": "Update-Prüfung",
-        "subtitle": "Prüft, ob für dieses Backend und Frontend eine neuere Thingport-Version verfügbar ist.",
+        "subtitle": "Prüft, ob eine neuere Thingport-Version verfügbar ist.",
         "running": "Läuft mit Backend {{backend}} · Frontend {{frontend}}",
+        "runningVersion": "Läuft mit Thingport {{version}}",
+        "setupSingle": "ein Container",
+        "setupSplit": "zwei Container",
         "checking": "Suche nach Updates …",
         "unknown": "Updates können nicht geprüft werden – dieser Build wurde nicht als Docker-Image veröffentlicht (z. B. ein lokaler Entwicklungs-Build).",
         "failed": "Updates konnten nicht geprüft werden. Versuche es später erneut.",
@@ -1742,7 +1747,19 @@
         "availableTitle": "Ein Update ist verfügbar",
         "backendOutdated": "Für das Backend gibt es eine neuere Version.",
         "frontendOutdated": "Für das Frontend gibt es eine neuere Version.",
-        "howTo": "Aktualisiere, indem du die neuesten Docker-Images holst: Führe „docker compose pull“ und danach „docker compose up -d“ aus (oder das Entsprechende für deine Installation)."
+        "appOutdated": "Eine neuere Thingport-Version ist verfügbar.",
+        "howTo": "Aktualisiere, indem du die neuesten Docker-Images holst: Führe „docker compose pull“ und danach „docker compose up -d“ aus (oder das Entsprechende für deine Installation).",
+        "oneContainer": {
+          "availableTitle": "Thingport läuft jetzt in einem Container",
+          "availableBody": "Diese Instanz läuft mit zwei. Ein Container ist einfacher zu betreiben, und beim Wechsel bleiben deine Daten erhalten.",
+          "deprecatedTitle": "Wechsle zur Einrichtung mit einem Container",
+          "deprecatedBody": "Die Einrichtung mit zwei Containern ist veraltet und erhält nur noch begrenzte Zeit Updates.",
+          "endedTitle": "Die Einrichtung mit zwei Containern erhält keine Updates mehr",
+          "endedBody": "Wechsle zu einem Container, um weiter Updates zu bekommen.",
+          "endedBodyVersion": "{{version}} war ihre letzte Version. Wechsle zu einem Container, um weiter Updates zu bekommen.",
+          "help": "Ein Container enthält die App, nginx und eine eigene Datenbank: Es gibt nur ein Image zu aktualisieren, und NAS-App-Stores können ihn aufnehmen. Beim Wechsel bleiben deine Modelle, Dateien, Einstellungen und Konten erhalten.",
+          "howToMove": "So wechselst du"
+        }
       },
       "storage": {
         "heading": "Speicherstruktur",
@@ -3874,6 +3891,12 @@
         "play": "Video abspielen: {{title}}",
         "openYoutube": "{{title}} auf YouTube (öffnet in neuem Tab)",
         "watchOnYoutube": "Auf YouTube ansehen"
+      },
+      "oneContainer": {
+        "available": "Thingport läuft jetzt in einem Container.",
+        "deprecated": "Die Einrichtung mit zwei Containern ist veraltet.",
+        "ended": "Die Einrichtung mit zwei Containern erhält keine Updates mehr.",
+        "move": "Zu einem Container wechseln"
       }
     },
     "floatingPanel": {

@@ -1685,6 +1685,8 @@
           "untested": "Sin probar"
         },
         "facts": {
+          "databaseBundled": "incluida en el contenedor",
+          "databaseExternal": "desde DATABASE_URL",
           "diskFree": "{{free}} libres de {{total}}",
           "memory": "{{available}} disponibles de {{total}}",
           "memoryContainer": "{{available}} disponibles de los {{total}} del contenedor",
@@ -1797,8 +1799,11 @@
       },
       "updateCheck": {
         "heading": "Comprobador de actualizaciones",
-        "subtitle": "Comprueba si hay una versión más reciente de Thingport disponible para este backend y frontend.",
+        "subtitle": "Comprueba si hay una versión más reciente de Thingport disponible.",
         "running": "Backend en ejecución {{backend}} · frontend {{frontend}}",
+        "runningVersion": "Thingport {{version}} en ejecución",
+        "setupSingle": "un contenedor",
+        "setupSplit": "dos contenedores",
         "checking": "Buscando actualizaciones…",
         "unknown": "No se pueden buscar actualizaciones: esta versión no se publicó como imagen de Docker (por ejemplo, una compilación de desarrollo local).",
         "failed": "No se pudieron buscar actualizaciones. Inténtalo más tarde.",
@@ -1806,7 +1811,19 @@
         "availableTitle": "Hay una actualización disponible",
         "backendOutdated": "Hay una versión más reciente del backend disponible.",
         "frontendOutdated": "Hay una versión más reciente del frontend disponible.",
-        "howTo": "Actualiza descargando las últimas imágenes de Docker: ejecuta «docker compose pull» y después «docker compose up -d» (o el equivalente para tu despliegue)."
+        "appOutdated": "Hay una versión más reciente de Thingport disponible.",
+        "howTo": "Actualiza descargando las últimas imágenes de Docker: ejecuta «docker compose pull» y después «docker compose up -d» (o el equivalente para tu despliegue).",
+        "oneContainer": {
+          "availableTitle": "Thingport ya funciona en un solo contenedor",
+          "availableBody": "Esta instancia usa dos. Un solo contenedor es más fácil de mantener, y el cambio conserva tus datos.",
+          "deprecatedTitle": "Pasa a la instalación de un solo contenedor",
+          "deprecatedBody": "La instalación de dos contenedores está obsoleta y solo recibirá actualizaciones durante un tiempo limitado.",
+          "endedTitle": "La instalación de dos contenedores ya no recibe actualizaciones",
+          "endedBody": "Pasa a un solo contenedor para seguir recibiendo actualizaciones.",
+          "endedBodyVersion": "{{version}} fue su última versión. Pasa a un solo contenedor para seguir recibiendo actualizaciones.",
+          "help": "Un solo contenedor reúne la aplicación, nginx y su propia base de datos: hay una sola imagen que actualizar, y las tiendas de aplicaciones de NAS pueden incluirla. El cambio conserva tus modelos, archivos, ajustes y cuentas.",
+          "howToMove": "Cómo cambiar"
+        }
       },
       "storage": {
         "heading": "Estructura de almacenamiento",
@@ -4043,6 +4060,12 @@
         "play": "Reproducir el vídeo: {{title}}",
         "openYoutube": "{{title}} en YouTube (se abre en una pestaña nueva)",
         "watchOnYoutube": "Ver en YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport ya funciona en un solo contenedor.",
+        "deprecated": "La instalación de dos contenedores está obsoleta.",
+        "ended": "La instalación de dos contenedores ya no recibe actualizaciones.",
+        "move": "Pasar a un solo contenedor"
       }
     },
     "floatingPanel": {

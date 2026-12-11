@@ -26,6 +26,7 @@ import {
 import { isProviderId, PROVIDER_IDS, type ProviderId } from "../providers/index.generated";
 import { PROVIDERS } from "../providers/registry";
 import { isProviderEnabled } from "./providerSettingsService";
+import { getSetup } from "./versionService";
 import { mismatchedFiles, unsettledOperations } from "../modelFiles/journal";
 
 // Administration's System Health: each component Thingport relies on, tested only when an admin asks. Results are
@@ -107,7 +108,11 @@ async function checkDatabase(): Promise<Found> {
     const [row] = await prisma.$queryRaw<{ version: string }[]>`SELECT version() AS version`;
     // "PostgreSQL 16.4 on x86_64-pc-linux-musl, ..." -> "PostgreSQL 16.4"
     const version = row?.version.split(" on ")[0] ?? null;
-    return { ...found("ok", "ok", { version }), latency_ms: Date.now() - start };
+    // The one-container image's own database, or one named by DATABASE_URL (docker/thingport-run.sh): someone who
+    // moved over and forgot DATABASE_URL sees here why their library is empty.
+    const source =
+      getSetup() === "single" ? (process.env.THINGPORT_DATABASE === "bundled" ? "bundled" : "external") : null;
+    return { ...found("ok", "ok", { version, source }), latency_ms: Date.now() - start };
   } catch (err) {
     return found("error", "unreachable", {}, message(err));
   }

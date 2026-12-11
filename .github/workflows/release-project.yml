@@ -1,10 +1,12 @@
 name: Release project
 
 # Versioning for backend/, frontend/ and bridge/, called from their workflows when a release reaches main.
-# semantic-release (<project>/.releaserc.json) reads only that project's commits: a feat or fix since its last version
-# gives it a new one, a CHANGELOG.md entry and a thingport-<project>-vX.Y.Z tag, committed back to main. Anything else
-# (refactor, docs, chore) gives no version; the images are still published as :latest, Bridge publishes nothing. The
-# output ref is main after the release commit, so the build is from the version it says it is.
+# semantic-release (<project>/.releaserc.json): a feat or fix since the last version gives a new one, a CHANGELOG.md entry
+# and a thingport-<project>-vX.Y.Z tag, committed back to main. Anything else (refactor, docs, chore) gives no version;
+# the images are still published as :latest, Bridge publishes nothing. The output ref is main after the release commits,
+# so the build is from the version it says it is.
+# Backend and frontend share one version (.github/scripts/release-lockstep.mjs), so whichever of their workflows gets
+# here first releases both; the other finds that release and builds the same version. Bridge releases on its own.
 on:
   workflow_call:
     inputs:
@@ -52,7 +54,6 @@ jobs:
 
       - name: semantic-release
         id: release
-        working-directory: ${{ inputs.project_dir }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_AUTHOR_NAME: github-actions[bot]
@@ -61,35 +62,67 @@ jobs:
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           # The release commit is the bot's; the repo's commit hooks are for people.
           HUSKY: "0"
+          PROJECT: ${{ inputs.project_dir }}
+          TITLE: ${{ inputs.title }}
         run: |
-          # The backend and frontend release from their own workflows on the same merge, each pushing a release
-          # commit, so whichever goes second finds main moved: it catches up and tries again. semantic-release also
-          # quietly skips a release when main moves under it, which is retried the same way.
-          for attempt in 1 2 3; do
-            git fetch --quiet --force --tags origin main
-            git reset --quiet --hard origin/main
-            started=$(git rev-parse HEAD)
-            if npx semantic-release; then
-              if grep -q '^version=' "$GITHUB_OUTPUT" || [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$started" ]; then
-                break
+          case "$PROJECT" in
+            backend | frontend) projects="backend frontend" ;;
+            *) projects="$PROJECT" ;;
+          esac
+          for project in $projects; do
+            out="$RUNNER_TEMP/release-$project.env"
+            # The backend's and frontend's workflows release on the same merge, each pushing release commits, so one
+            # can find main moved: it catches up and tries again. semantic-release also quietly skips a release when
+            # main moves under it, which is retried the same way.
+            for attempt in 1 2 3; do
+              : > "$out"
+              git fetch --quiet --force --tags origin main
+              git reset --quiet --hard origin/main
+              started=$(git rev-parse HEAD)
+              if (cd "$project" && GITHUB_OUTPUT="$out" npx semantic-release); then
+                if grep -q '^version=' "$out" || [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$started" ]; then
+                  break
+                fi
+                echo "main moved during the release; trying again."
+              # Only a push that lost the race to the other workflow is worth retrying. Anything else may have failed
+              # after tagging, and a retry would then find nothing to release and pass without a version.
+              elif [ "$attempt" = 3 ] || [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$started" ]; then
+                exit 1
               fi
-              echo "main moved during the release; trying again."
-            # Only a push that lost the race to the other project is worth retrying. Anything else may have
-            # failed after tagging, and a retry would then find nothing to release and pass without a version.
-            elif [ "$attempt" = 3 ] || [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$started" ]; then
-              exit 1
+              sleep $((attempt * 10))
+            done
+            # Not semantic-release's GitHub plugin: it marks releases "latest", a slot older Download pages link Bridge
+            # through.
+            if grep -q '^version=' "$out"; then
+              version=$(sed -n 's/^version=//p' "$out")
+              case "$project" in
+                backend | frontend) title="Thingport $project" ;;
+                *) title="$TITLE" ;;
+              esac
+              gh release create "$(sed -n 's/^tag=//p' "$out")" \
+                --title "$title $version" \
+                --notes-file "$RUNNER_TEMP/release-notes.md" \
+                --latest=false
             fi
-            sleep $((attempt * 10))
           done
-          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Not semantic-release's GitHub plugin: it marks releases "latest", a slot older Download pages link Bridge through.
-      - name: GitHub release
-        if: steps.release.outputs.version != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ steps.release.outputs.tag }}" \
-            --title "${{ inputs.title }} ${{ steps.release.outputs.version }}" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --latest=false
+          if [ "$projects" = "backend frontend" ]; then
+            backend=$(node -p "require('./backend/package.json').version")
+            frontend=$(node -p "require('./frontend/package.json').version")
+            if [ "$backend" != "$frontend" ]; then
+              echo "::warning::The backend is at $backend and the frontend at $frontend; they should share one version."
+            fi
+          fi
+
+          if grep -q '^version=' "$RUNNER_TEMP/release-$PROJECT.env"; then
+            cat "$RUNNER_TEMP/release-$PROJECT.env" >> "$GITHUB_OUTPUT"
+          else
+            # Released after this commit by the other project's workflow: build that version.
+            version=$(node -p "require('./$PROJECT/package.json').version")
+            tag="$(node -p "require('./$PROJECT/package.json').name")-v$version"
+            if git merge-base --is-ancestor "$GITHUB_SHA" "$tag" 2> /dev/null; then
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

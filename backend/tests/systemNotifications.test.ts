@@ -1,11 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import {
   deliverSystemNotifications,
+  getSetupNotice,
   matchesVersion,
+  parseSplitSetup,
   parseSystemNotifications,
+  saveSplitSetupFlag,
+  syncSystemNotifications,
   type SystemNotificationEntry,
 } from "../src/services/systemNotificationService";
 
@@ -147,5 +151,87 @@ describe("system notifications", () => {
     expect(await list("filter=all")).toEqual(["Imported", "Seen before"]);
     await request(app).delete(`/api/notifications?filter=unread&since=${since}`).set(auth(admin.token));
     expect(await list("filter=all")).toEqual(["Seen before"]);
+  });
+});
+
+describe("the two-container setup's flag", () => {
+  const originalFetch = global.fetch;
+  const guide = "https://thingport.net/docs/guides/one-container/";
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await saveSplitSetupFlag(null);
+  });
+
+  /** The file's answer on the next sync, or a failed fetch for null. */
+  const serve = (file: unknown) => {
+    global.fetch = vi.fn<() => Promise<Response>>(async () =>
+      file === null ? Promise.reject(new Error("offline")) : Response.json(file),
+    ) as unknown as typeof fetch;
+  };
+  const sync = () => syncSystemNotifications("https://example.com/system-notifications.json");
+
+  it("reads it from the file, and tells a file without one from one whose flag is malformed", () => {
+    expect(parseSplitSetup({ entries: [] })).toBeNull();
+    expect(parseSplitSetup({ split_setup: { status: "deprecated" } })).toEqual({ status: "deprecated" });
+    expect(parseSplitSetup({ split_setup: { status: "ended", last_version: "2.0.0", guide } })).toEqual({
+      status: "ended",
+      last_version: "2.0.0",
+      guide,
+    });
+    for (const split_setup of [
+      { status: "gone" },
+      { status: "ended", last_version: "two" },
+      { status: "deprecated", guide: "http://example.com/guide" },
+      "deprecated",
+    ])
+      expect(parseSplitSetup({ split_setup })).toBeUndefined();
+  });
+
+  it("tells a two-container instance one container is there to move to until the file says more", async () => {
+    expect(await getSetupNotice("split")).toEqual({ status: "available", last_version: null, guide });
+    expect(await getSetupNotice("single")).toBeNull();
+  });
+
+  it("keeps the last flag read while offline or when it's malformed, and drops it when the file drops it", async () => {
+    serve({ entries: [], split_setup: { status: "deprecated" } });
+    await sync();
+    expect(await getSetupNotice("split")).toEqual({ status: "deprecated", last_version: null, guide });
+
+    serve(null);
+    await sync();
+    serve({ entries: [], split_setup: { status: "gone" } });
+    await sync();
+    expect((await getSetupNotice("split"))?.status).toBe("deprecated");
+
+    serve({ entries: [], split_setup: { status: "ended", last_version: "2.0.0", guide: "https://example.com/move" } });
+    await sync();
+    expect(await getSetupNotice("split")).toEqual({
+      status: "ended",
+      last_version: "2.0.0",
+      guide: "https://example.com/move",
+    });
+
+    serve({ entries: [] });
+    await sync();
+    expect((await getSetupNotice("split"))?.status).toBe("available");
+  });
+
+  it("goes with the release notes for admins only, who can act on it", async () => {
+    // Unreachable notes still come back, empty, with the notice.
+    serve(null);
+    const notice = async (token: string) =>
+      (await request(app).get("/api/release-notes").set(auth(token))).body.setup_notice;
+    expect(await notice(admin.token)).toMatchObject({ status: "available", guide });
+    expect(await notice(member.token)).toBeNull();
+  });
+
+  it("sends an entry for one setup only to instances in it, and later to one that moves into it", async () => {
+    const reminder = entry("split-only", 1, { setup: "split" });
+    await deliverSystemNotifications([reminder], new Date(), "1.10.0", "single");
+    expect((await systemOf(admin.id)).some((n) => n.title === "Title split-only")).toBe(false);
+    await deliverSystemNotifications([reminder], new Date(), "1.10.0", "split");
+    expect((await systemOf(admin.id)).filter((n) => n.title === "Title split-only")).toHaveLength(1);
+    expect(parseSystemNotifications({ entries: [{ ...reminder, setup: "both" }] })).toEqual([]);
   });
 });

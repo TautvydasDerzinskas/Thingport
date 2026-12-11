@@ -287,6 +287,28 @@ A husky pre-commit hook formats staged files and runs oxlint over whichever proj
 `lint-staged.config.js`). It does **not** typecheck, so run `typecheck` yourself before pushing
 frontend changes -- CI will.
 
+## The one-container image
+
+`ghcr.io/<owner>/thingport` runs the whole app in one container: the backend's image with the frontend's files, nginx
+in front on port 8080, and a Postgres 18 of its own in `/app/data/postgres`, used unless `DATABASE_URL` names another
+database. `docker/Dockerfile` puts it together, and `docker/thingport-run.sh` runs the parts as the app user and stops
+them in order: nginx, then the backend, then Postgres. When `AUTH_SECRET` isn't set, it makes one and keeps it in
+`/app/data`. The frontend's `nginx.conf` serves both images: `nginx-config.sh` fills in the upload limit, the port and
+the backend's address when the container starts.
+
+`app-image.yml` builds it after every push that may publish the backend's or frontend's image. It waits for both, then
+builds on the images they left under `:dev` or `:latest`, so it holds exactly what they do. It runs
+`scripts/test-single-image.sh` before it tags anything. Single installs compare their commit with this workflow's runs,
+so don't rename it. To build and check it from your checkout:
+
+```bash
+scripts/build-single-image.sh # thingport:local, for your machine's platform
+scripts/test-single-image.sh  # starts it three ways and checks each; port 18080
+```
+
+The test starts the image on its own, starts it again as `PUID=99 PGID=100` to see the data kept, then runs it with a
+database in `DATABASE_URL`. Pull requests that change the image's own files run both scripts in CI.
+
 ## Extension
 
 ```bash
@@ -345,10 +367,33 @@ ordinary notification (the System tab). To post one, add an entry to `entries` a
 - `audience` is `admins` (the default) or `all` for every user.
 - `version` limits it to instances on certain versions: `1.2.0` exactly, or `<`, `<=`, `>`, `>=` a
   version. Leave it out for all versions. An instance that later updates into the range still gets it.
+- `setup` limits it to `single` (one-container) or `split` (two-container) instances. Versions before 1.10.0 ignore
+  it, and every one of them is split, so give a `single` entry a `version` of `>=1.10.0` too.
 - Versions before 1.0.0 read only the `notifications` list and ignore `version`, so add there only what
   every one of them should get; everything else goes in `entries`.
 - Entries older than 90 days aren't sent, so old ones can stay in the file or be removed.
 - `SYSTEM_NOTIFICATIONS_URL` points a backend at another file; an empty value turns fetching off.
+
+The file's `split_setup` says where the two-container setup stands. Two-container instances show it in the update
+check (Administration) and as a band in What's New, to admins; with no `split_setup` they say a one-container setup is
+available. Each instance keeps the last value it read, so it still shows while offline; a malformed one is ignored, and
+taking the key out clears it.
+
+```json
+{
+  "split_setup": {
+    "status": "deprecated",
+    "last_version": null,
+    "guide": "https://thingport.net/docs/guides/one-container/"
+  }
+}
+```
+
+- `status` is `deprecated` (it still gets updates, for a limited time) or `ended` (it gets no more).
+- `last_version`, once `ended`, is the last release published for it, which the notice names.
+- `guide` is optional, `https://` only: the migration guide by default.
+- It says no date, on purpose. Announce the end in an entry of its own, with `setup: "split"`, so instances from
+  before 1.10.0 get it too.
 
 An entry past those 90 days is spent: no instance will ever be sent it again. Move it to
 [`system-notifications-archive.json`](../system-notifications-archive.json), which nothing fetches, rather than

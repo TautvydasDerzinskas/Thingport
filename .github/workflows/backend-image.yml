@@ -39,7 +39,8 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine # same as docker-compose.yml
+        # The one-container image's major. The compose files' db stays on 16, which the regression pack tests.
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: thingport
           POSTGRES_PASSWORD: thingport

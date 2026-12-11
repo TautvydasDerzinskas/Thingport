@@ -1557,6 +1557,8 @@
           "untested": "未测试"
         },
         "facts": {
+          "databaseBundled": "容器自带",
+          "databaseExternal": "来自 DATABASE_URL",
           "diskFree": "可用 {{free}}，共 {{total}}",
           "memory": "可用 {{available}}，共 {{total}}",
           "memoryContainer": "可用 {{available}}，容器共 {{total}}",
@@ -1669,8 +1671,11 @@
       },
       "updateCheck": {
         "heading": "更新检查",
-        "subtitle": "检查此后端和前端是否有更新的 Thingport 版本。",
+        "subtitle": "检查是否有更新的 Thingport 版本。",
         "running": "当前运行：后端 {{backend}} · 前端 {{frontend}}",
+        "runningVersion": "当前运行：Thingport {{version}}",
+        "setupSingle": "单容器",
+        "setupSplit": "双容器",
         "checking": "正在检查更新…",
         "unknown": "无法检查更新：此构建不是作为 Docker 镜像发布的（例如本地开发构建）。",
         "failed": "无法检查更新。请稍后重试。",
@@ -1678,7 +1683,19 @@
         "availableTitle": "有可用更新",
         "backendOutdated": "后端有更新的版本可用。",
         "frontendOutdated": "前端有更新的版本可用。",
-        "howTo": "拉取最新的 Docker 镜像即可更新：先运行“docker compose pull”，再运行“docker compose up -d”（或你的部署方式中对应的操作）。"
+        "appOutdated": "有更新的 Thingport 版本可用。",
+        "howTo": "拉取最新的 Docker 镜像即可更新：先运行“docker compose pull”，再运行“docker compose up -d”（或你的部署方式中对应的操作）。",
+        "oneContainer": {
+          "availableTitle": "Thingport 现在可以在单个容器中运行",
+          "availableBody": "此实例使用两个容器。单容器更易维护，迁移时数据会保留。",
+          "deprecatedTitle": "请迁移到单容器部署",
+          "deprecatedBody": "双容器部署已弃用，只会在有限时间内获得更新。",
+          "endedTitle": "双容器部署已不再获得更新",
+          "endedBody": "请迁移到单容器以继续获得更新。",
+          "endedBodyVersion": "{{version}} 是它的最后一个版本。请迁移到单容器以继续获得更新。",
+          "help": "单个容器包含应用、nginx 和自带的数据库：只需更新一个镜像，NAS 应用商店也能收录。迁移会保留你的模型、文件、设置和账号。",
+          "howToMove": "迁移方法"
+        }
       },
       "storage": {
         "heading": "存储结构",
@@ -3704,6 +3721,12 @@
         "play": "播放视频：{{title}}",
         "openYoutube": "YouTube 上的 {{title}}（在新标签页中打开）",
         "watchOnYoutube": "在 YouTube 上观看"
+      },
+      "oneContainer": {
+        "available": "Thingport 现在可以在单个容器中运行。",
+        "deprecated": "双容器部署已弃用。",
+        "ended": "双容器部署已不再获得更新。",
+        "move": "迁移到单容器"
       }
     },
     "floatingPanel": {

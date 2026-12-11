@@ -1621,6 +1621,8 @@
           "untested": "Not tested"
         },
         "facts": {
+          "databaseBundled": "bundled in the container",
+          "databaseExternal": "from DATABASE_URL",
           "diskFree": "{{free}} free of {{total}}",
           "memory": "{{available}} available of {{total}}",
           "memoryContainer": "{{available}} available of the container's {{total}}",
@@ -1733,8 +1735,11 @@
       },
       "updateCheck": {
         "heading": "Update Checker",
-        "subtitle": "Checks whether a newer Thingport version is available for this backend and frontend.",
+        "subtitle": "Checks whether a newer Thingport version is available.",
         "running": "Running backend {{backend}} · frontend {{frontend}}",
+        "runningVersion": "Running Thingport {{version}}",
+        "setupSingle": "one container",
+        "setupSplit": "two containers",
         "checking": "Checking for updates…",
         "unknown": "Can't check for updates — this build wasn't published as a Docker image (e.g. a local dev build).",
         "failed": "Couldn't check for updates. Try again later.",
@@ -1742,7 +1747,19 @@
         "availableTitle": "An update is available",
         "backendOutdated": "The backend has a newer version available.",
         "frontendOutdated": "The frontend has a newer version available.",
-        "howTo": "Update by pulling the latest Docker images: run \"docker compose pull\" followed by \"docker compose up -d\" (or the equivalent for your deployment)."
+        "appOutdated": "A newer version of Thingport is available.",
+        "howTo": "Update by pulling the latest Docker images: run \"docker compose pull\" followed by \"docker compose up -d\" (or the equivalent for your deployment).",
+        "oneContainer": {
+          "availableTitle": "Thingport now runs in one container",
+          "availableBody": "This instance runs as two. One container is simpler to run, and moving keeps your data.",
+          "deprecatedTitle": "Move to the one-container setup",
+          "deprecatedBody": "The two-container setup is deprecated and gets updates for a limited time.",
+          "endedTitle": "The two-container setup gets no more updates",
+          "endedBody": "Move to one container to keep updating.",
+          "endedBodyVersion": "{{version}} was its last release. Move to one container to keep updating.",
+          "help": "One container holds the app, nginx and its own database: there's one image to update, and NAS app stores can list it. Moving keeps your models, files, settings and accounts.",
+          "howToMove": "How to move"
+        }
       },
       "storage": {
         "heading": "Storage Structure",
@@ -3871,6 +3888,12 @@
         "play": "Play the video: {{title}}",
         "openYoutube": "{{title}} on YouTube (opens in a new tab)",
         "watchOnYoutube": "Watch on YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport now runs in one container.",
+        "deprecated": "The two-container setup is deprecated.",
+        "ended": "The two-container setup gets no more updates.",
+        "move": "Move to one container"
       }
     },
     "floatingPanel": {
