@@ -13,6 +13,15 @@ function fromPlates(print: Print | null): Record<string, PrintProfile> {
 }
 
 /**
+ * The model the page follows while its profiles are read: its id while some wait or are being read, else null. A change
+ * starts following again, as when Add files brings a 3MF to read; a later copy saying the same doesn't.
+ */
+export function profileReadKey(print: Print | null): string | null {
+  if (!print || print.owner || !(print.profiles_pending || print.profiles_filling)) return null;
+  return print.id;
+}
+
+/**
  * The model's print profiles, and whether they're still being read. An older import's are read the first time its
  * owner opens it: the page starts that and follows along, filling in names, times and filament without a reload.
  * Someone else's shared model shows what its owner's library has.
@@ -30,26 +39,26 @@ export function usePrintProfiles(print: Print | null, onUnauthorized?: () => voi
   }, [onUnauthorized]);
 
   const printId = print?.id ?? null;
-  const ownModel = Boolean(print) && !print?.owner;
+  const readKey = profileReadKey(print);
   const startPending = Boolean(print?.profiles_pending);
-  const startFilling = Boolean(print?.profiles_filling);
 
   useEffect(() => {
-    if (!printId || !ownModel || !(startPending || startFilling)) return;
+    if (!readKey) return;
+    const id = readKey;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
 
     const settle = (profiles: Record<string, PrintProfile>, filling: boolean) => {
       if (cancelled) return;
-      setState({ printId, profiles, filling: filling && polls < MAX_POLLS });
+      setState({ printId: id, profiles, filling: filling && polls < MAX_POLLS });
       if (filling && polls < MAX_POLLS) timer = setTimeout(() => void poll(), POLL_MS);
     };
     const fail = (err: unknown) => {
       if (cancelled) return;
       // Stopped, even when the first request is the one that failed: nothing shows as still loading.
       setState((prev) =>
-        prev?.printId === printId ? { ...prev, filling: false } : { printId, profiles: {}, filling: false },
+        prev?.printId === id ? { ...prev, filling: false } : { printId: id, profiles: {}, filling: false },
       );
       if (err instanceof UnauthorizedError) unauthorized.current?.();
       // Otherwise the profiles stay as they are: what's missing is read on a later visit.
@@ -58,7 +67,7 @@ export function usePrintProfiles(print: Print | null, onUnauthorized?: () => voi
     const poll = async () => {
       polls++;
       try {
-        const next = await printsApi.getProfiles(printId);
+        const next = await printsApi.getProfiles(id);
         settle(next.profiles, next.filling);
       } catch (err) {
         fail(err);
@@ -67,7 +76,7 @@ export function usePrintProfiles(print: Print | null, onUnauthorized?: () => voi
 
     (async () => {
       try {
-        const started = startPending ? await printsApi.fillProfiles(printId) : await printsApi.getProfiles(printId);
+        const started = startPending ? await printsApi.fillProfiles(id) : await printsApi.getProfiles(id);
         settle(started.profiles, started.filling);
       } catch (err) {
         fail(err);
@@ -77,16 +86,17 @@ export function usePrintProfiles(print: Print | null, onUnauthorized?: () => voi
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      // Once the model says it's all read, its own copy has the profiles, so nothing older stays over them.
+      setState(null);
     };
-    // Started once per model opened: a later copy of the same model (an edit's answer) needn't start it again.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [printId]);
+  }, [readKey]);
 
   const initial = useMemo(() => fromPlates(print), [print]);
   const current = state?.printId === printId ? state : null;
   const profiles = useMemo(() => (current ? { ...initial, ...current.profiles } : initial), [current, initial]);
   return {
     profiles,
-    filling: current ? current.filling : ownModel && (startPending || startFilling),
+    filling: current ? current.filling : readKey !== null,
   };
 }

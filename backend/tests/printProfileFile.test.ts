@@ -14,6 +14,7 @@ import {
 } from "../src/services/printProfileFacts";
 import { curaProject, profileProject, prusaProject } from "./helpers/profileProject";
 import { adapt3mf } from "../src/adapter";
+import { readCuraProject } from "../src/services/printProfileCura";
 
 let dir: string;
 
@@ -110,6 +111,19 @@ describe("a print profile's 3MF", () => {
     // One that needs Cura to work out stays unknown, rather than falling back to a lower container's.
     const formula = await readProfileFile(await curaProject(dir, "cura-formula.3mf", { wallFormula: true }));
     expect(formula).toMatchObject({ walls: null, infill: "15%" });
+  });
+
+  it("lets a disk failure on a Cura project's worked-out values reach the retry, a damaged file aside", async () => {
+    const zip = await JSZip.loadAsync(await fs.readFile(await curaProject(dir, "cura-shared.3mf")));
+    const entries = new Set([...Object.keys(zip.files), "Cura/user-settings.json"]);
+    const read = (diskFails: boolean) => async (entry: string) => {
+      if (entry !== "Cura/user-settings.json") return (await zip.file(entry)?.async("string")) ?? null;
+      if (diskFails) throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
+      return "{ not json";
+    };
+    await expect(readCuraProject(entries, read(true))).rejects.toThrow("EIO");
+    // A damaged one leaves the stacks to speak alone.
+    expect(await readCuraProject(entries, read(false))).toMatchObject({ layerMm: 0.2, walls: 3, infill: "15%" });
   });
 
   it("reads Thingport's own copy for Cura, on Cura's hidden base printer, as no one's printer", async () => {

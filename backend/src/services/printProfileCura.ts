@@ -155,8 +155,10 @@ export async function readCuraProject(entries: Set<string>, read: Read): Promise
   // What a UCP worked out, before anything the stacks say.
   const shared = { global: new Map() as Container, extruder: new Map() as Container };
   if (entries.has(USER_SETTINGS)) {
+    // Read outside the parse, so a disk failure reaches the fill's retry rather than passing for a damaged file.
+    const source = (await read(USER_SETTINGS, STACK_LIMIT)) ?? "";
     try {
-      const parsed: unknown = JSON.parse((await read(USER_SETTINGS, STACK_LIMIT)) ?? "");
+      const parsed: unknown = JSON.parse(source);
       const part = (value: unknown): Container =>
         new Map(
           Object.entries(value && typeof value === "object" && !Array.isArray(value) ? value : {}).filter(
