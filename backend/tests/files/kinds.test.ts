@@ -107,6 +107,7 @@ describe("extension lists outside the table", () => {
     "src/dto.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/routes/plates.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/services/printProfileFile.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
+    "src/services/printProfileCura.ts": [2, "a Cura project's own stack files inside its 3MF"],
     "src/services/printService.ts": [1, "whether a plate can be read as a 3MF, for its plate pictures"],
     "src/services/printFileService.ts": [1, "whether a file can be read as a 3MF, for its print facts"],
     "src/services/adapted3mfCache.ts": [2, "whether a plate is a model's 3MF the adapter converts"],

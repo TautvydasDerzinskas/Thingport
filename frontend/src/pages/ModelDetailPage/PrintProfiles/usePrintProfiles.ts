@@ -13,12 +13,13 @@ function fromPlates(print: Print | null): Record<string, PrintProfile> {
 }
 
 /**
- * The model the page follows while its profiles are read: its id while some wait or are being read, else null. A change
- * starts following again, as when Add files brings a 3MF to read; a later copy saying the same doesn't.
+ * What the page follows while a model's profiles are read: the model and its plates while some wait or are being read,
+ * else null. A change starts following again, as when Add files brings a 3MF to read, even while the page's copy still
+ * says an earlier read is pending; a later copy with the same plates doesn't.
  */
 export function profileReadKey(print: Print | null): string | null {
   if (!print || print.owner || !(print.profiles_pending || print.profiles_filling)) return null;
-  return print.id;
+  return [print.id, ...print.plates.map((plate) => plate.id).toSorted()].join(" ");
 }
 
 /**
@@ -43,8 +44,8 @@ export function usePrintProfiles(print: Print | null, onUnauthorized?: () => voi
   const startPending = Boolean(print?.profiles_pending);
 
   useEffect(() => {
-    if (!readKey) return;
-    const id = readKey;
+    if (!readKey || !printId) return;
+    const id = printId;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
