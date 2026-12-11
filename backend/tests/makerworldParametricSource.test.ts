@@ -405,6 +405,16 @@ describe("resolveMakerworldSiteFilesUrl", () => {
     expect(fetched).toHaveLength(0);
   });
 
+  it("doesn't ask again for the scripts' zip where that ask failed", async () => {
+    const fetched = mockCloud(designWithProfiles([]), () => {
+      throw new Error("the scripts' zip was asked for already");
+    });
+    const source = { filenames: ["keychain.scad"], withheld: false, zipUrl: null };
+    const files = [{ modelName: "Assembly.pdf", modelType: "" }];
+    expect(await resolveMakerworldSiteFilesUrl("1", listing(files), source, "test-token")).toBeNull();
+    expect(fetched).toHaveLength(0);
+  });
+
   it("spends no download on a design whose list names nothing kept beside a profile", async () => {
     const fetched = mockCloud(designWithProfiles([]), () => {
       throw new Error("nothing worth a download");

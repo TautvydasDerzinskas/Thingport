@@ -431,8 +431,9 @@ export async function resolveMakerworldParametricSource(
 
 /**
  * The zip of a design's raw files, for what an import of one of its print profiles keeps beside the profile's 3MF (Q11):
- * its documents, drawings and the like, read off `design`'s file list. The scripts' zip where it's fetched already, as
- * it's the same zip; otherwise only where the list names such a file, as it spends one of the account's daily downloads.
+ * its documents, drawings and the like, read off `design`'s file list. The scripts' zip where it was asked for already,
+ * as it's the same zip, and none where that ask failed; otherwise only where the list names such a file, as it spends
+ * one of the account's daily downloads.
  * Best-effort, as resolveMakerworldSourcesUrl is, and asked nothing during the CAPTCHA cooloff, which a CAPTCHA it meets
  * doesn't start.
  */
@@ -443,7 +444,8 @@ export async function resolveMakerworldSiteFilesUrl(
   bearerToken: string,
   paceMs?: number,
 ): Promise<string | null> {
-  if (parametricSource?.zipUrl) return parametricSource.zipUrl;
+  // The scripts' zip was asked for already: null is an ask that failed, which a second would only wait through again.
+  if (parametricSource && "zipUrl" in parametricSource) return parametricSource.zipUrl ?? null;
   if (!makerworldListsSiteFiles(design)) return null;
   // Optional, as a site's other files are: a CAPTCHA leaves them out, and changes no state (STORAGE_DEVELOPMENT.md).
   return resolveMakerworldSourcesUrl(designId, bearerToken, paceMs, { note: false });
