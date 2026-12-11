@@ -36,6 +36,10 @@ export const SITE_FILES_DOWNLOAD_FACTOR = 2.5;
 /** How many links one signer is asked for at once: a site may count a download for each (Printables). */
 const SIGN_BATCH = 5;
 
+/** A signer's refusal a run of restores stops on: a sign-in turned down or a block, which it throws with its site's
+ *  code (PROVIDER_DEVELOPMENT.md), or a 401. */
+const turnedAway = (err: unknown) => err instanceof HttpError && (err.code !== undefined || err.status === 401);
+
 /**
  * Asks a site for links to files it listed, where it hands them out only on request (Printables' download links, each
  * of which counts a download): a few at a time as the import comes to them, after their listed sizes were checked
@@ -472,7 +476,8 @@ export class SiteFilesSession {
           for (const [one, link] of await Promise.race([asking, lateness])) signed.set(one, link);
         } catch (err) {
           if (err instanceof HttpError && err.status === 429) blocked = true;
-          else refused ??= err;
+          // A sign-in turned down or a block outranks an ordinary error, and no later one takes its place.
+          else if (refused === undefined || (!turnedAway(refused) && turnedAway(err))) refused = err;
           log.warn("a site gave no links to its other files", { files: batch.length, err });
         } finally {
           clearTimeout(timer);

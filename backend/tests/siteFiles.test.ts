@@ -313,6 +313,22 @@ describe("one import's site files", () => {
     }
   });
 
+  it("keeps a sign-in its signer turned down over ordinary errors around it, for a run of restores to stop on", async () => {
+    const turnedDown = new HttpError(401, "Printables turned the sign-in down", "printables_session");
+    let calls = 0;
+    const sign: LinkSigner = async () => {
+      calls++;
+      throw calls === 2 ? turnedDown : new Error("socket hang up");
+    };
+    const session = new SiteFilesSession(siteFilesLimitBytes(100));
+    session.offer(Array.from({ length: 11 }, (_, at) => ({ name: `${at}.pdf`, url: sign })));
+    const { files, refused } = await session.collect();
+    // An ordinary error before it and after it: three batches asked, the sign-in the one kept.
+    expect(calls).toBe(3);
+    expect(files).toEqual([]);
+    expect(refused).toBe(turnedDown);
+  });
+
   it("leaves a site's files out when their links don't come in the import's time, telling the signer so", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
