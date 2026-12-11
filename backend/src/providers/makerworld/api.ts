@@ -555,7 +555,7 @@ export async function resolveMakerworldViaCloudApi(
       author,
       parametricSource,
       siteFilesZipUrl,
-      siteFilesListed: siteFilesZipUrl ? null : makerworldSiteFileList(design),
+      siteFilesListed: makerworldSiteFileList(design),
       makerworldProfile: {
         instanceId,
         coverUrl: makerworldInstanceCover(design, instanceId),

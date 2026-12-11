@@ -128,7 +128,7 @@ async function makerworldMetaFromExtension(url: string, body: ImportRequestBody)
     parametricSource,
     siteFilesZipUrl,
     // An older Grab's list names its scripts alone, so it lists nothing here.
-    siteFilesListed: siteFilesZipUrl || !sentFileList ? null : makerworldSiteFileList(design),
+    siteFilesListed: sentFileList ? makerworldSiteFileList(design) : null,
     makerworldProfile: extensionProfile(url, body),
   };
 }

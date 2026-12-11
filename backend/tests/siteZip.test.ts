@@ -635,7 +635,12 @@ describe("a site's zip", () => {
 
 /** A design with two print profiles, whose file list names `listed`, and whose raw-files zip is `zip`; what was asked of
  *  MakerWorld, in order, in `fetched`. */
-function serveProfileDesign(zip: Buffer, listed: (string | Record<string, unknown>)[]) {
+/** `rawZip: "missing"`: the raw files' link resolves, but the zip behind it doesn't download. */
+function serveProfileDesign(
+  zip: Buffer,
+  listed: (string | Record<string, unknown>)[],
+  { rawZip = "served" }: { rawZip?: "served" | "missing" } = {},
+) {
   const designId = String((stamp % 1_000_000_000) + ++designs);
   const fetched: string[] = [];
   global.fetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async (input) => {
@@ -668,7 +673,7 @@ function serveProfileDesign(zip: Buffer, listed: (string | Record<string, unknow
     if (url.includes(`/design/${designId}/model?modelType=all&type=download`)) {
       return json({ name: "", url: `https://s3.example.com/${designId}-all.zip` });
     }
-    if (url === `https://s3.example.com/${designId}-all.zip`) {
+    if (url === `https://s3.example.com/${designId}-all.zip` && rawZip === "served") {
       return new Response(zip as unknown as BodyInit, { headers: { "content-type": "application/zip" } });
     }
     return new Response("not found", { status: 404 });
@@ -711,9 +716,12 @@ describe("a MakerWorld print profile's import", () => {
 
   it("keeps what the design's raw files hold beside the profile, leaving their meshes to the profile", async () => {
     const { designId, fetched } = serveProfileDesign(await rawZip(), LISTED);
-    const printId = await importProfile(designId);
+    const body = await profileImport(designId);
+    const printId = (body.print?.id ?? body.id)!;
     expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".3mf"]);
     expect(await keptSiteFiles(printId)).toEqual(SITE_EXTRAS_KEPT);
+    // The design's list stands in only for a zip that didn't come: nothing is said left out twice.
+    expect(leftOut(body)).toEqual([]);
     expect(fetched.filter((url) => url.includes(RAW_ZIP_ASK))).toHaveLength(1);
     expect(await stagedZips()).toEqual([]);
   }, 120000);
@@ -736,6 +744,17 @@ describe("a MakerWorld print profile's import", () => {
     // The switch can't keep what the admin's limit keeps none of.
     expect(leftOut(await profileImport(limited.designId, { include_supporting_files: true }))).toEqual(listedOff);
     expect(limited.fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
+  }, 120000);
+
+  it("says what the design lists didn't come when its raw files don't download", async () => {
+    const { designId } = serveProfileDesign(await rawZip(), LISTED, { rawZip: "missing" });
+    const body = await profileImport(designId);
+    expect(await keptSiteFiles((body.print?.id ?? body.id)!)).toEqual([]);
+    expect(leftOut(body)).toEqual([
+      ["README.md", "fetch"],
+      ["LICENSE.txt", "fetch"],
+      ["docs/guide.pdf", "fetch"],
+    ]);
   }, 120000);
 
   it("leaves the raw files' sliced files to the profile, which is the model's print", async () => {

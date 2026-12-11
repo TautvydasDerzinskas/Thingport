@@ -1786,16 +1786,18 @@ async function importLinkedFile(
     // A zip of raw files already gave up its scripts above; anything else has to fetch them separately. A print
     // profile's 3MF carries neither them nor the design's other files, which come with them where the import keeps
     // those (Q11).
+    let rawFilesRead = false;
     if (!sources.length && meta.siteFilesZipUrl) {
       const design = await designZipFiles(meta.siteFilesZipUrl, siteFiles);
       sources = design.sources;
       beside = [...beside, ...design.beside];
+      rawFilesRead = design.read;
     } else if (!sources.length) {
       sources = await fetchParametricSources(meta.parametricSource);
     }
-    // What the design lists that its raw files weren't fetched for, offered with no link: each is left out, and says
+    // What the design lists, where its raw files weren't read for it, offered with no link: each is left out, and says
     // why (the switch or the limit Off, or the site didn't give them).
-    if (meta.siteFilesListed?.length) {
+    if (!rawFilesRead && meta.siteFilesListed?.length) {
       siteFiles.offer(meta.siteFilesListed.map((file) => ({ ...file, url: NO_LINK })));
     }
     try {
@@ -1864,7 +1866,7 @@ async function importLinkedFile(
  * restore finds each file where the import kept it: its scripts, and the CAD files a zip with no mesh stands on, are
  * the model's; the rest is offered to `session`, a zip of documents alone's too (PROFILE_RAW_FILES); its plates and
  * sliced files are left out, as the profile is the model's print. Best-effort, as fetchParametricSources is: a zip that
- * doesn't come or can't be read leaves the model without them.
+ * doesn't come or can't be read leaves the model without them, and `read` false, so the design's list says which.
  */
 /** A signer for files listed but never asked for: it gives no link, so none comes. */
 const NO_LINK: LinkSigner = async () => new Map();
@@ -1879,9 +1881,9 @@ const PROFILE_RAW_FILES: SiteZipPlacing = {
 async function designZipFiles(
   url: string,
   session: SiteFilesSession,
-): Promise<{ sources: NewPlateInput[]; beside: NewModelFile[] }> {
+): Promise<{ sources: NewPlateInput[]; beside: NewModelFile[]; read: boolean }> {
   const result = await downloadPlainFileToTemp(url, "files.zip");
-  if (!result || "rateLimited" in result || !result.input.tempFilePath) return { sources: [], beside: [] };
+  if (!result || "rateLimited" in result || !result.input.tempFilePath) return { sources: [], beside: [], read: false };
   const zipPath = result.input.tempFilePath;
   let held = false;
   try {
@@ -1891,10 +1893,11 @@ async function designZipFiles(
     const cad = opened.files.filter((input) => kindOfStored(input.filename) === "cad");
     const plates = opened.files.filter((input) => !sources.includes(input) && !cad.includes(input));
     await Promise.all(plates.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
-    return { sources, beside: cad.map(cadBeside) };
+    // A zip that gave up nothing counts as unread, so the design's list says what didn't come.
+    return { sources, beside: cad.map(cadBeside), read: held || opened.files.length > 0 };
   } catch (err) {
     log.warn("couldn't read a MakerWorld design's raw files", { err });
-    return { sources: [], beside: [] };
+    return { sources: [], beside: [], read: false };
   } finally {
     if (!held) await fs.rm(zipPath, { force: true }).catch(() => undefined);
   }
