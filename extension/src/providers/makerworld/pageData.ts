@@ -182,8 +182,11 @@ export function makerworldProfileIds(
   return [primary, ...wanted.filter((id) => id !== primary)];
 }
 
-// Larger designs would exceed the backend's JSON body limit; it reads the page itself instead.
-const MAX_IMPORT_DESIGN_CHARS = 64 * 1024;
+// Larger designs would exceed the backend's JSON body limit (100 kB); it reads the page itself instead. Counted in UTF-8
+// bytes, as the limit is: a Chinese file name takes three for each character.
+const MAX_IMPORT_DESIGN_BYTES = 64 * 1024;
+const encoder = new TextEncoder();
+const byteLength = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
 /** The design's file list as the backend reads it for the files an import of a print profile keeps beside it (Q11):
  *  each file's name, type and whether it's held back, in its folders, and nothing else, to fit the request. */
@@ -249,8 +252,8 @@ export function makerworldDesignForImport(
   const files = design.designExtension?.model_files;
   withList(siteFiles && Array.isArray(files) ? fileTree(files) : scripts);
   // The scripts alone where the whole list won't fit with the rest: they're what the import can't do without.
-  if (siteFiles && JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) withList(scripts);
-  if (JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) return null;
+  if (siteFiles && byteLength(out) > MAX_IMPORT_DESIGN_BYTES) withList(scripts);
+  if (byteLength(out) > MAX_IMPORT_DESIGN_BYTES) return null;
   // Each profile's own picture and name, for its file's thumbnail and name; left out rather than lose the rest when
   // there are too many.
   if (Array.isArray(source.instances)) {
@@ -259,7 +262,7 @@ export function makerworldDesignForImport(
       title: getPath(inst, "title"),
       cover: getPath(inst, "cover"),
     }));
-    if (JSON.stringify({ ...out, instances }).length <= MAX_IMPORT_DESIGN_CHARS) out.instances = instances;
+    if (byteLength({ ...out, instances }) <= MAX_IMPORT_DESIGN_BYTES) out.instances = instances;
   }
   return out;
 }

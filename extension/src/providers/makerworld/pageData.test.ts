@@ -151,5 +151,16 @@ describe("makerworldDesignForImport", () => {
       });
       expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
     });
+
+    it("measures the list in bytes, as the body limit is: names in Chinese take three for each character", () => {
+      // ~600 × 40 characters fits in 64 Ki characters but not in 64 KiB: a body past the backend's limit.
+      const many = Array.from({ length: 600 }, (_, at) => ({ modelName: `${"组装说明书".repeat(8)}${at}.pdf` }));
+      expect(JSON.stringify(many).length).toBeLessThan(64 * 1024);
+      expect(new TextEncoder().encode(JSON.stringify(many)).length).toBeGreaterThan(64 * 1024);
+      const sent = makerworldDesignForImport(design([...many, { modelName: "kit.scad", modelType: "scad" }]), {
+        siteFiles: true,
+      });
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+    });
   });
 });
