@@ -486,6 +486,9 @@ export async function queueLink(userId: string, url: string, options: QueuedLink
         collection_id: options.collection_id ?? null,
         scope: options.scope ?? "url",
         title: options.title ?? null,
+        ...(options.include_supporting_files === undefined
+          ? {}
+          : { include_supporting_files: options.include_supporting_files }),
       };
       const item = await prisma.importJobItem.create({ data: { jobId: job.id, url, payload } });
       itemId = item.id;

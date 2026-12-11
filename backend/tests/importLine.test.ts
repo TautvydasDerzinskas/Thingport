@@ -23,7 +23,13 @@ import { prisma } from "../src/db";
 import { maskQueued, type QueueOut, toImportJobOut, toQueueJobOut } from "../src/dto";
 import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
 import { releaseSync, reserveSync } from "../src/services/collectionSyncRunner";
-import { isRunnerLive, SYNC_JOB_INTERRUPTED, SYNC_JOB_WAITING, trackRunner } from "../src/services/importJobRunner";
+import {
+  isRunnerLive,
+  parseQueuedLinkOptions,
+  SYNC_JOB_INTERRUPTED,
+  SYNC_JOB_WAITING,
+  trackRunner,
+} from "../src/services/importJobRunner";
 import {
   attentionWhere,
   bulkRunState,
@@ -521,6 +527,16 @@ describe("the import line", () => {
       const told = await prisma.notification.findFirstOrThrow({ where: { userId: alice, type: "queue" } });
       expect(told.body).toBe("Paused until you start it from the import queue.");
       expect(told.internalPath).toBe("/admin-queue?import-queue=wait");
+    });
+
+    it("keeps each link's Include supporting files switch for when it runs, and none for a Grab that sent none", async () => {
+      await queueLink(alice, url("off"), { include_supporting_files: false });
+      await queueLink(alice, url("unsaid"), {});
+      const items = await prisma.importJobItem.findMany({ where: { job: { userId: alice } }, orderBy: { url: "asc" } });
+      expect(items.map((item) => [item.url, parseQueuedLinkOptions(item.payload).include_supporting_files])).toEqual([
+        [url("off"), false],
+        [url("unsaid"), undefined],
+      ]);
     });
 
     it("goes around a job whose runner has already read its links", async () => {

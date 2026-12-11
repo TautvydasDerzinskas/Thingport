@@ -20,7 +20,7 @@ import { addModelFiles, changeModelFile, outcomeUnknown } from "../services/mode
 import { toPrintFileOut } from "../dto";
 import { printOutById } from "../services/printLoader";
 import { listedSize } from "../services/importSkipped";
-import { missingSupportingIds, siteFilesRestoreOf } from "../services/missingFilesService";
+import { supportingStateOf } from "../services/missingFilesService";
 import { removeMissingSupportingFiles, restoreMissingSiteFiles } from "../services/siteFilesRestore";
 import { readablePrintWhere } from "../services/socialService";
 import { inlineTypeOf } from "../files/kinds";
@@ -56,7 +56,8 @@ router.get(
     });
     if (!print) throw new HttpError(404, "Print not found");
     const files = await listSupportingFiles(print.id);
-    const state = { missing: await missingSupportingIds(files), restore: siteFilesRestoreOf(print.sourceProvider) };
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, select: { filename: true } });
+    const state = await supportingStateOf(files, plates, print.sourceProvider);
     res.json(files.map((file) => toPrintFileOut(file, state)));
   }),
 );

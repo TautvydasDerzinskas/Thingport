@@ -89,6 +89,18 @@ describe("a model's missing supporting files", () => {
     await expectLibrary(owner, fileOf(model, "guide.pdf"), fileOf(model, "notes.txt"));
   });
 
+  it("offers no restore the admin's limit wouldn't let back, as the restore and the library's scan say", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["guide.pdf"] });
+    await fromThingiverse(model, ["guide.pdf"]);
+    lose(fileOf(model, "guide.pdf"));
+    await setSiteFilesLimit("off");
+    const marked = (await supportingOf(owner, model.print.id)).map(({ missing, restore }) => ({ missing, restore }));
+    expect(marked).toEqual([{ missing: true, restore: undefined }]);
+    const listed = await request(app).get(`/api/print/${model.print.id}/files`).set(owner.auth);
+    expect(listed.body.map((file: { restore?: string }) => file.restore)).toEqual([undefined]);
+  });
+
   it("doesn't mark one the disk can't answer for", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["guide.pdf"] });

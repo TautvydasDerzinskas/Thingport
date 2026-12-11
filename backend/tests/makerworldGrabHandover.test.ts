@@ -177,6 +177,27 @@ describe("imports MakerWorld's CAPTCHA stopped, handed to Grab", () => {
     expect(imports.brought.map((brought) => brought.body.include_supporting_files)).toEqual([false]);
   });
 
+  it("hands each queued link to Grab with its own Include supporting files switch", async () => {
+    imports.failure = captcha;
+    await pairGrab();
+    const body = { notes: null, tags: [], category_id: null, scope: "url" as const };
+    const job = await prisma.importJob.create({
+      data: { userId, type: "LINKS", status: "RUNNING", sourceUrl: modelUrl(1), total: 2, payload: body },
+    });
+    await prisma.importJobItem.create({
+      data: { jobId: job.id, url: modelUrl(1), payload: { include_supporting_files: false } },
+    });
+    await prisma.importJobItem.create({
+      data: { jobId: job.id, url: modelUrl(2), payload: { include_supporting_files: true } },
+    });
+    await runLinksImportJob(job.id, userId, body);
+
+    expect((await waiting()).map((row) => [row.url, row.includeSupportingFiles])).toEqual([
+      [modelUrl(1), false],
+      [modelUrl(2), true],
+    ]);
+  });
+
   it("fails as before for someone without a paired Grab", async () => {
     imports.failure = captcha;
     const jobId = await runJob([modelUrl(4)]);

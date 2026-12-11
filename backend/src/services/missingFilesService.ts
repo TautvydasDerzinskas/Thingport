@@ -14,6 +14,7 @@ import { PROVIDERS } from "../providers/registry";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { printFileThere } from "./printFileService";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
+import type { SupportingState } from "../dto";
 
 // Finding the models whose files are gone. An instance moved without its storage volume, or a deleted folder,
 // leaves every row in place with nothing behind it: the library lists models that can't be opened, printed or
@@ -172,6 +173,23 @@ export async function missingSupportingIds(
     }
   });
   return new Set(looked.filter((id): id is string => id !== null));
+}
+
+/** A model's supporting files as its page shows them: which are missing, and which of those its site can give back now,
+ *  as a restore asks (siteFilesRestore.ts) and the library's scan counts them: one past the admin's limit can't. */
+export async function supportingStateOf(
+  files: readonly (SiteFileRow & LookedAt)[],
+  plates: readonly { filename: string }[],
+  provider: string | null,
+): Promise<SupportingState> {
+  const missing = await missingSupportingIds(files);
+  const restore = siteFilesRestoreOf(provider);
+  if (!restore || !missing.size) return { missing, restore, restorable: new Set() };
+  const { own, fits } = siteFilesAskable(files, plates, missing, siteFilesLimitBytes(await getSiteFilesLimit()));
+  const restorable = files.filter(
+    (row) => missing.has(row.id) && row.importedFrom !== null && (fits || own.has(row.id)),
+  );
+  return { missing, restore, restorable: new Set(restorable.map((row) => row.id)) };
 }
 
 /** The columns filesStoodOn reads of a model's other files. */

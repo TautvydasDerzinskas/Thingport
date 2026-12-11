@@ -147,11 +147,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   models that still stand, apart from the broken ones (`missingFilesService.ts`, `supporting`): those a listing site
   can give back, those a zip site gave (restored from their model's page, as that downloads the zip again) and those
   that can't come back, a site's file past the admin's limit among them, as a restore wouldn't ask for it
-  (`siteFilesAskable`, which the restore reads too); they never open the missing-files prompt. The library repair
-  restores the first kind model by model (`restore`, from a listing site only), pausing between models as a reimport
-  does and stopping on a rate limit, a download limit, a sign-in or a block, a file the site turns away for coming too
-  often and a sign-in its link signer turns down included (`blocked`, `refused`), and removes the entries of the last
-  (`remove`). A repair keeps the entry of a file a site gave whose
+  (`siteFilesAskable`, which the restore and the model page's Restore offer read too: `supportingStateOf`); they never
+  open the missing-files prompt. The library repair restores the first kind model by model (`restore`, from a listing
+  site only), pausing between models as a reimport does and stopping on a rate limit, a download limit, a sign-in or a
+  block, a file the site turns away for coming too often and a sign-in its link signer turns down included (`blocked`,
+  `refused`), and removes the entries of the last (`remove`). A repair keeps the entry of a file a site gave whose
   file is gone, for a restore to fill, and drops the owner's own (`replaceModelPlates`); a model with no plates from a
   site that restores is repaired through the restore: a CAD file alone it stands on comes back by the restore, which
   fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
@@ -160,7 +160,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   go back into their entries (`refillCadEntries`), never as plates, and a gallery missing pictures comes back as a
   repair's does (`bringGalleryBack`). Whatever puts a model's files back forgets the library's last scan of its missing
   files (`forgetMissingFilesScan`), those back before a failure included. Pinned by
-  `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own"),
+  `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own", "the admin's limit
+  wouldn't let back"),
   `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
   mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",
   "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file
