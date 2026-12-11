@@ -38,16 +38,19 @@ const OUTDATED_TEXT: Record<Part, string> = {
 };
 
 /** Whether a newer build is out. One container is one build, of its own workflow; two containers are two, and the
- *  frontend knows its own commit. A build without commits (dev, a local docker build) can't be checked. */
+ *  frontend knows its own commit. A build without commits (dev, a local docker build) can't be checked, and no newest
+ *  build from GitHub (offline, or no answer) is a failed check, not an up-to-date one. */
 export function updateStatus(check: VersionCheck, frontendSha: string | null): Status {
   const newer = (latest: string | null | undefined, own: string | null) => latest != null && latest !== own;
   if (check.setup === "single") {
     if (!check.backend_sha) return { kind: "unknown" };
+    if (check.latest_app_sha == null) return { kind: "error" };
     return newer(check.latest_app_sha, check.backend_sha)
       ? { kind: "outdated", parts: ["app"] }
       : { kind: "up-to-date" };
   }
   if (!check.backend_sha || !frontendSha) return { kind: "unknown" };
+  if (check.latest_backend_sha == null && check.latest_frontend_sha == null) return { kind: "error" };
   const parts: Part[] = [];
   if (newer(check.latest_backend_sha, check.backend_sha)) parts.push("backend");
   if (newer(check.latest_frontend_sha, frontendSha)) parts.push("frontend");

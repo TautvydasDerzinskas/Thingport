@@ -5,7 +5,7 @@
 # 2. Stopped and started again as another PUID/PGID (Unraid's 99:100): the stop is clean, within Docker's 10 s, and
 #    the same person signs in, so the database kept their account.
 # 3. With a database of its own in DATABASE_URL, the way a setup moved over from two containers keeps its db
-#    container: no database is set up inside.
+#    container: no database is set up inside. nginx runs on another NGINX_PORT here, which the health check follows.
 #
 # Usage: scripts/test-single-image.sh [image]     (thingport:local by default)
 # Uses port 18080 (TEST_PORT), and removes the containers, volumes and network it makes.
@@ -36,9 +36,11 @@ ok() {
   echo "ok: $*"
 }
 
-# Runs the image with these docker run options and waits for its health check's address to answer.
+# Runs the image with these docker run options and waits for its health check's address to answer. nginx listens on
+# $inner_port in the container.
+inner_port=8080
 start() {
-  docker run -d --name "$name" -p "127.0.0.1:$port:8080" -e UPLOAD_MAX_MB=1 "$@" "$image" > /dev/null
+  docker run -d --name "$name" -p "127.0.0.1:$port:$inner_port" -e UPLOAD_MAX_MB=1 "$@" "$image" > /dev/null
   for _ in $(seq 150); do
     [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped while starting"
     if curl -fsS "$base/api/health" 2> /dev/null | grep -q '"ok":true'; then return; fi
@@ -83,10 +85,15 @@ docker network create "$name" > /dev/null
 docker run -d --name "$name-db" --network "$name" -v "$name-db:/var/lib/postgresql/data" \
   -e POSTGRES_USER=thingport -e POSTGRES_PASSWORD=thingport -e POSTGRES_DB=thingport postgres:16-alpine > /dev/null
 # Not waited for here: the image waits for it.
-start --network "$name" -e AUTH_SECRET=single-test-secret \
+inner_port=8081
+start --network "$name" -e AUTH_SECRET=single-test-secret -e NGINX_PORT=$inner_port \
   -e DATABASE_URL="postgresql://thingport:thingport@$name-db:5432/thingport?schema=public"
 [ "$(post /api/register "$account")" = 200 ] || fail "registering failed with the database in DATABASE_URL"
 docker exec "$name" test ! -e /app/data/postgres || fail "a database was set up inside anyway"
 ok "it uses that database, and sets up none inside"
+# The image's own health check, run now rather than waited for.
+docker exec "$name" sh -c "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' "$name")" \
+  || fail "the health check fails with nginx on port $inner_port"
+ok "the health check follows NGINX_PORT"
 
 echo "All checks passed for $image."
