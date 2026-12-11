@@ -89,12 +89,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   way (`siteFilesLimitOf`). The design's own files, its scripts and a CAD file it stands on, come whatever it says. A
   MakerWorld print profile's 3MF carries none of the design's other files: its import asks for the design's raw-files
   zip, one of the account's daily downloads, only when it keeps site files and the design's file list names one
-  (`makerworldListsSiteFiles`), or the scripts' zip comes anyway, which is the same zip. Through Grab it asks only when
-  the request carries the switch. A profile added to a model asks for none, and a restore downloads the raw files,
-  never a profile. Pinned by `tests/siteZip.test.ts` ("the import's switch off", "a MakerWorld print profile's
-  import"), `tests/providers/cults3d.contract.test.ts` ("the import's switch off"), `tests/importQueueRoutes.test.ts`
+  (`makerworldSiteFileList`: not a script, a sliced file or a mesh), or the scripts' zip comes anyway, which is the
+  same zip; a CAPTCHA on that ask starts no cooloff. The zip's meshes and sliced files are left out, the profile being
+  the model's print, and a zip of documents alone is offered too. What the list names that the zip wasn't fetched for
+  is listed as left out, and why. Through Grab it asks only when the request carries the switch. A profile added to a
+  model asks for none, and a restore downloads the raw files, never a profile. Pinned by `tests/siteZip.test.ts` ("the
+  import's switch off", "a MakerWorld print profile's import", "sliced files to the profile", "documents alone"), `tests/providers/cults3d.contract.test.ts` ("the import's switch off"), `tests/importQueueRoutes.test.ts`
   ("Include supporting files switch"), `tests/mcp.test.ts` ("Include supporting files switch") and
-  `tests/makerworldParametricSource.test.ts` ("a Grab import's site files", "resolveMakerworldSiteFilesUrl").
+  `tests/makerworldParametricSource.test.ts` ("a Grab import's site files", "resolveMakerworldSiteFilesUrl", "without
+  starting the cooloff").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says

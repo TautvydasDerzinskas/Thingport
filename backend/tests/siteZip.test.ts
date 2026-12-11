@@ -678,7 +678,7 @@ function serveProfileDesign(zip: Buffer, listed: (string | Record<string, unknow
 
 const RAW_ZIP_ASK = "modelType=all&type=download";
 
-async function importProfile(designId: string, extra: Record<string, unknown> = {}, profile = "") {
+async function profileImport(designId: string, extra: Record<string, unknown> = {}, profile = "") {
   const res = await request(app)
     .post("/api/import")
     .set(auth())
@@ -688,8 +688,17 @@ async function importProfile(designId: string, extra: Record<string, unknown> = 
       ...extra,
     });
   expect(res.status).toBe(200);
-  return (res.body.print?.id ?? res.body.id) as string;
+  return res.body as { id?: string; print?: { id: string }; skipped_files?: { name: string; reason: string }[] };
 }
+
+async function importProfile(designId: string, extra: Record<string, unknown> = {}, profile = "") {
+  const body = await profileImport(designId, extra, profile);
+  return (body.print?.id ?? body.id) as string;
+}
+
+/** What an import said it left out, and why. */
+const leftOut = (body: { skipped_files?: { name: string; reason: string }[] }) =>
+  (body.skipped_files ?? []).map((file) => [file.name, file.reason]);
 
 describe("a MakerWorld print profile's import", () => {
   const LISTED = ["keychain.stl", "README.md", "LICENSE.txt", "docs/guide.pdf"];
@@ -710,22 +719,58 @@ describe("a MakerWorld print profile's import", () => {
   }, 120000);
 
   it("asks nothing of the raw files with the import's switch off, nor with the admin's limit Off", async () => {
+    // Each file the design lists beside the profile is said left out, as the switch keeps none.
+    const listedOff = [
+      ["README.md", "off"],
+      ["LICENSE.txt", "off"],
+      ["docs/guide.pdf", "off"],
+    ];
     const off = serveProfileDesign(await rawZip(), LISTED);
-    const printId = await importProfile(off.designId, { include_supporting_files: false });
-    expect(await keptSiteFiles(printId)).toEqual([]);
+    const body = await profileImport(off.designId, { include_supporting_files: false });
+    expect(await keptSiteFiles((body.print?.id ?? body.id)!)).toEqual([]);
+    expect(leftOut(body)).toEqual(listedOff);
     expect(off.fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
 
     await setSiteFilesLimit("off");
     const limited = serveProfileDesign(await rawZip(), LISTED);
     // The switch can't keep what the admin's limit keeps none of.
-    await importProfile(limited.designId, { include_supporting_files: true });
+    expect(leftOut(await profileImport(limited.designId, { include_supporting_files: true }))).toEqual(listedOff);
     expect(limited.fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
   }, 120000);
 
+  it("leaves the raw files' sliced files to the profile, which is the model's print", async () => {
+    const zip = await zipOf({
+      "keychain.stl": stl("keychain"),
+      "keychain.gcode": Buffer.from("G28\n"),
+      ...SITE_EXTRAS,
+    });
+    const { designId } = serveProfileDesign(zip, [...LISTED, "keychain.gcode"]);
+    const printId = await importProfile(designId);
+    expect(await keptSiteFiles(printId)).toEqual(SITE_EXTRAS_KEPT);
+  }, 120000);
+
+  it("keeps a design whose raw files are documents alone, and gives them back", async () => {
+    const { designId } = serveProfileDesign(await zipOf({ ...SITE_EXTRAS }), LISTED.slice(1));
+    const printId = await importProfile(designId);
+    expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".3mf"]);
+    expect(await keptSiteFiles(printId)).toEqual(SITE_EXTRAS_KEPT);
+    expect(await stagedZips()).toEqual([]);
+
+    const kept = await prisma.printFile.findMany({ where: { printId, role: "SUPPORTING" } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    const res = await restore(printId);
+    expect(res.status).toBe(200);
+    expect({ restored: [...res.body.restored].toSorted(), left: res.body.left }).toEqual({
+      restored: kept.map((row) => row.id).toSorted(),
+      left: [],
+    });
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
   it("asks nothing of the raw files when the design lists only what the profile prints", async () => {
-    // A folder's name has no extension, and doesn't pass for a file worth keeping.
+    // A folder's name has no extension, and doesn't pass for a file worth keeping; a sliced file is another print.
     const folder = { modelName: "Models", isDir: true, children: [{ modelName: "keychain.stl", modelType: "stl" }] };
-    const { designId, fetched } = serveProfileDesign(await rawZip(), ["keychain.stl", folder]);
+    const { designId, fetched } = serveProfileDesign(await rawZip(), ["keychain.stl", "keychain.gcode.3mf", folder]);
     const printId = await importProfile(designId);
     expect(await keptSiteFiles(printId)).toEqual([]);
     expect(fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readRememberedChoice, rememberChoice, startingChoice } from "./supportingFilesChoice";
 
 function memoryStorage() {
@@ -41,5 +41,19 @@ describe("the import's Include supporting files switch", () => {
     };
     expect(() => rememberChoice(false, broken)).not.toThrow();
     expect(readRememberedChoice(broken)).toBeNull();
+  });
+
+  it("remembers nothing in a browser that denies storage altogether", () => {
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        throw new Error("denied");
+      },
+    });
+    try {
+      expect(() => rememberChoice(true)).not.toThrow();
+      expect(readRememberedChoice()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -33,6 +33,7 @@ import {
   makerworldInstanceTitles,
   makerworldMetaFromDesign,
   makerworldPageMetadata,
+  makerworldSiteFileList,
   resolveMakerworldCookie,
   resolveMakerworldDownloadUrl,
   type MakerworldProfileRef,
@@ -126,6 +127,8 @@ async function makerworldMetaFromExtension(url: string, body: ImportRequestBody)
     creator: author?.name ?? meta.creator,
     parametricSource,
     siteFilesZipUrl,
+    // An older Grab's list names its scripts alone, so it lists nothing here.
+    siteFilesListed: siteFilesZipUrl || !sentFileList ? null : makerworldSiteFileList(design),
     makerworldProfile: extensionProfile(url, body),
   };
 }

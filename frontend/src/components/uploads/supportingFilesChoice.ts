@@ -22,18 +22,19 @@ export function startingChoice(limit: SiteFilesLimit | null, remembered: boolean
 }
 
 /** The last choice made in this browser, or null for none, or storage that can't be read. */
-export function readRememberedChoice(storage: Pick<Storage, "getItem"> = window.localStorage): boolean | null {
+export function readRememberedChoice(storage?: Pick<Storage, "getItem">): boolean | null {
   try {
-    const value = storage.getItem(KEY);
+    // Inside the try: a browser that denies storage throws on reaching it.
+    const value = (storage ?? window.localStorage).getItem(KEY);
     return value === "1" ? true : value === "0" ? false : null;
   } catch {
     return null;
   }
 }
 
-export function rememberChoice(on: boolean, storage: Pick<Storage, "setItem"> = window.localStorage): void {
+export function rememberChoice(on: boolean, storage?: Pick<Storage, "setItem">): void {
   try {
-    storage.setItem(KEY, on ? "1" : "0");
+    (storage ?? window.localStorage).setItem(KEY, on ? "1" : "0");
   } catch {
     // A browser that keeps nothing starts from the admin's limit each time.
   }

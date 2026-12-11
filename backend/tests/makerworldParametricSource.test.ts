@@ -16,7 +16,11 @@ import {
   resolveMakerworldSourcesUrl,
   resolveMakerworldViaCloudApi,
 } from "../src/providers/makerworld/api";
-import { noteCaptchaChallenge, resetCaptchaCooloffForTest } from "../src/providers/makerworld/captcha";
+import {
+  makerworldCaptchaCooloffActive,
+  noteCaptchaChallenge,
+  resetCaptchaCooloffForTest,
+} from "../src/providers/makerworld/captcha";
 import { openImportResponse } from "../src/services/importService";
 
 // The shapes here are MakerWorld's own, taken from design-service answers: 831106 (a Parametric Model Maker
@@ -407,12 +411,22 @@ describe("resolveMakerworldSiteFilesUrl", () => {
     });
     const files = [
       { modelName: "bracket.stl", modelType: "stl" },
+      // The profile is the model's print: another's sliced file isn't kept beside it.
+      { modelName: "bracket.gcode.3mf", modelType: "" },
       scadFile("panel.scad", true),
       { modelName: "Models", isDir: true, children: [{ modelName: "bracket.3mf", modelType: "3mf" }] },
       { modelName: "Thumbs.db", modelType: "" },
     ];
     expect(await resolveMakerworldSiteFilesUrl("1", listing(files), undefined, "test-token")).toBeNull();
     expect(fetched).toHaveLength(0);
+  });
+
+  it("leaves them out on a CAPTCHA without starting the cooloff, as an optional request changes no state", async () => {
+    const fetched = mockCloud(designWithProfiles([]), () => jsonResponse(200, { captchaId: "challenge" }));
+    const files = [{ modelName: "Assembly.pdf", modelType: "" }];
+    expect(await resolveMakerworldSiteFilesUrl("1", listing(files), undefined, "test-token")).toBeNull();
+    expect(fetched).toHaveLength(1);
+    expect(makerworldCaptchaCooloffActive()).toBe(false);
   });
 
   it("asks nothing during the CAPTCHA cooloff, which a request would only extend", async () => {

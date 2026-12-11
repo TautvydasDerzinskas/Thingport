@@ -15,6 +15,7 @@ import {
   makerworldInstanceTitles,
   makerworldListsSiteFiles,
   makerworldMetaFromDesign,
+  makerworldSiteFileList,
 } from "./pageData";
 import { maybeSleep, sleep } from "../../utils/concurrency";
 import { HttpError } from "../../utils/fileUtils";
@@ -351,11 +352,15 @@ export async function fetchMakerworldPublicDesign(designId: string): Promise<Rec
   return result.data.id == null ? null : result.data;
 }
 
-/** A download request's JSON body, or null; a CAPTCHA, the daily limit and a rejected login are thrown. */
-function downloadReplyBody(result: { status: number; data: unknown } | null): Record<string, unknown> | null {
+/** A download request's JSON body, or null; a CAPTCHA, the daily limit and a rejected login are thrown. A CAPTCHA
+ *  starts the cooloff only where `note` says (an optional request changes no state). */
+function downloadReplyBody(
+  result: { status: number; data: unknown } | null,
+  { note = true } = {},
+): Record<string, unknown> | null {
   if (!result) return null;
   if (isCaptchaChallenge(result.data)) {
-    noteCaptchaChallenge();
+    if (note) noteCaptchaChallenge();
     throw new MakerworldCaptchaError();
   }
   if (isDownloadLimitReply(result.data)) throw new MakerworldDownloadLimitError();
@@ -368,10 +373,12 @@ async function fetchMakerworldRawFiles(
   designId: string,
   bearerToken: string,
   paceMs?: number,
+  { note = true } = {},
 ): Promise<{ url: string; filename: string | null } | null> {
   await maybeSleep(paceMs);
   const body = downloadReplyBody(
     await fetchCloudJson(`${DESIGN_API_BASE}/design/${designId}/model?modelType=all&type=download`, bearerToken),
+    { note },
   );
   const url = body && pickString(body, ["url"]);
   return body && url ? { url, filename: pickString(body, ["name"]) } : null;
@@ -389,10 +396,11 @@ export async function resolveMakerworldSourcesUrl(
   designId: string,
   bearerToken: string,
   paceMs?: number,
+  { note = true } = {},
 ): Promise<string | null> {
   if (makerworldCaptchaCooloffActive()) return null;
   try {
-    return (await fetchMakerworldRawFiles(designId, bearerToken, paceMs))?.url ?? null;
+    return (await fetchMakerworldRawFiles(designId, bearerToken, paceMs, { note }))?.url ?? null;
   } catch {
     return null;
   }
@@ -425,7 +433,8 @@ export async function resolveMakerworldParametricSource(
  * The zip of a design's raw files, for what an import of one of its print profiles keeps beside the profile's 3MF (Q11):
  * its documents, drawings and the like, read off `design`'s file list. The scripts' zip where it's fetched already, as
  * it's the same zip; otherwise only where the list names such a file, as it spends one of the account's daily downloads.
- * Best-effort, as resolveMakerworldSourcesUrl is, and asked nothing during the CAPTCHA cooloff.
+ * Best-effort, as resolveMakerworldSourcesUrl is, and asked nothing during the CAPTCHA cooloff, which a CAPTCHA it meets
+ * doesn't start.
  */
 export async function resolveMakerworldSiteFilesUrl(
   designId: string,
@@ -436,7 +445,8 @@ export async function resolveMakerworldSiteFilesUrl(
 ): Promise<string | null> {
   if (parametricSource?.zipUrl) return parametricSource.zipUrl;
   if (!makerworldListsSiteFiles(design)) return null;
-  return resolveMakerworldSourcesUrl(designId, bearerToken, paceMs);
+  // Optional, as a site's other files are: a CAPTCHA leaves them out, and changes no state (STORAGE_DEVELOPMENT.md).
+  return resolveMakerworldSourcesUrl(designId, bearerToken, paceMs, { note: false });
 }
 
 /** What a cloud API resolution fetches beside the profile's 3MF. `siteFiles`: the import keeps a site's other files, so
@@ -545,6 +555,7 @@ export async function resolveMakerworldViaCloudApi(
       author,
       parametricSource,
       siteFilesZipUrl,
+      siteFilesListed: siteFilesZipUrl ? null : makerworldSiteFileList(design),
       makerworldProfile: {
         instanceId,
         coverUrl: makerworldInstanceCover(design, instanceId),
