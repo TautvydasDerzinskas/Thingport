@@ -196,6 +196,61 @@ describe("MakerOnline model details", () => {
     expect(makeronlineDownloadPlan("281521", resolution, "url", null)).toHaveLength(1);
   });
 
+  it("asks a Grab that signs extras for them too, marked, and for none with the switch off", () => {
+    // Q11. With a profile, every model file but the script is an extra; without, what makes nothing on its own.
+    const files = [
+      ...DETAIL.files,
+      { key: "aa11bb", file_name: "scraper.scad" },
+      { key: "cc22dd", file_name: "guide.pdf" },
+    ];
+    const withProfile = makeronlineMetaFromDetail({ ...DETAIL, files });
+    const names = (plan: ReturnType<typeof makeronlineDownloadPlan>) =>
+      plan.map((request) => `${request.name}${request.extra ? " (extra)" : ""}`);
+    expect(names(makeronlineDownloadPlan("281521", withProfile, "url", null, { extras: true }))).toEqual([
+      "scraper.3mf",
+      "scraper.scad",
+      "Left Hand Version.stl (extra)",
+      "Right Hand Version.stl (extra)",
+      "guide.pdf (extra)",
+    ]);
+    expect(names(makeronlineDownloadPlan("281521", withProfile, "url", null, { extras: false }))).toEqual([
+      "scraper.3mf",
+      "scraper.scad",
+    ]);
+    const bare = makeronlineMetaFromDetail({ ...DETAIL, files, print_profiles: [] });
+    expect(names(makeronlineDownloadPlan("281521", bare, "url", null, { extras: true }))).toEqual([
+      "Left Hand Version.stl",
+      "Right Hand Version.stl",
+      "scraper.scad",
+      "guide.pdf (extra)",
+    ]);
+    expect(names(makeronlineDownloadPlan("281521", bare, "url", null, { extras: false }))).toEqual([
+      "Left Hand Version.stl",
+      "Right Hand Version.stl",
+      "scraper.scad",
+    ]);
+    // An older Grab's plan signs every file of a model without profiles as its own.
+    expect(names(makeronlineDownloadPlan("281521", bare, "url", null))).toEqual([
+      "Left Hand Version.stl",
+      "Right Hand Version.stl",
+      "scraper.scad",
+      "guide.pdf",
+    ]);
+  });
+
+  it("asks only for the extras named, for a model the library has", () => {
+    const files = [...DETAIL.files, { key: "cc22dd", file_name: "guide.pdf" }];
+    const resolution = makeronlineMetaFromDetail({ ...DETAIL, files });
+    const plan = makeronlineDownloadPlan("281521", resolution, "url", null, {
+      extras: true,
+      only: new Set(["guide.pdf"]),
+    });
+    expect(plan.map((request) => [request.name, request.extra ?? false])).toEqual([
+      ["scraper.3mf", false],
+      ["guide.pdf", true],
+    ]);
+  });
+
   it("gives null for a model that's gone, and sends no sign-in for details", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

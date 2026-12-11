@@ -14,6 +14,7 @@ import {
 import { HttpError } from "../../utils/fileUtils";
 import { MANIFESTS } from "../index.generated";
 import { siteHost } from "../names";
+import { getSiteFilesLimit, siteFilesLimitBytes } from "../../services/settingsService";
 
 // Imports waiting for Thingport Grab. MakerOnline hands out download links only to a page its anti-bot script runs on,
 // so an import that starts anywhere else (the app, the import queue, a sync) is parked here. Grab, on the next
@@ -33,17 +34,25 @@ export type GrabImportOptions = {
   categoryId?: string | null;
   tags?: string[];
   notes?: string | null;
+  /** The import's "Include supporting files" switch (Q11), for Grab to bring the model by; left out, Grab's own. */
+  includeSupportingFiles?: boolean | null;
+  /** A print profile the model has, named on the link queued: Grab's plan then asks for it, which the library has,
+   *  rather than the one it would pick, which a re-import would add (a restore of the model's files). */
+  profileId?: string | null;
 };
 
 /** Parks a MakerOnline model for Grab. The same link again keeps one entry, with the newest options. */
-export async function queueGrabImport(userId: string, url: string, options: GrabImportOptions = {}): Promise<void> {
-  if (!parseMakeronlineModelUrl(url)) throw new HttpError(400, `Not a ${NAME} model link`);
+export async function queueGrabImport(userId: string, link: string, options: GrabImportOptions = {}): Promise<void> {
+  const parsed = parseMakeronlineModelUrl(link);
+  if (!parsed) throw new HttpError(400, `Not a ${NAME} model link`);
+  const url = options.profileId ? makeronlineModelUrl(parsed.modelId, options.profileId) : link;
   const data = {
     scope: options.scope ?? "url",
     collectionId: options.collectionId ?? null,
     categoryId: options.categoryId ?? null,
     tags: options.tags ?? [],
     notes: options.notes ?? null,
+    includeSupportingFiles: options.includeSupportingFiles ?? null,
   };
   await prisma.grabImport.upsert({
     where: { userId_url: { userId, url } },
@@ -65,6 +74,7 @@ export async function queueGrabList(
       categoryId: body.category_id ?? null,
       tags: body.tags ?? [],
       notes: body.notes ?? null,
+      includeSupportingFiles: body.include_supporting_files ?? null,
     });
   }
   await notifyGrabImportsQueued(userId, body.model_ids.length, {
@@ -100,6 +110,8 @@ export type GrabImportOut = {
   scope: string;
   collection_id: string | null;
   attempts: number;
+  /** The import's switch, which Grab brings the model by; null where it was left to Grab. */
+  include_supporting_files: boolean | null;
 };
 
 export async function listGrabImports(userId: string): Promise<GrabImportOut[]> {
@@ -113,6 +125,7 @@ export async function listGrabImports(userId: string): Promise<GrabImportOut[]> 
     scope: row.scope,
     collection_id: row.collectionId,
     attempts: row.attempts,
+    include_supporting_files: row.includeSupportingFiles,
   }));
 }
 
@@ -154,16 +167,39 @@ export async function recordGrabImportFailure(row: GrabImport, error: string): P
   });
 }
 
-/** What Grab has to get signed for a model link: each picked print profile's 3MF, or the model's own files. */
+/** What Grab has to get signed for a model link: each picked print profile's 3MF, or the model's own files. `include`,
+ *  the import's switch, from a Grab that signs the model's extras (Q11): on, while the admin's limit isn't Off, they're
+ *  asked for too, and for a model the library has, only those of its kept site files that are gone; off, they're left
+ *  out. Left out, the plan is as an older Grab knows it. */
 export async function planMakeronlineDownloads(
+  userId: string,
   url: string,
   scope: MakeronlineProfileScope,
+  include?: boolean,
 ): Promise<{ title: string | null; requests: MakeronlineDownloadRequest[] }> {
   const parsed = parseMakeronlineModelUrl(url);
   if (!parsed) throw new HttpError(400, `Not a ${NAME} model link`);
   const resolved = await resolveMakeronlineModel(parsed.modelId);
   if (!resolved) throw new HttpError(404, `This ${NAME} model could not be found, or isn't public.`);
-  const requests = makeronlineDownloadPlan(parsed.modelId, resolved, scope, parsed.requestedProfileId);
+  const extras = include === undefined ? undefined : include && siteFilesLimitBytes(await getSiteFilesLimit()) > 0;
+  const only = extras ? await missingSiteFilesOf(userId, parsed.modelId) : undefined;
+  const requests = makeronlineDownloadPlan(parsed.modelId, resolved, scope, parsed.requestedProfileId, {
+    extras,
+    only: only ?? undefined,
+  });
   if (!requests.length) throw new HttpError(400, `This ${NAME} model has no files Thingport can import.`);
   return { title: resolved.meta.title ?? null, requests };
+}
+
+/** Where on the site the kept site files of the library's copy of a model were (PrintFile.importedFrom), those whose
+ *  files are gone; null for a model the library hasn't got. */
+async function missingSiteFilesOf(userId: string, modelId: string): Promise<Set<string> | null> {
+  const print = await prisma.print.findFirst({
+    where: { userId, sourceProvider: NAME_ID, sourceExternalId: modelId },
+    select: { files: true },
+  });
+  if (!print) return null;
+  const { missingSupportingIds } = await import("../../services/missingFilesService");
+  const missing = await missingSupportingIds(print.files);
+  return new Set(print.files.flatMap((row) => (missing.has(row.id) && row.importedFrom ? [row.importedFrom] : [])));
 }

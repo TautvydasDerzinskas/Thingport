@@ -7329,6 +7329,7 @@
       "missingHelp": "Sus entradas siguen ahí, pero los archivos ya no están en el almacenamiento: se borró una carpeta o se restauró el almacenamiento sin ellos. Restaurar vuelve a descargar los que dio el sitio del modelo; Quitar entradas quita las entradas. Descargar todo los omite.",
       "missingHelpOthers": "Sus entradas siguen ahí, pero los archivos ya no están en el almacenamiento: se borró una carpeta o se restauró el almacenamiento sin ellos. Descargar todo los omite.",
       "restoreZipHelp": "{{site}} los da en el ZIP del modelo, así que restaurar lo vuelve a descargar, y el sitio puede contarlo en tus descargas del día.",
+      "restoreGrabHelp": "{{site}} solo entrega sus archivos a Thingport Grab, así que restaurar espera a la próxima visita de Grab a {{site}}.",
       "restore": "Restaurar",
       "restoreFrom": "Restaurar desde {{site}}",
       "restoring": "Restaurando…",
@@ -7341,7 +7342,8 @@
       "keptMissing": "Conservadas para la reparación de la biblioteca: {{count}}",
       "restored": "Archivos restaurados: {{count}}",
       "notRestored": "Sin restaurar ({{reason}}): {{names}}",
-      "nothingToRestore": "No queda nada que restaurar"
+      "nothingToRestore": "No queda nada que restaurar",
+      "restoreWaiting": "Espera a Thingport Grab: abre {{site}} en un navegador con Grab y los archivos volverán"
     },
     "customizer": {
       "title": "Personalizando {{model}}",

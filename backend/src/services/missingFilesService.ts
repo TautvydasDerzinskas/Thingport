@@ -59,7 +59,8 @@ export type BrokenModel = {
 export type MissingSupporting = {
   id: string;
   provider: string | null;
-  /** From a site that lists its files: a restore of many models asks for them. */
+  /** From a site that lists its files: a restore of many models asks for them; or from one whose links only Thingport
+   *  Grab gets, which that restore parks for Grab's next visit there. */
   restorable: string[];
   /** From a site's zip: restored from the model's page only, as each costs the zip's download again. */
   fromZip: string[];
@@ -119,7 +120,7 @@ export function filesStoodOn(plates: PlateFile[], files: readonly KeptFile[]): P
     .map((file) => ({ storagePath: file.storagePath, sourcePath: null }));
 }
 
-export type SiteFilesRestore = "listed" | "zip";
+export type SiteFilesRestore = "listed" | "zip" | "grab";
 
 /** How a model's site files come back, by where it came from; null for an upload, or a site that keeps none. */
 export function siteFilesRestoreOf(provider: string | null): SiteFilesRestore | null {
@@ -256,7 +257,7 @@ export async function scanMissingFiles(userId: string): Promise<MissingFilesScan
     supporting.push({
       id: print.id,
       provider: print.sourceProvider,
-      restorable: gone.filter((row) => from(row) === "listed").map((row) => row.id),
+      restorable: gone.filter((row) => from(row) === "listed" || from(row) === "grab").map((row) => row.id),
       fromZip: gone.filter((row) => from(row) === "zip").map((row) => row.id),
       lost: gone.filter((row) => from(row) === null).map((row) => row.id),
     });

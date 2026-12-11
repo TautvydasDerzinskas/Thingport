@@ -156,15 +156,17 @@ async function printAfterMissing(
 }
 
 /** Fetches the model's missing site files again from the site that gave them, into their entries
- *  (siteFilesRestore.restoreMissingSiteFiles), and answers the model with what was restored and what was left. */
+ *  (siteFilesRestore.restoreMissingSiteFiles), and answers the model with what was restored and what was left;
+ *  `waiting` where they come with Thingport Grab's next visit to the site instead. */
 router.post(
   "/print/:id/files/missing/restore",
   asyncHandler(async (req, res) => {
     const { file_ids } = parseBody(missingSchema, req.body ?? {});
-    const { restored, left } = await restoreMissingSiteFiles(req.userId!, req.params.id, file_ids);
+    const { restored, left, waiting } = await restoreMissingSiteFiles(req.userId!, req.params.id, file_ids);
     res.json({
       restored,
       left: left.map(({ name, reason, size }) => ({ name, reason, size: listedSize(size) })),
+      ...(waiting ? { waiting: true } : {}),
       ...(await printAfterMissing(req.userId!, req.params.id)),
     });
   }),

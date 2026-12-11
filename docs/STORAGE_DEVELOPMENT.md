@@ -103,6 +103,23 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   starting the cooloff", "a new Grab's list in its folders"), and in Grab by `background/importJobs.test.ts` ("the
   Include supporting files switch"), `content/panels/single.test.ts` ("the Include supporting files switch") and
   `providers/makerworld/pageData.test.ts` ("keeps a site's other files").
+- **A site whose files only Grab gets keeps its extras through Grab, and never waits on them.** MakerOnline's import has
+  the session an import keeps a site's other files with (`importCustom`). Its plan asks for the model's extras
+  (`isMakeronlineExtra`: with print profiles every file but the script, without them what makes nothing on its own)
+  only when the request carries the switch, on, while the admin's limit isn't Off, marked `extra`; for a model the
+  library has, only those of its kept site files that are gone. Grab signs them after the model's own files, with no
+  puzzle, within 15 s each and 60 s in all, up to the first it can't get, and an import never fails on one: what it
+  didn't sign is listed as `fetch`, or `off` with the switch off. A model waiting for Grab keeps the switch it was
+  queued with (`GrabImport.includeSupportingFiles`), which wins over Grab's own; MakerWorld's puzzle-waiting imports
+  too. A restore of them (`SITE_FILES_RESTORE` "grab") parks the model for Grab under a print profile it has, so the
+  visit adds none, answering `waiting`. Whatever Grab then brings of a model the library has, extras and files of its
+  own on MakerOnline's hosts, fills those of its kept site files that are gone (`restoreOfferedSiteFiles`), after its
+  plates, and counts as no import. A restore of the library's parks each such model, said once per site. An extra's
+  link off MakerOnline's hosts is never fetched. Pinned by `tests/providers/makeronline.contract.test.ts` ("the model's
+  extras (Q11)"), `tests/makeronlineApi.test.ts` ("asks a Grab that signs extras", "only for the extras named"),
+  `tests/makeronlineImport.test.ts` ("MakerOnline's extras (Q11)"), `tests/makerworldGrabHandover.test.ts` ("by the
+  Include supporting files switch of the import the CAPTCHA stopped"), and in Grab by
+  `providers/makeronline/background.test.ts` and `providers/makeronline/signInPage.test.ts` ("within time limits").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says

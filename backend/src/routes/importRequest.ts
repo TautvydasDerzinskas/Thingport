@@ -4,6 +4,19 @@ import { z } from "zod";
 import { assertUrlProviderEnabled } from "../services/providerSettingsService";
 import { normalizeImportUrl } from "../utils/urlUtils";
 
+/** MakerOnline's files as Grab signed them; `extra` marks one of the model's extras, signed only where the import keeps
+ *  them (Q11). */
+export const resolvedFilesSchema = z
+  .array(
+    z.object({
+      url: z.string().url(),
+      name: z.string().max(500),
+      profile_id: z.string().nullable().optional(),
+      extra: z.boolean().optional(),
+    }),
+  )
+  .max(200);
+
 export const importRequestSchema = z.object({
   url: z.string(),
   title: z.string().nullable().optional(),
@@ -17,11 +30,7 @@ export const importRequestSchema = z.object({
   resolved_download_url: z.string().nullable().optional(),
   resolved_instance_id: z.string().nullable().optional(),
   // MakerOnline's files, their links signed by Thingport Grab on the site's own page.
-  resolved_files: z
-    .array(z.object({ url: z.string().url(), name: z.string().max(500), profile_id: z.string().nullable().optional() }))
-    .max(200)
-    .nullable()
-    .optional(),
+  resolved_files: resolvedFilesSchema.nullable().optional(),
   makerworld_design: z.record(z.unknown()).nullable().optional(),
   // A Thingiverse Thing Thingport Grab read in the user's tab, where the API won't show it to the instance (NSFW).
   thingiverse_thing: z.record(z.unknown()).nullable().optional(),

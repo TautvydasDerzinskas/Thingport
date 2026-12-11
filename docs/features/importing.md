@@ -82,7 +82,12 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   **Creality Cloud**, **eufyMake**, **Snapmaker Space**, **VoxelShare** and **QIDI Maker**, they're what a profile's zip
   holds beside its plate (eufyMake's, VoxelShare's and QIDI Maker's profiles are one 3MF each), what a model without
   profiles lists or zips beside its design, Snapmaker Space's documents and VoxelShare's listed files; a profile added
-  later to a model you have brings its own, within what's left of the limit beside the files the model keeps. On
+  later to a model you have brings its own, within what's left of the limit beside the files the model keeps.
+  **MakerOnline** hands its files only to Thingport Grab, so its extras come when Grab signs them: everything the model
+  lists beside a profile but its script, or beside a model without profiles what makes nothing on its own (a guide, a
+  picture). Grab signs them after the model's own files, within 15 seconds each and a minute in all, showing no puzzle
+  for them; one it doesn't sign is listed as not kept. Only a Grab version with the switch signs them, and an import
+  that waits for Grab keeps the switch it was started with. On
   NexPrint, Creality Cloud, Snapmaker Space and MakerOnline, a profile of only a G-code imports with it as its plate. Where a site hands over a model's files in one
   archive (a `.zip`, `.tar`, `.tar.gz` or `.tgz`), it's opened when it holds the design; a `.7z` or `.rar` is kept as a
   file. A zip from one of those seven with no model or laser file in it still imports when it holds a CAD, sliced or

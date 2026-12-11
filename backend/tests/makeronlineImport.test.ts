@@ -3,13 +3,15 @@ import path from "node:path";
 
 // MakerOnline's own resolution is beside the point here: this is about which of the files Grab signed reach the
 // model, and what each one reaches it as.
+// The model's files as its page lists them, for the extras the import keeps or lists as not come.
+const page = vi.hoisted(() => ({ modelFiles: [] as { key: string; name: string }[] }));
 vi.mock("../src/providers/makeronline/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/providers/makeronline/api")>()),
   resolveMakeronlineModel: async () => ({
     meta: { title: "Cable box" },
     galleryImages: [],
     profiles: [{ id: "77", title: "0.4 nozzle" }],
-    modelFiles: [],
+    modelFiles: page.modelFiles,
   }),
 }));
 
@@ -32,6 +34,8 @@ function stubKit(unpacked: Record<string, string[]>, { filesMissing = false } = 
   const createPrint = vi.fn<PipelineKit["createPrint"]>(async () => ({}) as ImportResult);
   const addProfiles = vi.fn<PipelineKit["addProfiles"]>(async () => ({}) as ImportResult);
   const replaceFiles = vi.fn<PipelineKit["replaceFiles"]>(async () => ({}) as ImportResult);
+  const offerFiles = vi.fn<PipelineKit["offerFiles"]>();
+  const restoreSiteFiles = vi.fn<PipelineKit["restoreSiteFiles"]>(async () => undefined);
   const downloadSignedFile = async (
     file: { url: string; name: string },
     _isFileHost?: unknown,
@@ -59,13 +63,15 @@ function stubKit(unpacked: Record<string, string[]>, { filesMissing = false } = 
     createPrint,
     addProfiles,
     replaceFiles,
+    offerFiles,
+    restoreSiteFiles,
     filesMissing: async () => filesMissing,
     profileDetails: () => ({ titles: {}, covers: {} }),
   } as unknown as PipelineKit;
-  return { kit, createPrint, addProfiles, replaceFiles };
+  return { kit, createPrint, addProfiles, replaceFiles, offerFiles, restoreSiteFiles };
 }
 
-const signed = (files: { name: string; profile_id: string | null }[]) => ({
+const signed = (files: { name: string; profile_id: string | null; extra?: boolean }[]) => ({
   url: "https://www.makeronline.com/en/model/38684",
   resolved_files: files.map((file) => ({ url: `https://www.makeronline.com/dl/${file.name}`, ...file })),
 });
@@ -209,5 +215,142 @@ describe("MakerOnline's signed files", () => {
       ["cable-box-draft.3mf", "78"],
       ["cable-box.scad", null],
     ]);
+  });
+});
+
+describe("MakerOnline's extras (Q11)", () => {
+  const listing = (...names: string[]) => names.map((name, index) => ({ key: `k${index}`, name }));
+  const existing = {
+    print: { id: "print-1", userId: "user-1", sourceExternalId: SOURCE.externalId },
+    plates: [{ sourceInstanceId: "77" }],
+  };
+
+  it("offers the extras Grab signed to the import's session, never as the model's files", async () => {
+    page.modelFiles = listing("cable-box.stl", "guide.pdf", "cable-box.scad");
+    const { kit, createPrint, offerFiles } = stubKit({
+      "profile-77.3mf": ["cable-box.3mf"],
+      "guide.pdf": ["guide.pdf"],
+    });
+
+    await makeronlineImport.importModel(
+      "user-1",
+      SOURCE,
+      signed([
+        { name: "profile-77.3mf", profile_id: "77" },
+        { name: "guide.pdf", profile_id: null, extra: true },
+      ]) as never,
+      kit,
+    );
+
+    expect(createPrint.mock.calls[0][4].map((input) => input.filename)).toEqual(["cable-box.3mf"]);
+    // With a profile every file of the model but its script is an extra: what Grab didn't sign is listed as not come.
+    const offered = offerFiles.mock.calls[0][0];
+    expect(offered.map((file) => [file.name, typeof file.url === "string" ? file.url : "unsigned"])).toEqual([
+      ["guide.pdf", "https://www.makeronline.com/dl/guide.pdf"],
+      ["cable-box.stl", "unsigned"],
+    ]);
+    const unsigned = offered[1].url as Exclude<(typeof offered)[number]["url"], string>;
+    expect(await unsigned([offered[1]], { signal: new AbortController().signal })).toEqual(new Map());
+  });
+
+  it("leaves a model's own files to the kit, as an older Grab signs every one of them", async () => {
+    page.modelFiles = listing("cable-box.stl", "guide.pdf");
+    const { kit, createPrint, offerFiles } = stubKit({ "cable-box.stl": ["cable-box.stl"] });
+
+    await makeronlineImport.importModel(
+      "user-1",
+      SOURCE,
+      signed([
+        { name: "cable-box.stl", profile_id: null },
+        { name: "guide.pdf", profile_id: null },
+      ]) as never,
+      kit,
+    );
+
+    // The guide came unmarked, so the kit offers it as it does a design's other listed files (downloadListedFiles).
+    expect(createPrint.mock.calls[0][4].map((input) => input.filename)).toEqual(["cable-box.stl"]);
+    expect(offerFiles.mock.calls[0][0]).toEqual([]);
+  });
+
+  it("puts the extras of a model in the library back into their entries, adding no plate, as no import", async () => {
+    page.modelFiles = listing("guide.pdf");
+    const { kit, addProfiles, replaceFiles, restoreSiteFiles } = stubKit({ "profile-77.3mf": ["cable-box.3mf"] });
+
+    const result = await makeronlineImport.addToExisting(
+      existing as never,
+      signed([
+        { name: "profile-77.3mf", profile_id: "77" },
+        { name: "guide.pdf", profile_id: null, extra: true },
+      ]) as never,
+      kit,
+    );
+
+    expect(restoreSiteFiles).toHaveBeenCalledWith(existing, [
+      { name: "guide.pdf", url: "https://www.makeronline.com/dl/guide.pdf" },
+    ]);
+    expect(addProfiles).not.toHaveBeenCalled();
+    expect(replaceFiles).not.toHaveBeenCalled();
+    // A restore of the model's files: no new model, nor a profile added to it.
+    expect(result.alreadyImported).toBe(true);
+  });
+
+  it("restores the extras after the plates of a model whose files are all gone", async () => {
+    page.modelFiles = listing("guide.pdf");
+    const { kit, replaceFiles, restoreSiteFiles } = stubKit(
+      { "profile-77.3mf": ["cable-box.3mf"] },
+      { filesMissing: true },
+    );
+    const order: string[] = [];
+    replaceFiles.mockImplementation(async () => (order.push("plates"), {}) as ImportResult);
+    restoreSiteFiles.mockImplementation(async () => void order.push("extras"));
+
+    await makeronlineImport.addToExisting(
+      existing as never,
+      signed([
+        { name: "profile-77.3mf", profile_id: "77" },
+        { name: "guide.pdf", profile_id: null, extra: true },
+      ]) as never,
+      kit,
+    );
+
+    expect(replaceFiles.mock.calls[0][1].map((input) => input.filename)).toEqual(["cable-box.3mf"]);
+    expect(order).toEqual(["plates", "extras"]);
+  });
+
+  it("puts back a gone file of the model's own an older Grab signs, a G-code kept beside its mesh", async () => {
+    page.modelFiles = listing("cable-box.stl", "cable-box.gcode");
+    const { kit, restoreSiteFiles } = stubKit({});
+
+    await makeronlineImport.addToExisting(
+      { ...existing, plates: [{ sourceInstanceId: null }] } as never,
+      signed([
+        { name: "cable-box.stl", profile_id: null },
+        { name: "cable-box.gcode", profile_id: null },
+      ]) as never,
+      kit,
+    );
+
+    // Only those of them that are gone come back (siteFilesRestore.ts's session asks for no other).
+    expect(restoreSiteFiles.mock.calls[0][1].map((file) => file.name)).toEqual(["cable-box.stl", "cable-box.gcode"]);
+  });
+
+  it("takes no extra from a link off MakerOnline's hosts: it's listed as not come, and restores nothing", async () => {
+    page.modelFiles = listing("guide.pdf");
+    const elsewhere = { url: "https://evil.example.com/guide.pdf", name: "guide.pdf", profile_id: null, extra: true };
+    const { kit, offerFiles, restoreSiteFiles } = stubKit({ "profile-77.3mf": ["cable-box.3mf"] });
+    const body = {
+      url: "https://www.makeronline.com/en/model/38684",
+      resolved_files: [
+        { url: "https://www.makeronline.com/dl/profile-77.3mf", name: "profile-77.3mf", profile_id: "77" },
+        elsewhere,
+      ],
+    };
+
+    await makeronlineImport.importModel("user-1", SOURCE, body as never, kit);
+    const [offered] = offerFiles.mock.calls[0][0];
+    expect([offered.name, typeof offered.url]).toEqual(["guide.pdf", "function"]);
+
+    await makeronlineImport.addToExisting(existing as never, body as never, kit);
+    expect(restoreSiteFiles).not.toHaveBeenCalled();
   });
 });

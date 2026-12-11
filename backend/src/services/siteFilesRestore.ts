@@ -1,11 +1,12 @@
 import type { PrintFile } from "@prisma/client";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
-import { disposeSiteFiles, type SkippedFile } from "../import/siteFiles";
+import { disposeSiteFiles, SiteFilesSession, type OfferedFile, type SkippedFile } from "../import/siteFiles";
 import { withModel } from "../modelFiles/lane";
 import { PENDING_STORAGE_PATH, withPlace } from "../modelFiles/pending";
 import { standAloneFiles } from "../modelFiles/standAlone";
-import { isProviderId, type ProviderId } from "../providers/index.generated";
+import { isProviderId } from "../providers/index.generated";
+import { PROVIDERS } from "../providers/registry";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
 import { HttpError } from "../utils/fileUtils";
 import { fetchSiteFilesAgain } from "./importService";
@@ -38,7 +39,17 @@ export type RestoreOutcome = {
   /** What the site's signer threw otherwise, as a sign-in it turned down, so no links came for the files; or what it
    *  said to one of the model's profiles asked for after the first, which ended the asking. */
   refused?: unknown;
+  /** The files wait for Thingport Grab's next visit to the site, whose links only it can get ("grab"). */
+  waiting?: boolean;
 };
+
+/** The wanted files fetched again (`asked`, by where each was on the site; `own`, those that come whatever the limit),
+ *  up to `limitBytes`; or "waiting" where they come only with Grab, which has been asked to bring them. */
+type SiteFilesFetch = (
+  asked: ReadonlySet<string>,
+  limitBytes: number,
+  own: ReadonlySet<string>,
+) => Promise<Awaited<ReturnType<typeof fetchSiteFilesAgain>> | "waiting">;
 
 /**
  * Fetches the model's missing site files again and stores each into its entry, which keeps its id, name and folder:
@@ -80,19 +91,71 @@ export async function restoreMissingSiteFiles(
     );
     if (!wanted.length) return { restored: [], left: [] };
     await assertUrlProviderEnabled(url);
-    return await restoreWanted(
-      userId,
-      printId,
-      {
-        provider: print.sourceProvider,
-        sourceExternalId: print.sourceExternalId,
-        url,
-        files: print.files,
-        plates: print.plates,
+    const provider = print.sourceProvider;
+    const externalId = print.sourceExternalId;
+    // A site whose links only Grab can get: the model waits for its next visit there, which brings these files.
+    const grab = PROVIDERS[provider].grabQueue;
+    const fetch: SiteFilesFetch =
+      restore === "grab" && grab
+        ? async () => {
+            // Under a profile it has, so the visit adds none it hasn't: only these files come back.
+            const profileId = print.plates.find((plate) => plate.sourceInstanceId)?.sourceInstanceId ?? null;
+            await grab.queue(userId, url, { includeSupportingFiles: true, profileId });
+            return "waiting";
+          }
+        : (places, limitBytes, own) =>
+            fetchSiteFilesAgain(
+              userId,
+              { provider, externalId, url },
+              places,
+              limitBytes,
+              own,
+              // Its profiles, in its plates' order: each brought its own other files.
+              [...new Set(print.plates.flatMap((plate) => plate.sourceInstanceId ?? []))],
+            );
+    return await restoreWanted(userId, printId, print, missing, wanted, fetch);
+  } finally {
+    restoring.delete(printId);
+  }
+}
+
+/**
+ * The model's kept site files that are gone put back into their entries from `offered`, the links Grab signed for them
+ * (PipelineKit.restoreSiteFiles), as restoreMissingSiteFiles puts them back. Skipped while a restore of the model is
+ * under way. True when any came back; never throws, as the import that brought them is done either way.
+ */
+export async function restoreOfferedSiteFiles(
+  userId: string,
+  printId: string,
+  offered: readonly OfferedFile[],
+): Promise<boolean> {
+  if (restoring.has(printId)) return false;
+  restoring.add(printId);
+  try {
+    const print = await prisma.print.findFirst({
+      where: { id: printId, userId },
+      select: {
+        files: true,
+        plates: { select: { filename: true, sourceInstanceId: true }, orderBy: { position: "asc" } },
       },
-      missing,
-      wanted,
-    );
+    });
+    if (!print) return false;
+    const missing = await missingSupportingIds(print.files);
+    const wanted = print.files.filter((row) => missing.has(row.id) && row.importedFrom !== null);
+    if (!wanted.length) return false;
+    const outcome = await restoreWanted(userId, printId, print, missing, wanted, async (asked, limitBytes, own) => {
+      const session = new SiteFilesSession(limitBytes, { only: asked, own });
+      session.offer(offered);
+      try {
+        return await session.collect();
+      } finally {
+        await session.dispose();
+      }
+    });
+    return outcome.restored.length > 0;
+  } catch (error) {
+    log.warn("couldn't restore a model's site files from the links Grab brought", { print: printId, error });
+    return false;
   } finally {
     restoring.delete(printId);
   }
@@ -112,15 +175,10 @@ export function restoreFailureOf(error: unknown): RestoreFailure | null {
 async function restoreWanted(
   userId: string,
   printId: string,
-  print: {
-    provider: ProviderId;
-    sourceExternalId: string;
-    url: string;
-    files: PrintFile[];
-    plates: { filename: string; sourceInstanceId: string | null }[];
-  },
+  print: { files: PrintFile[]; plates: { filename: string }[] },
   missing: ReadonlySet<string>,
   wanted: readonly PrintFile[],
+  fetch: SiteFilesFetch,
 ): Promise<RestoreOutcome> {
   // A design with no mesh or laser file brought its CAD files as the model's own (K3), whatever the limit: from its zip
   // (importService's cadBeside) or as its site lists them. With one, they were the site's other files, within it.
@@ -136,15 +194,12 @@ async function restoreWanted(
   const asking = fits ? wanted : wanted.filter((row) => own.has(row.id));
   if (!asking.length) return { restored: [], left: outside };
 
-  const fetched = await fetchSiteFilesAgain(
-    userId,
-    { provider: print.provider, externalId: print.sourceExternalId, url: print.url },
+  const fetched = await fetch(
     new Set(asking.map((row) => row.importedFrom!)),
     Math.max(left, 0),
     new Set(asking.filter((row) => own.has(row.id)).map((row) => row.importedFrom!)),
-    // Its profiles, in its plates' order: each brought its own other files.
-    [...new Set(print.plates.flatMap((plate) => plate.sourceInstanceId ?? []))],
   );
+  if (fetched === "waiting") return { restored: [], left: outside, waiting: true };
   const restored: string[] = [];
   try {
     await withModel(printId, "restore-site-files", async (lane) => {

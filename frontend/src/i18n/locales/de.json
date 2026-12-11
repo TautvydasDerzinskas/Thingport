@@ -7076,6 +7076,7 @@
       "missingHelp": "Ihre Einträge sind noch da, die Dateien aber nicht mehr im Speicher: Ein Ordner wurde gelöscht oder der Speicher ohne sie wiederhergestellt. „Wiederherstellen“ holt die, die die Website des Modells geliefert hat, erneut; „Einträge entfernen“ entfernt die Einträge. „Alles herunterladen“ lässt sie aus.",
       "missingHelpOthers": "Ihre Einträge sind noch da, die Dateien aber nicht mehr im Speicher: Ein Ordner wurde gelöscht oder der Speicher ohne sie wiederhergestellt. „Alles herunterladen“ lässt sie aus.",
       "restoreZipHelp": "{{site}} liefert sie im ZIP des Modells, daher lädt eine Wiederherstellung es erneut herunter – die Website kann das auf deine Downloads des Tages anrechnen.",
+      "restoreGrabHelp": "{{site}} gibt seine Dateien nur an Thingport Grab heraus, daher wartet eine Wiederherstellung auf Grabs nächsten Besuch auf {{site}}.",
       "restore": "Wiederherstellen",
       "restoreFrom": "Von {{site}} wiederherstellen",
       "restoring": "Wird wiederhergestellt…",
@@ -7088,7 +7089,8 @@
       "keptMissing": "Für die Bibliotheksreparatur behalten: {{count}}",
       "restored": "Dateien wiederhergestellt: {{count}}",
       "notRestored": "Nicht wiederhergestellt ({{reason}}): {{names}}",
-      "nothingToRestore": "Nichts mehr wiederherzustellen"
+      "nothingToRestore": "Nichts mehr wiederherzustellen",
+      "restoreWaiting": "Wartet auf Thingport Grab: Öffne {{site}} in einem Browser mit Grab, dann kommen die Dateien zurück"
     },
     "customizer": {
       "title": "{{model}} anpassen",

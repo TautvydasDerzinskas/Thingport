@@ -11,8 +11,10 @@ import {
   type ContentKind,
   type ModelFileRole,
   type Print,
+  type SiteFilesRestore,
 } from "../../api/prints";
 import type { SkipReason } from "../../api/imports";
+import { isProviderId, MANIFESTS } from "../../providers/index.generated";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { newLocalId } from "../../utils/localId";
@@ -65,12 +67,15 @@ const REASON_KEY: Record<SkipReason, string> = {
   fetch: "fetch",
 };
 
-/** The toast after a restore of missing files: how many came back, and which didn't, grouped by why. */
+/** The toast after a restore of missing files: how many came back, or that they wait for Thingport Grab's next visit to
+ *  `site`, and which didn't, grouped by why. */
 export function restoredToastText(
-  answer: { restored: readonly string[]; left: readonly { name: string; reason: SkipReason }[] },
+  answer: { restored: readonly string[]; left: readonly { name: string; reason: SkipReason }[]; waiting?: boolean },
   t: (key: string, options?: Record<string, unknown>) => string,
-): { message: string; severity: "success" | "warning" | "error" } {
+  site: string | null = null,
+): { message: string; severity: "success" | "info" | "warning" | "error" } {
   const parts: string[] = [];
+  if (answer.waiting) parts.push(t("models:supporting.restoreWaiting", { site: site ?? "" }));
   if (answer.restored.length) parts.push(t("models:supporting.restored", { count: answer.restored.length }));
   const byReason = new Map<SkipReason, string[]>();
   for (const file of answer.left) byReason.set(file.reason, [...(byReason.get(file.reason) ?? []), file.name]);
@@ -83,10 +88,9 @@ export function restoredToastText(
     );
   }
   if (!parts.length) return { message: t("models:supporting.nothingToRestore"), severity: "success" };
-  return {
-    message: parts.join(". "),
-    severity: answer.left.length === 0 ? "success" : answer.restored.length ? "warning" : "error",
-  };
+  const severity =
+    answer.left.length === 0 ? "success" : answer.restored.length || answer.waiting ? "warning" : "error";
+  return { message: parts.join(". "), severity: answer.waiting && severity === "success" ? "info" : severity };
 }
 
 /** The model as a saved change left it: the server's answer, or read again when the answer couldn't carry it. */
@@ -314,7 +318,7 @@ export function eachOutcomeKnown(results: readonly AddedFileResult[]): boolean {
 /** A missing file's menu, for its owner: fetching it again where its site can give it, or removing its entry. */
 export function missingActions(
   actions: Pick<ReturnType<typeof useModelFileActions>, "restoreMissing" | "removeMissing">,
-  item: { key: string; name: string; restore?: "listed" | "zip" },
+  item: { key: string; name: string; restore?: SiteFilesRestore },
 ): { onRestore?: () => void; onRemove: () => void } {
   return {
     onRestore: item.restore ? () => void actions.restoreMissing([item.key]) : undefined,
@@ -471,7 +475,9 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
       try {
         const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
         // What came back is known even when the model can't be read after it, which is said on its own.
-        showToast({ ...restoredToastText(answer, t), keep: true });
+        const provider = print.source_provider;
+        const site = provider && isProviderId(provider) ? MANIFESTS[provider].name : null;
+        showToast({ ...restoredToastText(answer, t, site), keep: true });
         await modelAfter(print.id, answer).then(onUpdated, failed);
       } catch (error) {
         // A restore the gateway gave up waiting for goes on, so what's back already is shown.
@@ -481,7 +487,7 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
         setMissingBusy(null);
       }
     },
-    [missingBusy, print.id, onUpdated, showToast, t, failed],
+    [missingBusy, print.id, print.source_provider, onUpdated, showToast, t, failed],
   );
 
   /** Removes the entries of the missing files `fileIds` names (one is `name`), else of every missing one, once the

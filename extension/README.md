@@ -491,7 +491,11 @@ On an instance that has it, the import panel's **Include supporting files** box 
 the model (instructions, documents, drawings, pictures not in its gallery), up to your admin's limit, or none. It
 starts on, or as you last left it, and Grab sends that choice with every import it makes, collections and queued
 links included. On MakerWorld a print profile's file carries none of them, so with the box on an import may use one
-of the day's MakerWorld downloads for the design's other files. When your admin keeps none, the box is off and says so.
+of the day's MakerWorld downloads for the design's other files. On MakerOnline, Grab signs those files too, after the
+model's own, within 15 seconds each and a minute in all, never showing a puzzle for them; one it doesn't get is left
+out. A model waiting on the instance comes with the box as it was when the import was started there, and a restore of
+a model's missing files from its page waits for your next visit to makeronline.com. When your admin keeps none, the box
+is off and says so.
 
 ### Synced collections
 
