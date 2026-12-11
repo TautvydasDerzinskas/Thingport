@@ -48,8 +48,9 @@ describe("updateStatus", () => {
     });
   });
 
-  it("compares the half GitHub knows a build of when it knows only one", () => {
-    expect(updateStatus(split({ latest_frontend_sha: null }), "front")).toEqual({ kind: "up-to-date" });
+  it("fails a check GitHub answered for one half only, unless that half is behind", () => {
+    expect(updateStatus(split({ latest_frontend_sha: null }), "front")).toEqual({ kind: "error" });
+    expect(updateStatus(split({ latest_backend_sha: null }), "front")).toEqual({ kind: "error" });
     expect(updateStatus(split({ latest_backend_sha: "newer", latest_frontend_sha: null }), "front")).toEqual({
       kind: "outdated",
       parts: ["backend"],

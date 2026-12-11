@@ -50,11 +50,14 @@ export function updateStatus(check: VersionCheck, frontendSha: string | null): S
       : { kind: "up-to-date" };
   }
   if (!check.backend_sha || !frontendSha) return { kind: "unknown" };
-  if (check.latest_backend_sha == null && check.latest_frontend_sha == null) return { kind: "error" };
   const parts: Part[] = [];
   if (newer(check.latest_backend_sha, check.backend_sha)) parts.push("backend");
   if (newer(check.latest_frontend_sha, frontendSha)) parts.push("frontend");
-  return parts.length ? { kind: "outdated", parts } : { kind: "up-to-date" };
+  if (parts.length) return { kind: "outdated", parts };
+  // Up to date only when both halves were checked: the one GitHub didn't answer for may be behind.
+  return check.latest_backend_sha == null || check.latest_frontend_sha == null
+    ? { kind: "error" }
+    : { kind: "up-to-date" };
 }
 
 /** "Running Thingport 1.10.0", or each half's version when two containers run different ones. */
