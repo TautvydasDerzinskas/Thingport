@@ -8724,6 +8724,8 @@
       "recent": "Нещодавні",
       "notes": "Нотатки",
       "addNotes": "Додати нотатки",
+      "tags": "Мітки",
+      "addTags": "Додати теги",
       "empty": "Записів про друк ще немає.",
       "copyCount_one": "{{count}} копія",
       "copyCount_few": "{{count}} копії",

@@ -450,6 +450,7 @@ const printRecordSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/)
     .nullish(),
   notes: z.string().trim().max(5000).default(""),
+  tags: z.array(z.string().max(100)).max(50).default([]).transform(normalizeTags),
 });
 
 /** The printers and filaments of the user's latest records, newest first, for the record dialog to offer again. */

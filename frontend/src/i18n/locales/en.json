@@ -8068,6 +8068,8 @@
       "recent": "Recent",
       "notes": "Notes",
       "addNotes": "Add notes",
+      "tags": "Tags",
+      "addTags": "Add tags",
       "empty": "No prints recorded yet.",
       "copyCount_one": "{{count}} copy",
       "copyCount_other": "{{count}} copies",

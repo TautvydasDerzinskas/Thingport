@@ -7,13 +7,14 @@ type TagInputProps = {
   value: string[];
   onChange: (tags: string[]) => void;
   placeholder?: string;
+  "aria-label"?: string;
 };
 
 function normalized(t: string) {
   return t.trim().replace(/\s+/g, " ");
 }
 
-export default function TagInput({ value, onChange, placeholder }: TagInputProps) {
+export default function TagInput({ value, onChange, placeholder, "aria-label": ariaLabel }: TagInputProps) {
   const [draft, setDraft] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -74,6 +75,7 @@ export default function TagInput({ value, onChange, placeholder }: TagInputProps
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
         placeholder={value.length === 0 ? placeholder : ""}
+        inputProps={{ "aria-label": ariaLabel }}
         sx={{ flex: 1, minWidth: 120, fontSize: 14 }}
       />
     </Box>

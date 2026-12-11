@@ -8599,6 +8599,8 @@
       "recent": "Neseniai naudotos",
       "notes": "Pastabos",
       "addNotes": "Pridėti pastabų",
+      "tags": "Žymos",
+      "addTags": "Pridėti žymų",
       "empty": "Spausdinimų dar neužregistruota.",
       "copyCount_one": "{{count}} kopija",
       "copyCount_few": "{{count}} kopijos",

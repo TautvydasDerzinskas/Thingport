@@ -1664,6 +1664,7 @@ export type PrintRecordInput = {
   /** "#RRGGBB". */
   filamentColor?: string | null;
   notes: string;
+  tags?: string[];
 };
 export type PrintRecord = Required<PrintRecordInput> & { id: string; createdAt: string };
 /** The record id at the end of a new record's Location ("/api/print/{id}/print-records/{recordId}"). */

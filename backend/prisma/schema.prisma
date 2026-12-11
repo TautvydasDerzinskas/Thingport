@@ -1846,7 +1846,9 @@ model PrintRecord {
   /// "#RRGGBB", when the filament was picked from a print profile or an earlier record.
   filamentColor String?
   notes         String   @default("")
+  tags          String[] @default([])
   createdAt     DateTime @default(now())
 
   @@index([printId, printedOn])
+  @@index([tags], type: Gin)
 }
