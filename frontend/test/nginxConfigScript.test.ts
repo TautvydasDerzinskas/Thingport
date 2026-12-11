@@ -83,6 +83,26 @@ describe("nginx-config.sh", () => {
     expect(results).toEqual(bad.map((value) => ({ value, limit: "512", warned: true })));
   });
 
+  it("uses the one-container image's own defaults there, for settings missing, empty or not valid", () => {
+    const single = (settings: Record<string, string>) => startWith({ THINGPORT_SETUP: "single", ...settings });
+    for (const settings of [
+      {},
+      { NGINX_PORT: "", BACKEND_ADDRESS: "" },
+      { NGINX_PORT: "http", BACKEND_ADDRESS: "x" },
+    ]) {
+      const { port, backends } = single(settings);
+      expect({ settings, port, backends }).toEqual({
+        settings,
+        port: "8080",
+        backends: ["127.0.0.1:8000", "127.0.0.1:8000"],
+      });
+    }
+    expect(single({ NGINX_PORT: "8081", BACKEND_ADDRESS: "api:9000" })).toMatchObject({
+      port: "8081",
+      backends: ["api:9000", "api:9000"],
+    });
+  });
+
   it("ignores a port that isn't one, saying so, and listens on 80", () => {
     const bad = ["0", "65536", "123456", "80a", "-1", "8080\n80", "80; listen 81"];
     const results = bad.map((value) => {
