@@ -465,7 +465,8 @@ async function notifySupportingFinished(userId: string, run: ModelRepairRun): Pr
   const restoring = run.action === "restore";
   const parts = restoring
     ? [
-        run.files && `${files(run.files)} came back to ${models(run.repaired, "model", "models")}`,
+        // Files, not models: a model whose second file failed to store still got its first back.
+        run.files && `${files(run.files)} came back`,
         run.left && `${files(run.left)} didn't: over the limit for a site's files, or gone from the site`,
         run.failed && models(run.failed, "model's site couldn't be asked", "models' sites couldn't be asked"),
       ]

@@ -736,12 +736,15 @@ async function siteZipFiles(
   const meshed = plates.some((input) => ["mesh", "laser"].includes(kindOfStored(input.filename)));
   if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
   if (!session) {
-    // A repair stores scripts into their rows and plates in place of the old; a no-mesh zip's CAD files come back
-    // through a restore of the model's missing supporting files, and its sliced files aren't asked of it here. Plates
-    // by what they are, as a zip of sliced 3MFs alone reads them again over its CAD files' folders, as its import did.
+    // A repair stores scripts into their rows and plates in place of the old; its other sliced files aren't asked of
+    // it here. Plates by what they are, as a zip of sliced 3MFs alone reads them again over its CAD files' folders, as
+    // its import did. A no-mesh zip's CAD files go with them, so a caller that places what came over all of it
+    // (downloadSourcedModelFiles) places them as the import did, and lets them go: they come back through a restore.
     const taken = files.filter(
       (input) =>
-        MULTI_FILE_PLATE_EXTS.has(path.extname(input.filename).toLowerCase()) || isGeneratorScript(input.filename),
+        MULTI_FILE_PLATE_EXTS.has(path.extname(input.filename).toLowerCase()) ||
+        isGeneratorScript(input.filename) ||
+        kindOfStored(input.filename) === "cad",
     );
     await remove(files.filter((input) => !taken.includes(input)));
     return { files: taken, held: false };
@@ -1468,7 +1471,11 @@ async function rawFilesZipContents(
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
   const zipOfFiles = source && isProviderId(source.provider) && manifestOf(source.provider).capabilities.rawFilesZip;
   if (!zipOfFiles || !isOpenedArchiveName(filename)) return { plates: [], sources: [] };
-  const { files, held } = await siteZipFiles(tempPath, session, { noMesh: true });
+  const { files: opened, held } = await siteZipFiles(tempPath, session, { noMesh: true });
+  // A repair's CAD files are let go: placed already, they come back through a restore of the model's site files.
+  const cad = session ? [] : opened.filter((input) => kindOfStored(input.filename) === "cad");
+  await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+  const files = opened.filter((input) => !cad.includes(input));
   const plates = files.filter((input) => !isGeneratorScript(input.filename));
   const sources = files.filter((input) => isGeneratorScript(input.filename));
   // Only once it has given up something the model stands on. Without a session (a repair), scripts alone aren't: the
