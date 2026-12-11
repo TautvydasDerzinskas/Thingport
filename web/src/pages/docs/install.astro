@@ -35,13 +35,17 @@ const headings = [
       href={url("docs/install/casaos/")}>CasaOS</a
     >? Follow the platform guide instead. They use each platform's own app-data paths and setup screens.
   </Aside>
+  <Aside type="caution" title="Running the two-container setup?">
+    The older setup, with separate <code>backend</code> and <code>frontend</code> containers, works until Thingport 2.0.0.
+    <a href={url("docs/guides/one-container/")}>Move to one container</a>: same folder, same data.
+  </Aside>
 
   <h2 id="requirements">Requirements</h2>
   <ul>
     <li>Docker with the Compose plugin (<code>docker compose version</code> should work).</li>
     <li>
-      A few hundred MB of RAM for the stack: Postgres, FlareSolverr, the API and the web app. Disk space depends on the
-      size of your library.
+      A few hundred MB of RAM for its three containers: Thingport, its Postgres database and FlareSolverr. Disk space
+      depends on the size of your library.
     </li>
   </ul>
 
@@ -104,8 +108,8 @@ const headings = [
   </p>
   <Code code={"docker compose pull\ndocker compose up -d"} lang="bash" />
   <p>
-    To stay on a specific build, set <code>BACKEND_IMAGE</code> and <code>FRONTEND_IMAGE</code> in <code>.env</code> to a
-    pinned tag, as shown in the comments in the compose file.
+    To stay on a specific build, set <code>THINGPORT_IMAGE</code> in <code>.env</code> to a pinned tag, as shown in the comments
+    in the compose file.
   </p>
 
   <h2 id="building-from-source">Building from source</h2>

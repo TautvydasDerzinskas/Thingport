@@ -1,10 +1,11 @@
 # Behind a reverse proxy
 
 Thingport works on its own address, `http://<host>:<WEB_PORT>`. To give it a domain name or HTTPS, put a reverse proxy
-in front of it, such as Nginx Proxy Manager, Caddy, Traefik or nginx. Point the proxy at the port Thingport's web
-container listens on (`WEB_PORT`, 80 by default). That container runs nginx already and passes `/api` on to the
-backend, so the proxy needs one host and no path rules of its own. HTTPS is up to you: Thingport works over plain HTTP
-too.
+in front of it, such as Nginx Proxy Manager, Caddy, Traefik or nginx. Point the proxy at the port Thingport listens on
+(`WEB_PORT`, 80 by default). Thingport runs nginx already and passes `/api` on to its backend, so the proxy needs one
+host and no path rules of its own. A proxy in the same Docker network can use the service name instead:
+`http://thingport:8080` (`http://frontend:80` on the two-container setup). HTTPS is up to you: Thingport works over
+plain HTTP too.
 
 The proxy has to let through what Thingport sends. When it turns a request down, the Thingport web app and the
 Thingport Grab extension say that a proxy answered, with the HTTP status it gave, and point here.

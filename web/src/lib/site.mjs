@@ -76,6 +76,15 @@ export const DOCS = [
     description: "Run Thingport on CasaOS as a customized app or over SSH.",
   },
   {
+    slug: "guides/one-container",
+    source: "docs/guides/one-container.md",
+    group: "Getting started",
+    title: "Move to one container",
+    nav: "Move to one container",
+    description:
+      "Running Thingport's backend and web app as two containers? Switch to the one-container setup, keeping all your data.",
+  },
+  {
     slug: "guides/reverse-proxy",
     source: "docs/guides/reverse-proxy.md",
     group: "Getting started",

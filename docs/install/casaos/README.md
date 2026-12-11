@@ -4,11 +4,12 @@
 
 # Running Thingport on CasaOS
 
-Thingport is a 4-container stack (Postgres, FlareSolverr, backend, frontend) that talk to
-each other by container name -- the frontend's nginx config, for example, proxies `/api/*`
-straight to `http://backend:8000`. CasaOS's App Store is built around single-container
-"customized apps" with a compose editor underneath, so the easiest paths are either pasting
-the full stack into that editor or running compose yourself over SSH.
+Thingport runs as a small Docker Compose stack: the Thingport container itself, its Postgres database and FlareSolverr,
+which some model sites need. CasaOS's "customized apps" have a compose editor underneath, so the easiest paths are
+either pasting the stack into that editor or running compose yourself over SSH.
+
+> **Already running Thingport with separate `backend` and `frontend` containers?** That setup works until Thingport
+> 2.0.0. [Move to one container](../../guides/one-container.md#casaos): same folder, same data.
 
 ## Option A: Install a customized app
 
@@ -37,10 +38,11 @@ app alongside your other apps' data.
 
 ## Open it
 
-Once all 4 containers show healthy/running, open `http://<your-casaos-ip>:<WEB_PORT>`
-(default port 80). If you used Option A, CasaOS should also pick up the exposed port and
-add a dashboard tile for it automatically; if not, add one manually from the app's
-settings. The first account you register becomes the admin account.
+Once the 3 containers show healthy/running, open `http://<your-casaos-ip>:8580` (the
+`WEB_PORT` in `.env`; not 80, which the CasaOS dashboard uses). If you used Option A, CasaOS
+should also pick up the exposed port and add a dashboard tile for it automatically; if not,
+add one manually from the app's settings. The first account you register becomes the admin
+account.
 
 Then open **Administration → Overview → System Health** and click **Run full test**. Everything marked Required or
 Recommended should be green; anything that isn't means part of Thingport won't work until it's fixed. See
@@ -48,13 +50,9 @@ Recommended should be green; anything that isn't means part of Thingport won't w
 
 ## Notes
 
-- **Do not rename the `backend` service/container.** The frontend's nginx config resolves
-  it by that exact name over the compose network; renaming it breaks `/api/*` requests.
-- If the backend can't write to `/DATA/AppData/thingport/storage`, check that folder's
+- If Thingport can't write to `/DATA/AppData/thingport/storage`, check that folder's
   owning uid/gid and set `PUID`/`PGID` in your `.env` to match.
 - Provider setup (the sign-in, key or token each site needs) works the same as any other install
   -- see [`docs/PROVIDER_SETUP.md`](../../PROVIDER_SETUP.md) in the main repo.
-- To pin a specific build instead of `:latest`, see the tagging note in
-  [`docker-compose.deploy.yml`](../../../docker-compose.deploy.yml) and set `BACKEND_IMAGE`/
-  `FRONTEND_IMAGE` accordingly (add those two env vars to the stack and swap the `image:`
-  lines to `${BACKEND_IMAGE:-...}` / `${FRONTEND_IMAGE:-...}` if you want that flexibility).
+- To pin a specific build instead of `:latest`, add `THINGPORT_IMAGE` to your `.env`, e.g.
+  `THINGPORT_IMAGE=ghcr.io/tautvydasderzinskas/thingport:1.10.0` (or `:1` for every 1.x).
