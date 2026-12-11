@@ -70,13 +70,6 @@ start_database() {
   local version
   version=$(cat "$pgdata/PG_VERSION")
   [ "$version" = 18 ] || fail "the database in $pgdata is Postgres $version's, and this image runs 18: see $guide"
-  if [ ! -s "$password_file" ]; then
-    say "$password_file is missing, so the database gets a new password"
-    secret 32 "$password_file" || fail "couldn't write $password_file"
-    echo "ALTER ROLE thingport PASSWORD '$(cat "$password_file")'" \
-      | "$pg_bin/postgres" --single -D "$pgdata" postgres > /dev/null || fail "couldn't set the database's password"
-  fi
-  say "using its own database in $pgdata (DATABASE_URL names another)"
   # A container that was killed leaves its lock file, naming a process number of a container that's gone; Postgres
   # takes it for a server still running if that number is in use here, by anything. Kept only for a Postgres that is.
   if [ -f "$pgdata/postmaster.pid" ]; then
@@ -84,6 +77,16 @@ start_database() {
     old=$(head -n 1 "$pgdata/postmaster.pid")
     [ "$(cat "/proc/$old/comm" 2> /dev/null)" = postgres ] || rm -f "$pgdata/postmaster.pid"
   fi
+  if [ ! -s "$password_file" ]; then
+    say "$password_file is missing, so the database gets a new password"
+    local fresh
+    fresh=$(random 32)
+    echo "ALTER ROLE thingport PASSWORD '$fresh'" \
+      | "$pg_bin/postgres" --single -D "$pgdata" postgres > /dev/null || fail "couldn't set the database's password"
+    # Kept only once the database took it, so a reset that failed is tried again at the next start.
+    (umask 077 && printf '%s' "$fresh" > "$password_file") || fail "couldn't write $password_file"
+  fi
+  say "using its own database in $pgdata (DATABASE_URL names another)"
 
   # Only this container reaches it: no socket file, and TCP on its own loopback, which pg_dump and pg_restore use too.
   "$pg_bin/postgres" -D "$pgdata" -c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories= &

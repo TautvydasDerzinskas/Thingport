@@ -2,8 +2,8 @@
 # Starts the one-container image and checks that it works, as app-image.yml does before it tags a build:
 # 1. On its own: the app and the API answer through nginx, an upload over UPLOAD_MAX_MB gets the app's own message,
 #    and the first person can register.
-# 2. Stopped and started again as another PUID/PGID (Unraid's 99:100), and an empty NGINX_PORT: the stop is clean,
-#    within Docker's 10 s, and the same person signs in, so the database kept their account.
+# 2. Stopped and started again as another PUID/PGID (Unraid's 99:100), and NGINX_PORT and BACKEND_ADDRESS empty: the
+#    stop is clean, within Docker's 10 s, and the same person signs in, so the database kept their account.
 # 3. With a database of its own in DATABASE_URL, the way a setup moved over from two containers keeps its db
 #    container: no database is set up inside. nginx runs on another NGINX_PORT here.
 # Each start also runs the image's own health check, which has to follow the port nginx was given.
@@ -80,7 +80,7 @@ docker stop "$name" > /dev/null
 docker logs "$name" 2>&1 | grep -q 'database system is shut down' || fail "the database didn't shut down cleanly"
 ok "the stop was clean"
 docker rm "$name" > /dev/null
-start "${volumes[@]}" -e PUID=99 -e PGID=100 -e NGINX_PORT=
+start "${volumes[@]}" -e PUID=99 -e PGID=100 -e NGINX_PORT= -e BACKEND_ADDRESS=
 [ "$(post /api/login "$account")" = 200 ] || fail "the same person can't sign in after the restart"
 ok "the same person signs in"
 docker rm -f "$name" > /dev/null
