@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs the one-container image's parts side by side, as the app user (docker/Dockerfile, after docker-entrypoint.sh): a
 # Postgres of its own unless DATABASE_URL names a database, then the migrations, the backend, and nginx in front. When
-# one part stops, the others are stopped and the container exits, for Docker to start it again. A stop ends nginx
-# first, then the backend, given SHUTDOWN_GRACE_MS to finish its saves, then Postgres.
+# one part stops, the others are stopped and the container exits, for Docker to start it again. A stop lets nginx and
+# the backend finish what's under way, the backend within SHUTDOWN_GRACE_MS, then ends Postgres.
 set -uo pipefail
 
 data=/app/data
@@ -30,12 +30,14 @@ stop() {
   fi
 }
 
-# nginx's TERM stops it at once; the backend's lets saves under way finish; Postgres's INT is its fast shutdown, which
-# writes everything out without waiting for clients, as its one client, the backend, has gone.
+# nginx's QUIT lets the requests it's passing on finish. It goes first, without waiting, so they get all of the
+# backend's grace: its TERM lets requests and saves under way finish, within SHUTDOWN_GRACE_MS. Postgres's INT is its
+# fast shutdown, which writes everything out without waiting for clients, as its one client, the backend, has gone.
 stop_all() {
   trap '' TERM INT
-  stop "$web_pid" TERM
+  [ -z "$web_pid" ] || kill -s QUIT "$web_pid" 2> /dev/null
   stop "$app_pid" TERM
+  [ -z "$web_pid" ] || wait "$web_pid" 2> /dev/null
   stop "$migrate_pid" TERM
   stop "$db_pid" INT
 }
