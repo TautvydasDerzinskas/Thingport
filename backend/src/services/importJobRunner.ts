@@ -758,6 +758,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
           categoryId: body.category_id,
           tags: body.tags,
           notes: body.notes,
+          includeSupportingFiles: body.include_supporting_files ?? null,
         });
         waitingForGrab++;
         await updateJobItem(item.id, { status: "DONE", errorMessage: null }).catch(() => undefined);
@@ -902,6 +903,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
                 categoryId: body.category_id,
                 tags: body.tags,
                 notes: body.notes,
+                includeSupportingFiles: body.include_supporting_files ?? null,
               })
               .then(
                 () => true,

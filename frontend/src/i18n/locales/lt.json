@@ -7471,6 +7471,7 @@
       "missingHelp": "Jų įrašai išlikę, bet failų saugykloje nebėra: katalogas buvo ištrintas arba saugykla atkurta be jų. „Atkurti“ vėl atsisiunčia tuos, kuriuos davė modelio svetainė; „Pašalinti įrašus“ pašalina įrašus. „Atsisiųsti viską“ jų neįtraukia.",
       "missingHelpOthers": "Jų įrašai išlikę, bet failų saugykloje nebėra: katalogas buvo ištrintas arba saugykla atkurta be jų. „Atsisiųsti viską“ jų neįtraukia.",
       "restoreZipHelp": "{{site}} juos pateikia modelio ZIP archyve, tad atkuriant jis atsisiunčiamas iš naujo — svetainė tai gali įskaičiuoti į dienos atsisiuntimus.",
+      "restoreGrabHelp": "{{site}} savo failus duoda tik Thingport Grab, tad atkūrimas laukia kito Grab apsilankymo {{site}}.",
       "restore": "Atkurti",
       "restoreFrom": "Atkurti iš {{site}}",
       "restoring": "Atkuriama…",
@@ -7483,7 +7484,8 @@
       "keptMissing": "Palikta bibliotekos taisymui: {{count}}",
       "restored": "Atkurta failų: {{count}}",
       "notRestored": "Neatkurta ({{reason}}): {{names}}",
-      "nothingToRestore": "Nebėra ką atkurti"
+      "nothingToRestore": "Nebėra ką atkurti",
+      "restoreWaiting": "Laukia Thingport Grab: atverkite {{site}} naršyklėje su Grab, ir failai sugrįš"
     },
     "customizer": {
       "title": "Keičiamas {{model}}",

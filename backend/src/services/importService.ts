@@ -2,7 +2,14 @@ import fs from "node:fs/promises";
 import { isProviderId, MANIFESTS, manifestOf, parseModelUrl, type ProviderId } from "../providers/index.generated";
 import { identifySourceModel } from "../sources/sourceUrls";
 import { PROFILE_PROVIDERS, PROVIDERS, withLinkAuth } from "../providers/registry";
-import type { ImportKit, ListedSiteFile, PipelineKit, ResolvedModel, SourcedImport } from "../providers/types";
+import type {
+  CustomImport,
+  ImportKit,
+  ListedSiteFile,
+  PipelineKit,
+  ResolvedModel,
+  SourcedImport,
+} from "../providers/types";
 import fsSync from "node:fs";
 import path from "node:path";
 import { PARAMETRIC_SOURCE_EXTS, IMPORT_MAX_BYTES } from "../config";
@@ -153,8 +160,8 @@ export type ImportRequestBody = ImportCookies & {
   /** The MakerWorld profile resolved_download_url downloads, when known. */
   resolved_instance_id?: string | null;
   /** MakerOnline's files, their links signed by Thingport Grab on a makeronline.com page; `profile_id` tags a print
-   *  profile's 3MF. */
-  resolved_files?: { url: string; name: string; profile_id?: string | null }[] | null;
+   *  profile's 3MF, and `extra` one of the model's extras (Q11). */
+  resolved_files?: { url: string; name: string; profile_id?: string | null; extra?: boolean }[] | null;
   /** The page's MakerWorld design data, so the backend needn't fetch a Cloudflare-gated page.
    *  Client-supplied -- see makerworldMetaFromExtension. */
   makerworld_design?: Record<string, unknown> | null;
@@ -164,6 +171,9 @@ export type ImportRequestBody = ImportCookies & {
   /** The import's "Include supporting files" switch (Q11): false keeps none of a site's other files. Absent, the
    *  admin's limit decides, as it caps them either way. */
   include_supporting_files?: boolean;
+  /** Internal only: a restore of the model's missing site files through Grab (siteFilesRestore.ts), which adds no plate,
+   *  and imports nothing for a model the library no longer has. Never from the body. */
+  site_files_only?: boolean;
   /** Internal only: per-request delay for MakerWorld collection imports. Never from the body. */
   makerworldPaceMs?: number;
   /** Internal only: the import keeps a site's other files, so a MakerWorld print profile's import fetches its design's
@@ -1399,6 +1409,11 @@ const IMPORT_KIT: PipelineKit = {
     return profileAdded ? { ...current, alreadyImported: false, profileAdded } : { ...current, alreadyImported: true };
   },
   profileDetails: profileDetailsOf,
+  restoreSiteFiles: async (existing, offered) => {
+    await (
+      await import("./siteFilesRestore")
+    ).restoreOfferedSiteFiles(existing.print.userId, existing.print.id, offered);
+  },
   filesMissing: async (existing) =>
     modelFilesMissing(
       filesStoodOn(
@@ -1735,16 +1750,63 @@ async function importNewOrExisting(userId: string, url: string, body: ImportRequ
   // A model already in the library is still reported as such; anything that fetches from the provider is refused,
   // also for imports queued, or started by Grab, before it was turned off.
   if (existing && !PROFILE_PROVIDERS.has(source!.provider)) return { ...existing, alreadyImported: true };
+  if (!existing && body.site_files_only) {
+    throw new HttpError(
+      409,
+      "The model whose files were to come back is no longer in the library",
+      "restore_model_gone",
+    );
+  }
   await assertUrlProviderEnabled(url);
   const sourced = source && isProviderId(source.provider) ? PROVIDERS[source.provider].sourcedImport : undefined;
   if (existing && sourced) return addSourcedProfile(existing, url, body, sourced);
   if (sourced) return importSourced(userId, source!, url, body, sourced);
   const custom = source && isProviderId(source.provider) ? PROVIDERS[source.provider].customImport : undefined;
   if (existing && custom) return custom.addToExisting(existing, body, IMPORT_KIT);
-  if (custom) return custom.importModel(userId, source!, body, IMPORT_KIT);
+  if (custom) return importCustom(userId, source!, body, custom);
   // MakerWorld still imports here: its pages are what the link import below reads.
   if (existing) return addMakerworldProfileToPrint(existing, url, body);
   return importLinkedFile(userId, url, source, body);
+}
+
+/** A new print from a provider whose imports go their own way (CustomImport), lent a session for what it offers beside
+ *  the model's files: kept up to the admin's limit once those are in, as importSourced keeps them. */
+async function importCustom(
+  userId: string,
+  source: { provider: string; externalId: string },
+  body: ImportRequestBody,
+  custom: CustomImport,
+): Promise<ImportResult> {
+  const siteFiles = new SiteFilesSession(await siteFilesLimitOf(body));
+  try {
+    return await custom.importModel(userId, source, body, {
+      ...IMPORT_KIT,
+      ...kitWith(siteFiles),
+      async createPrint(owner, model, request, resolved, downloaded, details) {
+        let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
+        // A site file that doesn't come is left out, and never fails the import.
+        try {
+          kept = await siteFiles.collect({ taken: downloaded, gallery: resolved.galleryImages });
+        } catch (err) {
+          log.warn("couldn't keep a site's other files", { provider: model.provider, model: model.externalId, err });
+        }
+        const nameHint = `${model.provider}-${model.externalId}`;
+        const result = await createSourcedPrint(
+          owner,
+          model,
+          request,
+          resolved,
+          downloaded,
+          nameHint,
+          details,
+          kept.files,
+        );
+        return kept.skipped.length && !result.alreadyImported ? { ...result, skippedFiles: kept.skipped } : result;
+      },
+    });
+  } finally {
+    await siteFiles.dispose();
+  }
 }
 
 /** A link to a page or a file, imported as what it downloads to: a MakerWorld model page (its 3MF, or a zip of its

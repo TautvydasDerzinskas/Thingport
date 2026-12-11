@@ -10,7 +10,7 @@ import ListItemText from "@mui/material/ListItemText";
 import Tooltip from "@mui/material/Tooltip";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useTranslation } from "react-i18next";
-import type { ContentKind, FileCaps } from "../../api/prints";
+import type { ContentKind, FileCaps, SiteFilesRestore } from "../../api/prints";
 import type { ModelFile } from "../../pages/ModelDetailPage/useOpenInSlicer";
 import { useSendTo } from "../../pages/ModelDetailPage/useSendTo";
 import { legacyCaps } from "../../utils/fileCaps";
@@ -34,7 +34,7 @@ export type SupportingItem = {
   /** Its entry is there and its file isn't: shown greyed, with only restoring or removing it to do. */
   missing?: boolean;
   /** How the site that gave a missing file gives it again; absent when it can't. */
-  restore?: "listed" | "zip";
+  restore?: SiteFilesRestore;
 };
 
 /** As Send to takes a file: by the key it sends (the file's own id, the print's too, so what's sent is the file shown,

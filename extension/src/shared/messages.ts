@@ -148,7 +148,8 @@ export type ResolvedDownload = {
 
 /** One of a MakerOnline model's files, its link signed on a makeronline.com page; `profile_id` marks a print
  *  profile's 3MF. */
-export type MakeronlineSignedFile = { url: string; name: string; profile_id: string | null };
+/** `extra`: one of the model's extras, which the instance keeps as a supporting file within its limit. */
+export type MakeronlineSignedFile = { url: string; name: string; profile_id: string | null; extra?: boolean };
 
 export type ImportSinglePayload = {
   url: string;

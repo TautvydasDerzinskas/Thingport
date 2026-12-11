@@ -6809,6 +6809,7 @@
       "missingHelp": "这些文件的条目仍在，但文件已不在存储中：可能文件夹被删除，或恢复存储时没有包含它们。“恢复”会重新获取模型来源网站提供的文件；“移除条目”会移除这些条目。“全部下载”不包含它们。",
       "missingHelpOthers": "这些文件的条目仍在，但文件已不在存储中：可能文件夹被删除，或恢复存储时没有包含它们。“全部下载”不包含它们。",
       "restoreZipHelp": "{{site}} 把它们放在模型的 ZIP 中，因此恢复时会重新下载该 ZIP，网站可能会将其计入你当天的下载次数。",
+      "restoreGrabHelp": "{{site}} 只把文件交给 Thingport Grab，因此恢复会等到 Grab 下次访问 {{site}} 时进行。",
       "restore": "恢复",
       "restoreFrom": "从 {{site}} 恢复",
       "restoring": "正在恢复…",
@@ -6821,7 +6822,8 @@
       "keptMissing": "为模型库修复保留：{{count}}",
       "restored": "已恢复文件：{{count}}",
       "notRestored": "未恢复（{{reason}}）：{{names}}",
-      "nothingToRestore": "没有需要恢复的了"
+      "nothingToRestore": "没有需要恢复的了",
+      "restoreWaiting": "等待 Thingport Grab：在装有 Grab 的浏览器中打开 {{site}}，文件就会回来"
     },
     "customizer": {
       "title": "自定义 {{model}}",

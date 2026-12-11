@@ -14,6 +14,9 @@ import {
 import type { SkipReason } from "./imports";
 import type { RemoteOrigin, UserCard } from "./social";
 
+/** How a missing site file comes back: fetched alone, by its zip again, or with Thingport Grab's next visit. */
+export type SiteFilesRestore = "listed" | "zip" | "grab";
+
 /** What a file is, by the server's kind table (backend/src/files/kinds.ts). */
 export type ContentKind =
   | "mesh"
@@ -155,8 +158,8 @@ export type PrintFile = {
   /** Its entry is there and its file isn't, so it can't be opened or downloaded until it's restored or removed. */
   missing?: boolean;
   /** For a missing file its site gave, how the site gives it again: "listed" fetches it alone, "zip" downloads the zip
-   *  it was in once more. Absent when it can't come back. */
-  restore?: "listed" | "zip";
+   *  it was in once more, "grab" waits for Thingport Grab's next visit to the site. Absent when it can't come back. */
+  restore?: SiteFilesRestore;
 };
 
 /** The file a model's main action is about. */
@@ -1194,6 +1197,8 @@ export const printsApi = {
   ): Promise<{
     restored: string[];
     left: { name: string; reason: SkipReason; size: number | null }[];
+    /** They come with Thingport Grab's next visit to the model's site instead. */
+    waiting?: boolean;
     print?: Print;
     print_error?: string;
   }> => {

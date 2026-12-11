@@ -21,6 +21,7 @@ import type {
   User,
 } from "@prisma/client";
 import type { AssetHome } from "./services/modelAssets";
+import type { SiteFilesRestore } from "./services/missingFilesService";
 import type { PrintProfileOut } from "./services/printProfileService";
 import type { SiteLinkOut } from "./services/siteLinkService";
 import { plateThumbPath } from "./services/printService";
@@ -188,13 +189,14 @@ export type PrintFileOut = {
    *  or its entry removed. Left out when it's there, and on lists that don't look. */
   missing?: true;
   /** For a missing file, how its site would give it again: "listed" fetches it alone, "zip" downloads the zip it was
-   *  in, which a site may count against the day's downloads. Left out when it can't come back. */
-  restore?: "listed" | "zip";
+   *  in, which a site may count against the day's downloads, "grab" waits for Thingport Grab's next visit to the site.
+   *  Left out when it can't come back. */
+  restore?: SiteFilesRestore;
 };
 
 /** What a list of a model's supporting files knows of them beyond their rows: which are gone, and how its site would
  *  give those back (services/siteFilesRestore.ts). */
-export type SupportingState = { missing: ReadonlySet<string>; restore: "listed" | "zip" | null };
+export type SupportingState = { missing: ReadonlySet<string>; restore: SiteFilesRestore | null };
 
 /** The file a model's main action is about (modelFiles/standAlone.ts). */
 export type PrimaryFileOut = {

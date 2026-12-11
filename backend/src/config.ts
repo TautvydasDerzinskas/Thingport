@@ -110,6 +110,8 @@ export const IMPORT_BLOCKED_EXTS = new Set([
   ".eot",
 ]);
 export const IMPORT_TIMEOUT_SECONDS = envInt("IMPORT_TIMEOUT_SECONDS", 30);
+/** The most files Grab may send signed for one MakerOnline import (routes/importRequest.ts); its plan stays within it. */
+export const MAX_SIGNED_FILES = 200;
 
 export type ImportMax = { mb: number; setting: "IMPORT_MAX_MB" | "UPLOAD_MAX_MB" };
 /** The biggest file Thingport takes, uploaded, imported from a site or dropped in the consume folder, in MB, and the

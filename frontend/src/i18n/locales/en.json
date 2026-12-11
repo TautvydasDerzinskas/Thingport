@@ -7067,6 +7067,7 @@
       "missingHelp": "Their entries are kept, but the files are gone from storage: a folder was deleted, or storage was restored without them. Restore fetches the ones the model's site gave again; Remove drops the entries. Download all leaves them out.",
       "missingHelpOthers": "Their entries are kept, but the files are gone from storage: a folder was deleted, or storage was restored without them. Download all leaves them out.",
       "restoreZipHelp": "{{site}} gives them in the model's zip, so a restore downloads it again, which the site may count against your downloads for the day.",
+      "restoreGrabHelp": "{{site}} gives its files only to Thingport Grab, so a restore waits for Grab's next visit to {{site}}.",
       "restore": "Restore",
       "restoreFrom": "Restore from {{site}}",
       "restoring": "Restoring…",
@@ -7079,7 +7080,8 @@
       "keptMissing": "Kept for the library repair: {{count}}",
       "restored": "Files restored: {{count}}",
       "notRestored": "Not restored ({{reason}}): {{names}}",
-      "nothingToRestore": "Nothing left to restore"
+      "nothingToRestore": "Nothing left to restore",
+      "restoreWaiting": "Waits for Thingport Grab: open {{site}} in a browser with Grab and the files come back"
     },
     "customizer": {
       "title": "Customizing {{model}}",

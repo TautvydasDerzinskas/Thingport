@@ -266,6 +266,11 @@ async function reimportBroken(userId: string, run: ModelRepairRun): Promise<void
     run.done++;
   }
 
+  await sayParked(userId, parked);
+}
+
+/** One heads-up per site for the models a run parked for Thingport Grab, so the user knows to open it. */
+async function sayParked(userId: string, parked: ReadonlyMap<ProviderId, number>): Promise<void> {
   for (const [provider, count] of parked) {
     try {
       await PROVIDERS[provider].grabQueue?.notifyQueued(userId, count, {
@@ -285,9 +290,11 @@ async function supportingNow(
   userId: string,
   run: ModelRepairRun,
   pick: (model: MissingSupporting) => string[],
-): Promise<{ id: string; files: string[] }[]> {
+): Promise<{ id: string; provider: string | null; files: string[] }[]> {
   const scan = await missingFilesScan(userId, { refresh: true });
-  const models = scan.supporting.flatMap((model) => (pick(model).length ? [{ id: model.id, files: pick(model) }] : []));
+  const models = scan.supporting.flatMap((model) =>
+    pick(model).length ? [{ id: model.id, provider: model.provider, files: pick(model) }] : [],
+  );
   run.total = models.length;
   return models;
 }
@@ -295,6 +302,8 @@ async function supportingNow(
 async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<void> {
   const models = await supportingNow(userId, run, (model) => model.restorable);
   let consecutiveFailures = 0;
+  // Those parked for Grab, by site, to say once at the end.
+  const parked = new Map<ProviderId, number>();
   for (const model of models) {
     if (run.cancelled) break;
     if (run.done) await sleep(ITEM_DELAY_MS);
@@ -304,7 +313,10 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
       const outcome = await restoreMissingSiteFiles(userId, model.id, model.files);
       run.files += outcome.restored.length;
       run.left += outcome.left.length;
-      if (outcome.restored.length) run.repaired++;
+      if (outcome.waiting && model.provider && isProviderId(model.provider)) {
+        run.queued++;
+        parked.set(model.provider, (parked.get(model.provider) ?? 0) + 1);
+      } else if (outcome.restored.length) run.repaired++;
       else run.skipped++;
       consecutiveFailures = 0;
       const stop = stopOfRestore(outcome);
@@ -338,6 +350,7 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
     }
     run.done++;
   }
+  await sayParked(userId, parked);
 }
 
 async function removeSupporting(userId: string, run: ModelRepairRun): Promise<void> {

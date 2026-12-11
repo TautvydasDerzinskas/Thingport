@@ -30,6 +30,13 @@ solve the puzzle there, then reload.
 
 A print profile that's a G-code, alone or zipped, comes in with the G-code for its plate.
 
+With **Include supporting files** on, Grab also signs the model's other files, kept as
+[supporting files](../features/supporting-files.md) within the admin's limit: everything it lists beside a print profile
+but its script, or beside a model without profiles its guides and pictures. Grab asks for them after the model's own
+files, within 15 seconds each and a minute in all, and shows no puzzle for them: one it doesn't sign is listed as not
+kept, and the model imports without it. One that goes missing later comes back the same way: **Restore** on the model's
+page waits for Grab's next visit to makeronline.com, which puts back only those files.
+
 Its print profiles are Anycubic Slicer Next projects; other slicers open them as
 [adapted 3MFs](../features/adapted-3mf.md), and Grab's **Download adapted**, under a model's Download, saves one made for
 yours. Like the site's own Download, it needs your MakerOnline sign-in.

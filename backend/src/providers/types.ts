@@ -187,6 +187,10 @@ export type PipelineKit = ImportKit & {
     resolved: ResolvedModel | null,
     details: ProfileDetails,
   ): Promise<ImportResult>;
+  /** The model's kept site files that are gone (PrintFile.importedFrom) put back into their entries from `offered`, as
+   *  a restore of them does (services/siteFilesRestore.ts), for a provider whose links come with the request (Grab's
+   *  for MakerOnline). One not offered, or that doesn't fit what's left of the limit, stays missing. Never throws. */
+  restoreSiteFiles(existing: ExistingImportedPrint, offered: readonly OfferedFile[]): Promise<void>;
 };
 
 /** The escape hatch for a provider whose imports don't go the shared way (MakerOnline's files come from Grab). */

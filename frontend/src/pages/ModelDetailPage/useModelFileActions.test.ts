@@ -111,6 +111,15 @@ describe("the toast after missing files are restored", () => {
     });
   });
 
+  it("says they wait for Grab's next visit to the site, warning of those left out anyway", () => {
+    expect(restoredToastText({ restored: [], left: [], waiting: true }, t, "MakerOnline")).toEqual({
+      message: "Waits for Thingport Grab: open MakerOnline in a browser with Grab and the files come back",
+      severity: "info",
+    });
+    const over = { restored: [], left: [{ name: "big.zip", reason: "limit" as const }], waiting: true };
+    expect(restoredToastText(over, t, "MakerOnline").severity).toBe("warning");
+  });
+
   it("is an error when none came back, and says so when there was nothing left to fetch", () => {
     expect(restoredToastText({ restored: [], left: [{ name: "a.pdf", reason: "off" }] }, t).severity).toBe("error");
     expect(restoredToastText({ restored: [], left: [] }, t)).toEqual({

@@ -41,6 +41,7 @@ export default function MissingFilesBand({
   const site = provider && isProviderId(provider) ? MANIFESTS[provider].name : null;
   const restorable = missing.filter((item) => item.restore);
   const zip = restorable.some((item) => item.restore === "zip");
+  const grab = restorable.some((item) => item.restore === "grab");
   const tint = statusTint(theme, "warning");
   // Someone who can't restore or remove them is told they're gone, and not what the owner can do.
   const owner = Boolean(onRestore || onRemove);
@@ -76,9 +77,11 @@ export default function MissingFilesBand({
         text={
           !owner
             ? t("models:supporting.missingHelpOthers")
-            : zip && site
-              ? `${t("models:supporting.missingHelp")} ${t("models:supporting.restoreZipHelp", { site })}`
-              : t("models:supporting.missingHelp")
+            : grab && site
+              ? `${t("models:supporting.missingHelp")} ${t("models:supporting.restoreGrabHelp", { site })}`
+              : zip && site
+                ? `${t("models:supporting.missingHelp")} ${t("models:supporting.restoreZipHelp", { site })}`
+                : t("models:supporting.missingHelp")
         }
       />
       {onRestore && restorable.length > 0 && site && (

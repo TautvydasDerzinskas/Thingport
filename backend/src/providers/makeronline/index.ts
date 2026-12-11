@@ -17,9 +17,20 @@ import fs from "node:fs/promises";
 import { HttpError } from "../../utils/fileUtils";
 import type { ImportRequestBody } from "../../services/importService";
 import type { NewPlateInput } from "../../services/printCreation";
-import type { CustomImport, ImportKit, ProviderTrending, ProviderList, ProviderLists, ProviderDetails } from "../types";
+import type { LinkSigner, OfferedFile } from "../../import/siteFiles";
+import type {
+  CustomImport,
+  ImportKit,
+  PipelineKit,
+  ProviderTrending,
+  ProviderList,
+  ProviderLists,
+  ProviderDetails,
+} from "../types";
+import type { ExistingImportedPrint, ImportResult } from "../../services/importService";
 import { MANIFESTS } from "../index.generated";
 import {
+  isMakeronlineExtra,
   isMakeronlineFileHost,
   resolveMakeronlineModel,
   fetchMakeronlineTrending,
@@ -44,14 +55,54 @@ const BLOCKED =
 const RAN_OUT =
   "Couldn't download this model's files from MakerOnline: the signed links may have run out. Try again from its page.";
 
+type SignedFiles = NonNullable<ImportRequestBody["resolved_files"]>;
+
+/** A file Grab didn't sign: listed as not come, as the import has no link to it. */
+const UNSIGNED: LinkSigner = async () => new Map();
+
+/** Which of the files Grab signed are the model's extras, kept as supporting files within the admin's limit: those the
+ *  plan asked for as extras (planMakeronlineDownloads), which a Grab that signs them marks. The rest it stands on. */
+function splitExtras(files: SignedFiles): { own: SignedFiles; extras: SignedFiles } {
+  const extra = (file: SignedFiles[number]) => file.extra === true && !file.profile_id;
+  return { own: files.filter((file) => !extra(file)), extras: files.filter(extra) };
+}
+
+/** Whether a link Grab sent is on one of MakerOnline's own hosts, as every file the import fetches must be. */
+function onSite(url: string): boolean {
+  try {
+    return isMakeronlineFileHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The model's extras (isMakeronlineExtra), for the import to keep what fits: those Grab signed, in its order, then
+ *  those that didn't come at all (an older Grab, a time limit, a refusal, the switch off, a link off the site), listed
+ *  as not come. One that came as the model's own, as an older Grab signs every file of a model without profiles, is the
+ *  kit's already (downloadListedFiles). */
+function extrasOffered(modelFiles: readonly { name: string }[], files: SignedFiles): OfferedFile[] {
+  const withProfiles = files.some((file) => file.profile_id);
+  const extras = splitExtras(files).extras;
+  // Every one, in the order signed: two of a name are the session's to settle, the first kept and the other listed.
+  const signed = extras.filter((file) => onSite(file.url));
+  const came = new Set(
+    files.filter((file) => !extras.includes(file) || signed.includes(file)).map((file) => file.name),
+  );
+  const unsigned = modelFiles
+    .filter((file) => isMakeronlineExtra(file.name, withProfiles) && !came.has(file.name))
+    .map((file) => file.name);
+  return [
+    ...signed.map(({ name, url }) => ({ name, url })),
+    ...[...new Set(unsigned)].map((name) => ({ name, url: UNSIGNED })),
+  ];
+}
+
 /** MakerOnline's files as Grab signed them: a profile's plate, a G-code one too, tagged with the profile, with the
  *  scripts beside it untagged, so they go to the model rather than being taken for another of its plates; a model's own
  *  files as the kit takes a site's listed files (K3: CAD and sliced files where no mesh came). One that doesn't come
- *  fails the import, since the signed links run out quickly. */
-async function downloadFiles(
-  files: NonNullable<ImportRequestBody["resolved_files"]>,
-  kit: ImportKit,
-): Promise<NewPlateInput[]> {
+ *  fails the import, since the signed links run out quickly; the model's extras are the kit's to keep (extrasOffered),
+ *  never these. */
+async function downloadFiles(files: SignedFiles, kit: ImportKit): Promise<NewPlateInput[]> {
   const downloaded: NewPlateInput[] = [];
   const own = files.filter((file) => !file.profile_id);
   try {
@@ -84,7 +135,8 @@ export const makeronlineImport: CustomImport = {
     if (!body.resolved_files?.length) throw new HttpError(409, NEEDS_GRAB, NEEDS_GRAB_CODE);
     const resolved = await resolveMakeronlineModel(source.externalId);
     if (!resolved) throw new HttpError(404, "This MakerOnline model could not be found, or isn't public.");
-    const downloaded = await downloadFiles(body.resolved_files, kit);
+    const downloaded = await downloadFiles(splitExtras(body.resolved_files).own, kit);
+    kit.offerFiles(extrasOffered(resolved.modelFiles, body.resolved_files));
     return kit.createPrint(userId, source, body, resolved, downloaded, kit.profileDetails(resolved.profiles));
   },
   /** Each print profile the request brings that the print hasn't got becomes another plate; anything else is
@@ -93,17 +145,44 @@ export const makeronlineImport: CustomImport = {
   async addToExisting(existing, body, kit) {
     const repairing = await kit.filesMissing(existing);
     const have = new Set(existing.plates.map((plate) => plate.sourceInstanceId));
-    const brought = body.resolved_files ?? [];
-    const wanted = repairing ? brought : brought.filter((file) => file.profile_id && !have.has(file.profile_id));
-    if (!wanted.length) return { ...existing, alreadyImported: true };
-    const inputs = await downloadFiles(wanted, kit);
-    // Its public details name and picture the profiles; without them the files still come in.
-    const model = await resolveMakeronlineModel(existing.print.sourceExternalId!).catch(() => null);
-    const details = model ? kit.profileDetails(model.profiles) : {};
-    if (repairing) return kit.replaceFiles(existing, inputs, model, details);
-    return kit.addProfiles(existing, inputs, details);
+    const { own: brought, extras } = splitExtras(body.resolved_files ?? []);
+    // A restore adds no profile, whichever Grab's plan picked where the one it was parked under is gone from the site.
+    const wanted = repairing
+      ? brought
+      : body.site_files_only
+        ? []
+        : brought.filter((file) => file.profile_id && !have.has(file.profile_id));
+    const result = wanted.length ? await addFiles(existing, wanted, repairing, kit) : null;
+    // The model's kept site files that are gone come back into their entries from what Grab signed, once its plates are
+    // back where they were gone too (siteFilesRestore.ts): the extras the plan asked for (planMakeronlineDownloads), and
+    // the files of its own an older Grab, or a model without profiles, signs every one of, a G-code kept beside a mesh
+    // among them. Only those that are gone are taken. A restore is no import: the model was in the library already.
+    const signed = [...brought.filter((file) => !file.profile_id), ...extras].filter((file) => onSite(file.url));
+    if (signed.length) {
+      await kit.restoreSiteFiles(
+        existing,
+        signed.map((file) => ({ name: file.name, url: file.url })),
+      );
+    }
+    return result ?? { ...existing, alreadyImported: true };
   },
 };
+
+/** The profiles a re-import brings that the model hasn't got, as plates; or, for a model whose files are gone, every
+ *  file, in place of them (services/modelRepairService.ts). */
+async function addFiles(
+  existing: ExistingImportedPrint,
+  wanted: SignedFiles,
+  repairing: boolean,
+  kit: PipelineKit,
+): Promise<ImportResult> {
+  const inputs = await downloadFiles(wanted, kit);
+  // Its public details name and picture the profiles; without them the files still come in.
+  const model = await resolveMakeronlineModel(existing.print.sourceExternalId!).catch(() => null);
+  const details = model ? kit.profileDetails(model.profiles) : {};
+  if (repairing) return kit.replaceFiles(existing, inputs, model, details);
+  return kit.addProfiles(existing, inputs, details);
+}
 
 export const makeronlineTrending: ProviderTrending = { fetch: (_userId, limit) => fetchMakeronlineTrending(limit) };
 

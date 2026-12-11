@@ -527,25 +527,29 @@ model ProviderListing {
 /// all -- its editor builds the file. An import started in the app, the queue or a sync waits here until Grab, on the
 /// next page it sees of that site, fetches the files and imports it.
 model GrabImport {
-  id           String   @id @default(cuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                     String   @id @default(cuid())
+  userId                 String
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Whose row it is: Grab asks for one provider's at a time, on that provider's own pages.
-  provider     String   @default("makeronline")
+  provider               String   @default("makeronline")
   /// The model's page, with `#profileId-<id>` when it names a print profile.
-  url          String
+  url                    String
   /// "url" | "designer" | "all", as for MakerWorld.
-  scope        String   @default("url")
-  collectionId String?
-  categoryId   String?
-  tags         String[] @default([])
-  notes        String?
-  attempts     Int      @default(0)
-  lastError    String?
+  scope                  String   @default("url")
+  collectionId           String?
+  categoryId             String?
+  tags                   String[] @default([])
+  notes                  String?
+  /// The import's "Include supporting files" switch (Q11), which Grab brings the model by; null leaves it to Grab's.
+  includeSupportingFiles Boolean?
+  /// Queued by a restore of the model's missing site files: the visit brings those back and adds no plate.
+  siteFilesOnly          Boolean  @default(false)
+  attempts               Int      @default(0)
+  lastError              String?
   /// Bumped each time the link is queued again: what Grab began on an earlier queueing leaves this one alone.
-  revision     Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  revision               Int      @default(0)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@unique([userId, url])
   @@index([userId, provider])

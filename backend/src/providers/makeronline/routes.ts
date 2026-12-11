@@ -6,7 +6,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../../auth";
 import { prisma } from "../../db";
-import { enabledImportUrl, importRequestSchema } from "../../routes/importRequest";
+import { enabledImportUrl, importRequestSchema, resolvedFilesSchema } from "../../routes/importRequest";
 import { requireCaptcha } from "../../services/captchaService";
 import { addPrintsToCollection } from "../../services/collectionService";
 import { startImportTask } from "../../services/importTaskService";
@@ -35,9 +35,12 @@ const makeronlineScopeSchema = z.enum(["url", "designer", "all"]).default("url")
 router.post(
   `/import/${MAKERONLINE}/plan`,
   asyncHandler(async (req, res) => {
-    const body = parseBody(z.object({ url: z.string(), scope: makeronlineScopeSchema }), req.body);
+    const body = parseBody(
+      z.object({ url: z.string(), scope: makeronlineScopeSchema, include_supporting_files: z.boolean().optional() }),
+      req.body,
+    );
     const url = await enabledImportUrl(body.url);
-    res.json(await planMakeronlineDownloads(url, body.scope));
+    res.json(await planMakeronlineDownloads(req.userId!, url, body.scope, body.include_supporting_files));
   }),
 );
 
@@ -58,6 +61,7 @@ router.post(
       categoryId: body.category_id ?? null,
       tags: body.tags,
       notes: body.notes ?? null,
+      includeSupportingFiles: body.include_supporting_files ?? null,
     });
     res.status(202).json({ queued: 1 });
   }),
@@ -71,10 +75,9 @@ router.get(
 );
 
 const grabFilesSchema = z.object({
-  files: z
-    .array(z.object({ url: z.string().url(), name: z.string().max(500), profile_id: z.string().nullable().optional() }))
-    .min(1)
-    .max(200),
+  files: resolvedFilesSchema.min(1),
+  // Grab's own switch, for a model queued without one.
+  include_supporting_files: z.boolean().optional(),
 });
 
 /** Grab signed a waiting model's files: imported like any link, then filed where it was meant to go. Asynchronous
@@ -97,6 +100,8 @@ router.post(
             notes: row.notes,
             category_id: row.categoryId,
             resolved_files: body.files,
+            include_supporting_files: row.includeSupportingFiles ?? body.include_supporting_files,
+            ...(row.siteFilesOnly ? { site_files_only: true } : {}),
             notify: false,
           },
           // Only this row is cleared, once it's filed, so a failed filing keeps the collection to try again with.
@@ -107,7 +112,13 @@ router.post(
           if (collection) await addPrintsToCollection(collection.id, [described.id]);
         }
       } catch (err) {
-        await recordGrabImportFailure(row, err instanceof Error ? err.message : "Import failed").catch(() => undefined);
+        // A restore for a model deleted since has nothing to come back to: its entry goes, rather than wait again.
+        if (err instanceof HttpError && err.code === "restore_model_gone")
+          await clearGrabImport(row).catch(() => undefined);
+        else
+          await recordGrabImportFailure(row, err instanceof Error ? err.message : "Import failed").catch(
+            () => undefined,
+          );
         throw err;
       }
       await clearGrabImport(row).catch(() => undefined);

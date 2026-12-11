@@ -7342,6 +7342,7 @@
       "missingHelp": "Leurs entrées sont conservées, mais les fichiers ne sont plus dans le stockage : un dossier a été supprimé, ou le stockage a été restauré sans eux. Restaurer récupère à nouveau ceux que le site du modèle a fournis ; Retirer les entrées retire les entrées. Tout télécharger les laisse de côté.",
       "missingHelpOthers": "Leurs entrées sont conservées, mais les fichiers ne sont plus dans le stockage : un dossier a été supprimé, ou le stockage a été restauré sans eux. Tout télécharger les laisse de côté.",
       "restoreZipHelp": "{{site}} les fournit dans le ZIP du modèle : une restauration le télécharge donc à nouveau, ce que le site peut décompter de vos téléchargements du jour.",
+      "restoreGrabHelp": "{{site}} ne donne ses fichiers qu'à Thingport Grab : une restauration attend donc la prochaine visite de Grab sur {{site}}.",
       "restore": "Restaurer",
       "restoreFrom": "Restaurer depuis {{site}}",
       "restoring": "Restauration…",
@@ -7354,7 +7355,8 @@
       "keptMissing": "Gardées pour la réparation de la bibliothèque : {{count}}",
       "restored": "Fichiers restaurés : {{count}}",
       "notRestored": "Non restaurés ({{reason}}) : {{names}}",
-      "nothingToRestore": "Plus rien à restaurer"
+      "nothingToRestore": "Plus rien à restaurer",
+      "restoreWaiting": "En attente de Thingport Grab : ouvrez {{site}} dans un navigateur avec Grab et les fichiers reviendront"
     },
     "customizer": {
       "title": "Personnalisation de {{model}}",
