@@ -514,7 +514,13 @@
       "profilesHelpMany": "每个配置都会成为模型上的一个单独文件。它们会在后台逐个导入，可能需要几分钟。",
       "linksPlaceholder": "粘贴模型链接，每行一个。多个链接会排队导入。",
       "linksDetected": "{{count}} 个链接将作为后台任务逐个导入。完成后可以重试失败的链接。",
-      "batchCollectionsBlocked": "合集链接（点赞、合集）只能一次导入一个。请在这里改为粘贴模型链接，或单独导入合集。"
+      "batchCollectionsBlocked": "合集链接（点赞、合集）只能一次导入一个。请在这里改为粘贴模型链接，或单独导入合集。",
+      "supportingFiles": {
+        "label": "包含附加文件",
+        "help": "在模型旁保留网站的其他文件：说明、文档、图纸以及不在图库中的图片，每个模型不超过管理员设定的上限。关闭时只保留模型本身的文件。",
+        "off": "管理员不保留网站文件",
+        "makerworldCost": "可能占用今天的一次 MakerWorld 下载次数"
+      }
     },
     "userMenu": {
       "logOutFailed": "无法退出登录。请检查网络连接后重试。",

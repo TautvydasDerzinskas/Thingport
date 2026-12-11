@@ -517,7 +517,13 @@
       "profilesHelpMany": "Jedes Profil wird zu einer eigenen Datei im Modell. Sie werden nacheinander im Hintergrund importiert, was einige Minuten dauern kann.",
       "linksPlaceholder": "Modelllinks einfügen, einen pro Zeile. Mehrere Links werden als Warteschlange importiert.",
       "linksDetected": "{{count}} Links werden nacheinander als Hintergrundaufgabe importiert. Fehlgeschlagene Links kannst du danach erneut versuchen.",
-      "batchCollectionsBlocked": "Sammlungslinks („Gefällt mir“-Listen, Sammlungen) lassen sich nur einzeln importieren. Füge hier stattdessen Modelllinks ein, oder importiere eine Sammlung für sich."
+      "batchCollectionsBlocked": "Sammlungslinks („Gefällt mir“-Listen, Sammlungen) lassen sich nur einzeln importieren. Füge hier stattdessen Modelllinks ein, oder importiere eine Sammlung für sich.",
+      "supportingFiles": {
+        "label": "Begleitdateien einschließen",
+        "help": "Behält die weiteren Dateien der Website neben dem Modell: Anleitungen, Dokumente, Zeichnungen und Bilder, die nicht in der Galerie sind, bis zum Limit deines Admins pro Modell. Aus behält nur die Dateien des Modells selbst.",
+        "off": "Dein Admin behält keine Website-Dateien",
+        "makerworldCost": "Kann einen der heutigen MakerWorld-Downloads verbrauchen"
+      }
     },
     "userMenu": {
       "logOutFailed": "Abmelden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",

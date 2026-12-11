@@ -168,6 +168,7 @@ export async function runCollectionImportJob(
         notes: body.notes ?? null,
         tags: body.tags ?? [],
         category_id: body.category_id ?? null,
+        include_supporting_files: body.include_supporting_files,
         makerworld_cookie: body.makerworld_cookie,
         makerworldPaceMs: IMPORT_MAKERWORLD_CALL_DELAY_MS,
       };

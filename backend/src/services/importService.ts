@@ -40,6 +40,7 @@ import {
   SITE_FILES_MAX_COUNT,
   SiteFilesSession,
   type KeptSiteFile,
+  type LinkSigner,
   type OfferedFile,
   type SkippedFile,
   type ZipEntryOffer,
@@ -160,8 +161,17 @@ export type ImportRequestBody = ImportCookies & {
   /** A Thingiverse Thing as Thingport Grab read it from thingiverse.com's own API in the user's tab, for an NSFW one
    *  the official API won't show the instance. Client-supplied -- see resolveThingiverseThingFromPage. */
   thingiverse_thing?: Record<string, unknown> | null;
+  /** The import's "Include supporting files" switch (Q11): false keeps none of a site's other files. Absent, the
+   *  admin's limit decides, as it caps them either way. */
+  include_supporting_files?: boolean;
   /** Internal only: per-request delay for MakerWorld collection imports. Never from the body. */
   makerworldPaceMs?: number;
+  /** Internal only: the import keeps a site's other files, so a MakerWorld print profile's import fetches its design's
+   *  raw files for those the profile's 3MF doesn't carry (Q11). Never from the body. */
+  makerworldSiteFiles?: boolean;
+  /** Internal only: a MakerWorld design's raw files, whatever print profiles it has, for a restore of the files kept
+   *  from them. Never from the body. */
+  makerworldRawFiles?: boolean;
   /** Internal only: the 3MF Thingport Grab exported from OwlCAD's editor, already written to a temp file by its
    *  route. OwlCAD hands out no link for a CAD project's geometry -- the editor builds the file in the page -- so
    *  unlike `resolved_files` this is the file itself. Never from the body. */
@@ -186,6 +196,12 @@ function profileDetailsOf(
 function makerworldProfileDetails(profile: MakerworldProfileRef | null | undefined): ProfileDetails {
   const { instanceId, coverUrl, titles } = profile ?? {};
   return { titles, covers: instanceId && coverUrl ? { [instanceId]: coverUrl } : undefined };
+}
+
+/** How much of a site's other files this import keeps per model, in bytes: none where its switch is off, the admin's
+ *  limit otherwise (Q11). */
+async function siteFilesLimitOf(body: ImportRequestBody): Promise<number> {
+  return body.include_supporting_files === false ? 0 : siteFilesLimitBytes(await getSiteFilesLimit());
 }
 
 /** A profile's file named after the profile: "Phoenix - Multi-colour.3mf". */
@@ -742,6 +758,11 @@ type SiteZipPlacing = {
   names?: (names: string[]) => string[];
   noMesh?: boolean;
   profile?: boolean;
+  /** Which of its other entries are offered, by name: all of them unless it says otherwise. */
+  offers?: (name: string) => boolean;
+  /** A zip that gives the model nothing offers its other entries too, where the model's files came from elsewhere (a
+   *  MakerWorld design's raw files beside one of its print profiles). */
+  offerAlone?: boolean;
 };
 
 /** A profile's plate: a model, laser or sliced file, never a script or a CAD file. */
@@ -762,6 +783,8 @@ async function siteZipFiles(
     names = (each) => each,
     profile = false,
     noMesh = session !== undefined || profile,
+    offers = () => true,
+    offerAlone = false,
   }: SiteZipPlacing = {},
 ): Promise<{ files: NewPlateInput[]; held: boolean }> {
   // The zips inside it that gave up files: the design's, never offered again as files of their own.
@@ -815,14 +838,17 @@ async function siteZipFiles(
     await remove(files.filter((input) => !taken.includes(input)));
     return { files: taken, held: false };
   }
-  // A zip that gave up nothing is the caller's to judge, and a zip that can't be listed again offers nothing more.
-  if (!session || !files.length) return { files, held: false };
+  // A zip that gave up nothing is the caller's to judge, but where `offerAlone` says, and a zip that can't be listed
+  // again offers nothing more.
+  if (!session || (!files.length && !offerAlone)) return { files, held: false };
   // What it took as the model's: without `noMesh`, a zip with no mesh keeps its CAD and sliced files to offer.
   const own = meshed || !noMesh ? ZIP_FOLDER_EXTS : foldersOver(NO_MESH_ZIP_EXTS);
-  const others = await otherZipEntries(zipPath, own, opened, kept).catch((err: unknown) => {
-    log.warn("couldn't list a site zip's other files", { err });
-    return [];
-  });
+  const others = (
+    await otherZipEntries(zipPath, own, opened, kept).catch((err: unknown) => {
+      log.warn("couldn't list a site zip's other files", { err });
+      return [];
+    })
+  ).filter((offer) => offers(offer.name));
   if (!others.length) return { files, held: false };
   // Kept under the names the provider gives, found again by the zip's own.
   const named = names(others.map((offer) => offer.name));
@@ -1459,7 +1485,7 @@ async function importSourced(
   }
   const requested = body.resolved_instance_id ?? requestedProfileOf(source.provider, url);
   // What the site lists beside the model's files, kept up to the admin's limit once the model's own are in.
-  const siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()), {
+  const siteFiles = new SiteFilesSession(await siteFilesLimitOf(body), {
     catalogue: SITE_FILES_CATALOGUE.has(source.provider),
   });
   let downloaded: NewPlateInput[];
@@ -1520,7 +1546,7 @@ async function addSourcedProfile(
   const auth = await impl.requireAuth(userId, externalId);
   // What else the profile brings is kept beside the model, within what's left of the limit beside the site's files
   // it keeps already.
-  const limit = siteFilesLimitBytes(await getSiteFilesLimit());
+  const limit = await siteFilesLimitOf(body);
   const siteFiles = new SiteFilesSession(limit, {
     catalogue: SITE_FILES_CATALOGUE.has(existing.print.sourceProvider!),
     keeping: await siteFilesKeptBy(printId, limit),
@@ -1729,7 +1755,11 @@ async function importLinkedFile(
   source: { provider: string; externalId: string } | null,
   body: ImportRequestBody,
 ): Promise<ImportResult> {
-  const { tempPath, filename, mime, meta } = await downloadImportToTemp(url, body);
+  const limit = await siteFilesLimitOf(body);
+  const { tempPath, filename, mime, meta } = await downloadImportToTemp(url, {
+    ...body,
+    makerworldSiteFiles: limit > 0,
+  });
   let siteFiles: SiteFilesSession | null = null;
   let plates: NewPlateInput[] = [];
   let sources: NewPlateInput[] = [];
@@ -1738,7 +1768,7 @@ async function importLinkedFile(
   // One clean-up for everything from here: the download, what came out of it, and the site files kept.
   try {
     // What a raw-files zip holds beside the model's own files, kept up to the admin's limit.
-    siteFiles = new SiteFilesSession(siteFilesLimitBytes(await getSiteFilesLimit()));
+    siteFiles = new SiteFilesSession(limit);
     ({ plates, sources } = await rawFilesZipContents(source, tempPath, filename, siteFiles));
     // A CAD file is a model with no plates, kept beside them (D4-Q, K3): one a zip with no mesh brought, or the file
     // the link downloads to; createPrint keeps a script so itself.
@@ -1753,8 +1783,23 @@ async function importLinkedFile(
         { filename, mime, tempFilePath: tempPath, sourceInstanceId: meta.makerworldProfile?.instanceId ?? null },
       ];
     }
-    // A zip of raw files already gave up its scripts above; anything else has to fetch them separately.
-    if (!sources.length) sources = await fetchParametricSources(meta.parametricSource);
+    // A zip of raw files already gave up its scripts above; anything else has to fetch them separately. A print
+    // profile's 3MF carries neither them nor the design's other files, which come with them where the import keeps
+    // those (Q11).
+    let rawFilesRead = false;
+    if (!sources.length && meta.siteFilesZipUrl) {
+      const design = await designZipFiles(meta.siteFilesZipUrl, siteFiles);
+      sources = design.sources;
+      beside = [...beside, ...design.beside];
+      rawFilesRead = design.read;
+    } else if (!sources.length) {
+      sources = await fetchParametricSources(meta.parametricSource);
+    }
+    // What the design lists, where its raw files weren't read for it, offered with no link: each is left out, and says
+    // why (the switch or the limit Off, or the site didn't give them).
+    if (!rawFilesRead && meta.siteFilesListed?.length) {
+      siteFiles.offer(meta.siteFilesListed.map((file) => ({ ...file, url: NO_LINK })));
+    }
     try {
       kept = await siteFiles.collect({ taken: [...plates, ...sources, ...beside], gallery: meta.galleryImages });
     } catch (err) {
@@ -1815,6 +1860,49 @@ async function importLinkedFile(
   }
 }
 
+/**
+ * A MakerWorld design's raw files, fetched for one of its print profiles, whose 3MF carries neither the scripts the
+ * design is generated from nor its other files (Q11). Read as a raw-files import reads them (rawFilesZipContents), so a
+ * restore finds each file where the import kept it: its scripts, and the CAD files a zip with no mesh stands on, are
+ * the model's; the rest is offered to `session`, a zip of documents alone's too (PROFILE_RAW_FILES); its plates and
+ * sliced files are left out, as the profile is the model's print. Best-effort, as fetchParametricSources is: a zip that
+ * doesn't come or can't be read leaves the model without them, and `read` false, so the design's list says which.
+ */
+/** A signer for files listed but never asked for: it gives no link, so none comes. */
+const NO_LINK: LinkSigner = async () => new Map();
+
+/** How a design's raw files beside one of its print profiles are read (designZipFiles). */
+const PROFILE_RAW_FILES: SiteZipPlacing = {
+  noMesh: true,
+  offers: (name) => kindOfStored(name) !== "sliced",
+  offerAlone: true,
+};
+
+async function designZipFiles(
+  url: string,
+  session: SiteFilesSession,
+): Promise<{ sources: NewPlateInput[]; beside: NewModelFile[]; read: boolean }> {
+  const result = await downloadPlainFileToTemp(url, "files.zip");
+  if (!result || "rateLimited" in result || !result.input.tempFilePath) return { sources: [], beside: [], read: false };
+  const zipPath = result.input.tempFilePath;
+  let held = false;
+  try {
+    const opened = await siteZipFiles(zipPath, session, PROFILE_RAW_FILES);
+    held = opened.held;
+    const sources = opened.files.filter((input) => isGeneratorScript(input.filename));
+    const cad = opened.files.filter((input) => kindOfStored(input.filename) === "cad");
+    const plates = opened.files.filter((input) => !sources.includes(input) && !cad.includes(input));
+    await Promise.all(plates.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+    // A zip that gave up nothing counts as unread, so the design's list says what didn't come.
+    return { sources, beside: cad.map(cadBeside), read: held || opened.files.length > 0 };
+  } catch (err) {
+    log.warn("couldn't read a MakerWorld design's raw files", { err });
+    return { sources: [], beside: [], read: false };
+  } finally {
+    if (!held) await fs.rm(zipPath, { force: true }).catch(() => undefined);
+  }
+}
+
 /** A zip of a model's raw files, from a provider whose links download them so (MakerWorld's, for a model with no print
  *  profiles), opened by the import's zip path (siteZipFiles): its model files, one plate each, and the scripts it can be
  *  generated from again, which become SUPPORTING files; with `session`, a zip with no mesh brings its CAD and sliced
@@ -1825,10 +1913,11 @@ async function rawFilesZipContents(
   tempPath: string,
   filename: string,
   session?: SiteFilesSession,
+  placing: SiteZipPlacing = { noMesh: true },
 ): Promise<{ plates: NewPlateInput[]; sources: NewPlateInput[] }> {
   const zipOfFiles = source && isProviderId(source.provider) && manifestOf(source.provider).capabilities.rawFilesZip;
   if (!zipOfFiles || !isOpenedArchiveName(filename)) return { plates: [], sources: [] };
-  const { files: opened, held } = await siteZipFiles(tempPath, session, { noMesh: true });
+  const { files: opened, held } = await siteZipFiles(tempPath, session, placing);
   // A repair's CAD files are let go: placed already, they come back through a restore of the model's site files.
   const cad = session ? [] : opened.filter((input) => kindOfStored(input.filename) === "cad");
   await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
@@ -2007,12 +2096,18 @@ export async function fetchSiteFilesAgain(
       // As the import placed them, so a CAD file is found where it was.
       downloaded = withoutSharedTop(downloaded);
     } else {
+      // A MakerWorld design's raw files, which a model imported by a print profile kept its other files from too.
       const got = await downloadImportToTemp(
         model.url,
-        await withLinkAuth<ImportRequestBody>(userId, { url: model.url }),
+        await withLinkAuth<ImportRequestBody>(userId, { url: model.url, makerworldRawFiles: true }),
       );
       tempPath = got.tempPath;
-      const zip = await rawFilesZipContents(identifySourceModel(model.url), got.tempPath, got.filename, session);
+      // Read as either import read them: a profile's offered a zip of documents alone too, and only what was kept is
+      // asked for, so its sliced files, which it left out, and a raw-files import's zip itself never are.
+      const zip = await rawFilesZipContents(identifySourceModel(model.url), got.tempPath, got.filename, session, {
+        noMesh: true,
+        offerAlone: true,
+      });
       // Its scripts as well, which came out of it too, so the clean-up below takes them.
       downloaded = [...zip.plates, ...zip.sources];
     }

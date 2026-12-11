@@ -82,6 +82,22 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   alone", "nothing to print", "untagged was its plate", "a later profile the site turns down"),
   `tests/makeronlineImport.test.ts` ("a G-code alone"), `tests/siteZip.test.ts` ("gives a repair its G-codes") and
   `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone", "judges the mesh").
+- **Each import keeps a site's other files, or none.** An import's "Include supporting files" switch
+  (`include_supporting_files` on `POST /import`, `/import/links`, the list and profile routes and MCP `import_model`;
+  a queued job stores it, and each model of a list or profiles job runs with it) set to false keeps none, each listed
+  as `off`. Left out (an older Grab, a sync, a link with no dialog), the admin's limit decides, which caps them either
+  way (`siteFilesLimitOf`). The design's own files, its scripts and a CAD file it stands on, come whatever it says. A
+  MakerWorld print profile's 3MF carries none of the design's other files: its import asks for the design's raw-files
+  zip, one of the account's daily downloads, only when it keeps site files and the design's file list names one
+  (`makerworldSiteFileList`: not a script, a sliced file or a mesh), or the scripts' zip comes anyway, which is the
+  same zip; a CAPTCHA on that ask starts no cooloff. The zip's meshes and sliced files are left out, the profile being
+  the model's print, and a zip of documents alone is offered too. What the list names that the zip wasn't fetched for
+  is listed as left out, and why. Through Grab it asks only when the request carries the switch. A profile added to a
+  model asks for none, and a restore downloads the raw files, never a profile. Pinned by `tests/siteZip.test.ts` ("the
+  import's switch off", "a MakerWorld print profile's import", "sliced files to the profile", "documents alone"), `tests/providers/cults3d.contract.test.ts` ("the import's switch off"), `tests/importQueueRoutes.test.ts`
+  ("Include supporting files switch"), `tests/mcp.test.ts` ("Include supporting files switch") and
+  `tests/makerworldParametricSource.test.ts` ("a Grab import's site files", "resolveMakerworldSiteFilesUrl", "without
+  starting the cooloff").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
@@ -483,10 +499,11 @@ Mention `@coderabbitai` only to ask it something.
 - **Nitpicks only** means the latest review raises no comment labelled Critical, Major or Minor. Trivial and nitpick
   items never block: fix them if it's cheap, otherwise answer them.
 - **Merging:**
-  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review` once. Fix its findings in
-    incremental rounds; there's never a second full review.
+  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review`. Fix its findings in incremental
+    rounds, and when those are nitpicks only, ask for another full review.
+  - A pull request always finishes with a full review: merge only when the latest review is a full review of the head,
+    it's nitpicks only, and every check is green.
   - Before merging, list every thread. Answer each one whose last comment is CodeRabbit's and newer than ours.
-  - Merge when a later review is nitpicks only and every check is green.
 - **A Minor class that's declined** goes into the list below, with the test that pins it, so it doesn't come back from
   the next review's body.
 

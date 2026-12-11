@@ -517,7 +517,13 @@
       "profilesHelpMany": "Each profile becomes its own file on the model. They're imported one at a time in the background, which can take a few minutes.",
       "linksPlaceholder": "Paste model links, one per line. Several links are imported as a queue.",
       "linksDetected": "{{count}} links will be imported one at a time as a background job. Failed links can be retried when it finishes.",
-      "batchCollectionsBlocked": "Collection links (likes, collections) can only be imported one at a time. Paste model links here instead, or import a collection on its own."
+      "batchCollectionsBlocked": "Collection links (likes, collections) can only be imported one at a time. Paste model links here instead, or import a collection on its own.",
+      "supportingFiles": {
+        "label": "Include supporting files",
+        "help": "Keep the site's other files beside the model: instructions, documents, drawings and pictures not in its gallery, up to your admin's limit per model. Off keeps only the model's own files.",
+        "off": "Your admin keeps no site files",
+        "makerworldCost": "May use one of today's MakerWorld downloads"
+      }
     },
     "userMenu": {
       "logOutFailed": "Couldn't sign out. Check your connection and try again.",

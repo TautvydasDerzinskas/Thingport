@@ -587,7 +587,8 @@ const importModel: McpToolDefinition = {
     "and a document or picture on its own is refused. " +
     "Usually finishes in the call; a long import returns a task_id to check with get_import_status. " +
     "skipped_files lists the site's other files it left out (instructions, documents, pictures beside the model " +
-    "files) by name, with why: kind (not kept from sites), off (the admin's limit is Off), limit (over the limit " +
+    "files) by name, with why: kind (not kept from sites), off (the admin's limit is Off, or " +
+    "include_supporting_files is false), limit (over the limit " +
     "per model), same-name, gallery (a copy of a gallery photo) or fetch (it didn't come).",
   readOnly: false,
   idempotent: true,
@@ -598,6 +599,14 @@ const importModel: McpToolDefinition = {
     tags: z.array(z.string()).optional().describe("Tags to use instead of the site's."),
     category_id: z.string().optional().describe("A category to file it in (an id from list_categories)."),
     collection_id: z.string().optional().describe("A collection to add it to (an id from list_collections)."),
+    include_supporting_files: z
+      .boolean()
+      .optional()
+      .describe(
+        "false keeps none of the site's other files (each one skipped_files lists as off). Left out, the admin's " +
+          "limit decides, which caps them either way. On a MakerWorld model with print profiles, keeping them may " +
+          "use one of the account's daily downloads.",
+      ),
   },
   async run(ctx, args) {
     const { userId } = ctx;
@@ -611,6 +620,7 @@ const importModel: McpToolDefinition = {
       title: (args.title as string | undefined) ?? null,
       tags: (args.tags as string[] | undefined) ?? [],
       category_id: (args.category_id as string | undefined) ?? null,
+      include_supporting_files: args.include_supporting_files as boolean | undefined,
     });
     const taskId = startImportTask(userId, async () => {
       const model = (await importAndDescribe(userId, url, body)) as ImportedModel;

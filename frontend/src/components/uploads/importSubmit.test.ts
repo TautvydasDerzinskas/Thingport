@@ -76,6 +76,26 @@ describe("submitImport", () => {
     expect(deps.onSettled).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the import's Include supporting files switch with every link of it", async () => {
+    const { deps, submitImport, submitImportMany } = setup();
+
+    await submitImport(PRINTABLES_MODEL, null, "url", false);
+    await submitImport(MAKERWORLD_MODEL, null, "all", true);
+    await submitImportMany([PRINTABLES_MODEL, MAKERWORLD_MODEL], null, "url", false);
+
+    expect(deps.queue.submitLink.mock.calls[0][0]).toMatchObject({ include_supporting_files: false });
+    expect(deps.queue.submitProfiles.mock.calls[0][1]).toMatchObject({ include_supporting_files: true });
+    expect(deps.queue.submitLinks.mock.calls[0][0]).toMatchObject({ include_supporting_files: false });
+  });
+
+  it("leaves the switch out when none was given, for the admin's limit to decide", async () => {
+    const { deps, submitImport } = setup();
+
+    await submitImport(PRINTABLES_MODEL);
+
+    expect(deps.queue.submitLink.mock.calls[0][0].include_supporting_files).toBeUndefined();
+  });
+
   it("doesn't reach the provider before a model's turn in line", async () => {
     const inspect = vi.spyOn(importsApi, "inspectLink");
     const { deps, submitImport } = setup();

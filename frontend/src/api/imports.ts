@@ -1,7 +1,7 @@
 import { authHeaders } from "../utils/auth";
 import { apiBase, readErrorMessage, UnauthorizedError } from "./client";
 import { MANIFESTS, type ProviderId } from "../providers/index.generated";
-import type { AdminImportJob } from "./admin";
+import type { AdminImportJob, SiteFilesLimit } from "./admin";
 import type { Print } from "./prints";
 
 export type ImportInspectInfo = {
@@ -76,6 +76,9 @@ type ImportLinkPayload = {
   tags?: string[];
   category_id?: string;
   filename?: string;
+  // The import's "Include supporting files" switch: false keeps none of a site's other files; left out, the admin's
+  // limit decides.
+  include_supporting_files?: boolean;
   // Solved captcha, checked and consumed by whichever request starts the import.
   captcha_id?: string;
   captcha_answer?: string;
@@ -380,6 +383,14 @@ export const importsApi = {
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, `${MANIFESTS[provider].name} import failed`));
     return res.json();
+  },
+
+  /** The admin's limit on a site's other files, which the import dialog's switch starts from. */
+  getSupportingFilesLimit: async (): Promise<SiteFilesLimit> => {
+    const res = await fetch(`${apiBase()}/import/supporting-files`, { headers: authHeaders() });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to load the site files limit"));
+    return ((await res.json()) as { limit: SiteFilesLimit }).limit;
   },
 
   /** The site files a job's models left out, for its card. */

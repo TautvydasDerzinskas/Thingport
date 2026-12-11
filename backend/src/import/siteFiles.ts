@@ -88,7 +88,7 @@ type Offer = OfferedFile | (ZipEntryOffer & { zip: string });
 export type SkipReason =
   /** Not a kind kept from a site: a program, a CG scene, a system file. */
   | "kind"
-  /** The limit is Off. */
+  /** The limit is Off: the admin's, or the import's switch (Q11). */
   | "off"
   /** It doesn't fit in what's left of the limit, or the model has as many site files as it keeps. */
   | "limit"

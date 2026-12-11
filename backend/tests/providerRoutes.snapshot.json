@@ -8,6 +8,7 @@
   "GET /api/import/makeronline/waiting",
   "GET /api/import/makerworld/waiting",
   "GET /api/import/status",
+  "GET /api/import/supporting-files",
   "GET /api/import/tasks/:id",
   "GET /api/print/:id/publish/:provider",
   "GET /api/provider-collections",
