@@ -499,10 +499,11 @@ Mention `@coderabbitai` only to ask it something.
 - **Nitpicks only** means the latest review raises no comment labelled Critical, Major or Minor. Trivial and nitpick
   items never block: fix them if it's cheap, otherwise answer them.
 - **Merging:**
-  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review` once. Fix its findings in
-    incremental rounds; there's never a second full review.
+  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review`. Fix its findings in incremental
+    rounds, and when those are nitpicks only, ask for another full review.
+  - A pull request always finishes with a full review: merge only when the latest review is a full review of the head,
+    it's nitpicks only, and every check is green.
   - Before merging, list every thread. Answer each one whose last comment is CodeRabbit's and newer than ours.
-  - Merge when a later review is nitpicks only and every check is green.
 - **A Minor class that's declined** goes into the list below, with the test that pins it, so it doesn't come back from
   the next review's body.
 
