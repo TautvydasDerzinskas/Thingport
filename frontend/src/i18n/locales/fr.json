@@ -8666,6 +8666,8 @@
       "recent": "Récents",
       "notes": "Notes",
       "addNotes": "Ajouter des notes",
+      "tags": "Étiquettes",
+      "addTags": "Ajouter des étiquettes",
       "empty": "Aucune impression enregistrée pour l’instant.",
       "copyCount_one": "{{count}} exemplaire",
       "copyCount_many": "{{count}} d’exemplaires",

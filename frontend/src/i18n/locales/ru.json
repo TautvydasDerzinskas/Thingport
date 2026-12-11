@@ -8988,6 +8988,8 @@
       "recent": "Недавние",
       "notes": "Заметки",
       "addNotes": "Добавить заметки",
+      "tags": "Метки",
+      "addTags": "Добавить теги",
       "empty": "Записей о печати пока нет.",
       "copyCount_one": "{{count}} копия",
       "copyCount_few": "{{count}} копии",
