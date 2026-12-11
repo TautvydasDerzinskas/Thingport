@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Tab from "@mui/material/Tab";
@@ -33,6 +33,10 @@ export default function MissingFilesTabs({
   const shown: MissingFilesTab = tab ?? (!broken && supporting?.missing ? "supporting" : "models");
 
   useEffect(() => onTabChange?.(shown), [shown, onTabChange]);
+  // Each tab names the panel it shows, and the panel the tab that shows it.
+  const base = useId();
+  const tabId = (each: MissingFilesTab) => `${base}-tab-${each}`;
+  const panelId = (each: MissingFilesTab) => `${base}-panel-${each}`;
 
   return (
     <Box>
@@ -42,9 +46,17 @@ export default function MissingFilesTabs({
         variant="fullWidth"
         sx={{ mb: 2, minHeight: 40, borderBottom: 1, borderColor: "divider" }}
       >
-        <Tab value="models" label={t("missingFiles.tabs.models", { count: broken })} sx={{ minHeight: 40 }} />
+        <Tab
+          value="models"
+          id={tabId("models")}
+          aria-controls={panelId("models")}
+          label={t("missingFiles.tabs.models", { count: broken })}
+          sx={{ minHeight: 40 }}
+        />
         <Tab
           value="supporting"
+          id={tabId("supporting")}
+          aria-controls={panelId("supporting")}
           label={t("missingFiles.tabs.supporting", { count: supporting?.missing ?? 0 })}
           disabled={!supporting}
           sx={{ minHeight: 40 }}
@@ -52,6 +64,9 @@ export default function MissingFilesTabs({
       </Tabs>
       <Box
         key={shown}
+        role="tabpanel"
+        id={panelId(shown)}
+        aria-labelledby={tabId(shown)}
         sx={{
           "@keyframes missingTabIn": { from: { opacity: 0, transform: "translateY(4px)" }, to: { opacity: 1 } },
           animation: "missingTabIn 180ms ease-out",

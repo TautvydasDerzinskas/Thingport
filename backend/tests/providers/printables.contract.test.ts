@@ -6,6 +6,7 @@ import { prisma } from "../../src/db";
 import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { PROVIDERS } from "../../src/providers/registry";
 import { downloadSourcedModelFiles } from "../../src/services/importService";
+import * as printFileModule from "../../src/services/printFileService";
 import { printablesConnectionState, setPrintablesSession } from "../../src/providers/printables/session";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import {
@@ -68,7 +69,7 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
  *  a CAD file and a G-code, each in a folder of its own. "cadbroken" is "cad" with its CAD file's link leading nowhere,
  *  and "throttled" is "files" with every file turned away for coming too often, "guidethrottled" "cad" with only its
  *  document turned away so, and "signedout" "files" with the download links wanting the browser's check again, as an
- *  expired sign-in gets. */
+ *  expired sign-in gets; "guidebroken" is "files" with its document's link leading nowhere. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -138,6 +139,7 @@ const LISTS_LIKE: Record<string, string> = {
   throttled: "files",
   guidethrottled: "cad",
   signedout: "files",
+  guidebroken: "files",
 };
 const listsOf = (scenario: string): Lists | undefined => LISTS[LISTS_LIKE[scenario] ?? scenario];
 
@@ -164,6 +166,7 @@ function handlerFor(scenario: string): FetchHandler {
     if (url.hostname === "files.printables.com") {
       if (scenario === "slicedbroken" && url.pathname.endsWith(".gcode.3mf")) return text("Not found", 404);
       if (scenario === "cadbroken" && url.pathname.endsWith(".f3d")) return text("Not found", 404);
+      if (scenario === "guidebroken" && url.pathname.endsWith(".pdf")) return text("Not found", 404);
       if (scenario === "throttled") return text("Too many requests", 429);
       if (scenario === "guidethrottled" && url.pathname.endsWith(".pdf")) return text("Too many requests", 429);
       return url.pathname.endsWith(".3mf")
@@ -447,6 +450,29 @@ describe("its other files", () => {
         { fileType: "other", ids: [GUIDE.id] },
       ],
     ]);
+  });
+
+  it("counts what a restore left out, and what it stored, when storing a later file fails", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("guidebroken");
+    // The first file is stored; storing the second fails.
+    const refill = printFileModule.refillFileRowIn;
+    let stores = 0;
+    const spy = vi.spyOn(printFileModule, "refillFileRowIn").mockImplementation(async (...args) => {
+      if (++stores === 2) throw new Error("The disk is full");
+      return refill(...args);
+    });
+    try {
+      const run = await runRepair("restore");
+      expect([run.total, run.files, run.left, run.failed]).toEqual([1, 1, 1, 1]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("repairs a model of only a CAD file by restoring it from the site, whatever the limit", async () => {

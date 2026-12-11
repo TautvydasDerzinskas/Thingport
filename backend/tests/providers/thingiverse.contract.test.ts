@@ -12,6 +12,7 @@ import { thingiverseAccountConnection } from "../../src/providers/thingiverse/ac
 import { thingiverseConnection } from "../../src/providers/thingiverse/connection";
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
+import { checkLibraryInvariants } from "../harness";
 import { tar } from "../helpers/tar";
 import { describeProviderContract, expectSiteFilesRestored, type ProviderContractSpec } from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
@@ -369,6 +370,8 @@ describe("an NSFW Thing (#470)", () => {
     });
 
     it("repairs a model of a script and a CAD file, the script by a download and the CAD file by a restore", async () => {
+      // What earlier tests left on the disk, so the library checked after is this model's alone.
+      await fs.rm(path.join(STORAGE, `u-${ctx.userId}`), { recursive: true, force: true });
       await spec.connect(ctx.userId);
       ctx.stub("script-cad");
       expectStatus(await ctx.importUrl(), 200);
@@ -387,6 +390,7 @@ describe("an NSFW Thing (#470)", () => {
         const now = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: row.filename } });
         expect((await fs.readFile(path.join(STORAGE, now.storagePath), "utf8")).startsWith("content of")).toBe(true);
       }
+      expect(await checkLibraryInvariants({ userIds: [ctx.userId] })).toEqual([]);
     });
 
     it("fails the import when a CAD file the model stands on doesn't come, rather than keep it without", async () => {

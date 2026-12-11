@@ -323,8 +323,10 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
         run.failed++;
         consecutiveFailures++;
       }
-      // Those stored before the one that failed are back all the same.
-      run.files += restoreFailureOf(error)?.restored.length ?? 0;
+      // Those stored before the one that failed are back all the same, and those it left out still are.
+      const failure = restoreFailureOf(error);
+      run.files += failure?.restored.length ?? 0;
+      run.left += failure?.left.length ?? 0;
       log.warn("couldn't restore a model's supporting files", { user: userId, print: model.id, reason, error });
       const stop = stopOfFailure(error);
       if (stop || consecutiveFailures >= FAILURE_LIMIT) {

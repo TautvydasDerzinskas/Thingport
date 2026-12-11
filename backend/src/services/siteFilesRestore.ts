@@ -94,9 +94,9 @@ export async function restoreMissingSiteFiles(
 
 const RESTORE_FAILURE = Symbol("restoreFailure");
 
-/** A restore that failed while storing what came: the entries already back, and what the site said before it
- *  (`blocked`, `refused`), which a run of many models stops on too. */
-export type RestoreFailure = Pick<RestoreOutcome, "restored" | "blocked" | "refused">;
+/** A restore that failed while storing what came: the entries already back, those it knew it was leaving out, and
+ *  what the site said before it (`blocked`, `refused`), which a run of many models stops on too. */
+export type RestoreFailure = Pick<RestoreOutcome, "restored" | "left" | "blocked" | "refused">;
 
 export function restoreFailureOf(error: unknown): RestoreFailure | null {
   if (typeof error !== "object" || error === null) return null;
@@ -158,7 +158,12 @@ async function restoreWanted(
   } catch (error) {
     // Storing one failed: the failure goes up as it is, with those stored before it and what the site said to stop.
     if (typeof error === "object" && error !== null) {
-      const failure: RestoreFailure = { restored: [...restored], blocked: fetched.blocked, refused: fetched.refused };
+      const failure: RestoreFailure = {
+        restored: [...restored],
+        left: [...outside, ...fetched.skipped],
+        blocked: fetched.blocked,
+        refused: fetched.refused,
+      };
       Object.defineProperty(error, RESTORE_FAILURE, { value: failure });
     }
     throw error;
