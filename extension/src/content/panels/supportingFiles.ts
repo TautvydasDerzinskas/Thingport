@@ -49,17 +49,32 @@ export function supportingFilesHtml(state: SupportingFilesState | null): string 
 }
 
 let keeping: Promise<unknown> = Promise.resolve();
+// The switch the panel shows now, if any.
+let shown: SupportingFilesState | null = null;
+
+function show(state: SupportingFilesState, on: boolean): void {
+  state.on = on;
+  const input = panelQuery<HTMLInputElement>("#tg-supporting-files");
+  if (input) input.checked = on;
+  const line = panelQuery("#tg-supporting-files-hint");
+  if (line) line.textContent = hint(state);
+}
 
 /** Keeps each change as the last choice, and says what it costs as it changes. */
 export function wireSupportingFiles(state: SupportingFilesState | null): void {
+  shown = state;
   const input = panelQuery<HTMLInputElement>("#tg-supporting-files");
   if (!state || !input || state.locked) return;
   input.addEventListener("change", () => {
-    state.on = input.checked;
-    const line = panelQuery("#tg-supporting-files-hint");
-    if (line) line.textContent = hint(state);
+    show(state, input.checked);
     keeping = chrome.storage.local.set({ [STORAGE_KEYS.includeSupportingFiles]: input.checked }).catch(() => undefined);
   });
+}
+
+/** A choice kept from another tab, shown by the switch this page shows, which a single import sends. */
+export function showKeptSupportingFiles(on: unknown): void {
+  if (!shown || shown.locked || typeof on !== "boolean" || !panelQuery("#tg-supporting-files")) return;
+  show(shown, on);
 }
 
 /** Before an import starts: the choice just made is the one the background sends. */

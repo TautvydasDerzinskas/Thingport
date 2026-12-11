@@ -9,7 +9,8 @@ import { bubbleLookOf } from "../shared/bubble";
 import { localeOf, setLocale, t, type Locale } from "../shared/i18n";
 import { ADAPT_CHANGE_KEYS, CONFIG_CHANGE_KEYS, STORAGE_KEYS } from "../shared/storage";
 import { classifyUrl } from "../shared/urls";
-import { libraryStateOf, setContext, type LibraryState } from "./context";
+import { libraryStateOf, setContext, setInstanceTakesSupportingFiles, type LibraryState } from "./context";
+import { showKeptSupportingFiles } from "./panels/supportingFiles";
 import {
   isMakerworldBlockingError,
   MakerworldCaptchaError,
@@ -149,6 +150,10 @@ async function init(): Promise<void> {
     ]);
     if (isStale()) return;
     if (quickState?.ok) showInLocale(quickState.data.locale);
+    // Its models' downloads are resolved on this page, and go with the whole file list where the instance takes it.
+    void statePromise.then((state) => {
+      if (!isStale() && state?.ok) setInstanceTakesSupportingFiles(state.data.supportingFiles);
+    });
     const job = jobRes.data.job;
     if (job.paused) mountPausedJobOverlay(mountHost(), job);
     else mountJobOverlay(mountHost(), job);
@@ -167,6 +172,7 @@ async function init(): Promise<void> {
   }
   // Before any bubble is mounted, so it comes up in its own style and corner.
   setBubbleLook(stateRes.data.bubble);
+  setInstanceTakesSupportingFiles(stateRes.data.supportingFiles);
   // On every page, importable or not: the header shows who's signed in everywhere.
   if (stateRes.data.configured) captureProviderAccount(location.hostname);
   // Not with the sign-in, which goes once per tab: the offer comes back once Grab is turned on again.
@@ -441,6 +447,10 @@ if (!window.thingportGrabInjected) {
         (stored) => setBubbleLook(bubbleLookOf(stored)),
         () => undefined,
       );
+    }
+    // A choice made in another tab: a switch showing here follows it, as its import would send it.
+    if (STORAGE_KEYS.includeSupportingFiles in changes) {
+      showKeptSupportingFiles(changes[STORAGE_KEYS.includeSupportingFiles].newValue);
     }
     if (CONFIG_CHANGE_KEYS.some((key) => key in changes)) {
       // Another instance, or another pairing: what waited was listed by the one before.

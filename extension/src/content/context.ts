@@ -57,10 +57,16 @@ export function setContext(context: ImportContext | null): void {
   current = context;
 }
 
-/** Whether the page's instance takes the import's "Include supporting files" switch; false once the context is
- *  cleared, as nothing is imported from a page left. */
+// Whether the instance takes the import's "Include supporting files" switch, for the whole page: a guided collection
+// import resolves its models' downloads without a panel's context.
+let takesSupportingFiles = false;
+
+export function setInstanceTakesSupportingFiles(takes: boolean): void {
+  takesSupportingFiles = takes;
+}
+
 export function instanceTakesSupportingFiles(): boolean {
-  return current?.supportingFiles === true;
+  return takesSupportingFiles;
 }
 
 /** Throws once an SPA navigation has cleared it; flows that must survive capture what they need
