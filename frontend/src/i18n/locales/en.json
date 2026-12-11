@@ -4241,6 +4241,56 @@
           "message_other": "This can't be undone. All {{count}} models, their details, tags and collection entries are removed for good. Only models with no files are touched.",
           "confirm": "Delete the models"
         }
+      },
+      "tabs": {
+        "models": "Models ({{count}})",
+        "supporting": "Supporting files ({{count}})"
+      },
+      "supporting": {
+        "title": "Some supporting files are missing",
+        "lead_one": "1 supporting file is gone from storage, from a model that still opens.",
+        "lead_other": "{{count}} supporting files are gone from storage, from models that still open.",
+        "leadHelp": "Supporting files are the guides, CAD files and other files kept beside a model. It still opens and prints without them. One a site gave can be fetched again from that site, within the admin's limit on a site's files; one someone added can only have its entry removed.",
+        "allWell": "Every supporting file is there",
+        "stats": {
+          "missing": "Missing",
+          "restorable": "Can come back",
+          "lost": "Can't come back"
+        },
+        "fromZip_one": "1 came in a site's zip: restore it from its model's page, as that downloads the zip again.",
+        "fromZip_other": "{{count}} came in a site's zip: restore them from each model's page, as that downloads the zip again.",
+        "sites_one": "1 site",
+        "sites_other": "{{count}} sites",
+        "actions": {
+          "restore": {
+            "title": "Restore missing files",
+            "detail_one": "Fetches 1 file again from {{sites}}, within the limit.",
+            "detail_other": "Fetches {{count}} files again from {{sites}}, within the limit.",
+            "none": "None of them can be fetched again from a site that lists its files, within the limit."
+          },
+          "remove": {
+            "title": "Remove missing entries",
+            "detail_one": "Removes the entry of 1 file that can't come back.",
+            "detail_other": "Removes the entries of {{count}} files that can't come back.",
+            "none": "Every missing file can come back."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Restore 1 file?",
+            "title_other": "Restore {{count}} files?",
+            "message_one": "Thingport asks the site for that file alone and puts it back beside its model. It runs in the background, and you can stop it at any time.",
+            "message_other": "Thingport asks each site for those files alone and puts them back beside their models. It runs in the background, and you can stop it at any time.",
+            "confirm": "Restore"
+          },
+          "remove": {
+            "title_one": "Remove 1 entry?",
+            "title_other": "Remove {{count}} entries?",
+            "message_one": "The model loses the entry of a file that is already gone. Files that are there are never touched.",
+            "message_other": "The models lose the entries of files that are already gone. Files that are there are never touched.",
+            "confirm": "Remove"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4271,6 +4321,22 @@
           "Dusting the empty shelf…",
           "Saying goodbye to the ghosts…"
         ]
+      },
+      "restore": {
+        "starting": "Getting ready to restore supporting files…",
+        "label": "{{phrase}} {{done}} of {{total}}",
+        "phrases": [
+          "Restoring supporting files…",
+          "Asking the site for that guide back…",
+          "Putting files back beside their models…",
+          "Fetching CAD files again…",
+          "Finding the readme that went missing…"
+        ]
+      },
+      "remove": {
+        "starting": "Getting ready to remove missing entries…",
+        "label": "{{phrase}} {{done}} of {{total}}",
+        "phrases": ["Removing missing entries…", "Tidying away what's gone…", "Clearing out empty entries…"]
       }
     },
     "studio": {

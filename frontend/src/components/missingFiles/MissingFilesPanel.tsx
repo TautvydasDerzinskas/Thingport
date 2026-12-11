@@ -1,9 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -14,11 +13,11 @@ import TaskAltIcon from "@mui/icons-material/TaskAlt";
 import type { ModelRepairAction } from "../../api/modelRepair";
 import HelpTip from "../HelpTip";
 import ProviderBadge from "../ProviderBadge";
-import RollingNumber from "../RollingNumber";
 import { SectionLabel } from "../Layout/ConfigurationDialog/parts";
 import { useConfirm } from "../ConfirmProvider";
 import { useToast } from "../ToastProvider";
 import { useModelRepair } from "../Layout/ModelRepairContext";
+import { ActionTile, Stat } from "./parts";
 
 // What the library is missing and the two ways out of it, shown both in the dialog that comes up on its own and in
 // the models page's Repair section. Each action asks again before it starts: one fetches a library's worth of
@@ -26,80 +25,6 @@ import { useModelRepair } from "../Layout/ModelRepairContext";
 
 /** Past this many, a re-import is a long haul the sites may rate-limit. */
 const MANY = 50;
-
-function Stat({ count, label, tone }: { count: number; label: string; tone?: "warning" | "error" }) {
-  return (
-    <Box
-      sx={{
-        flex: 1,
-        minWidth: 0,
-        px: 1.5,
-        py: 1,
-        borderRadius: 1,
-        border: 1,
-        borderColor: "divider",
-        opacity: count ? 1 : 0.55,
-      }}
-    >
-      <Typography variant="h6" sx={{ lineHeight: 1.2, color: count && tone ? `${tone}.main` : "text.primary" }}>
-        <RollingNumber value={count} />
-      </Typography>
-      <Typography variant="caption" color="text.secondary" noWrap component="div">
-        {label}
-      </Typography>
-    </Box>
-  );
-}
-
-function ActionTile({
-  icon,
-  title,
-  detail,
-  destructive,
-  disabled,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  detail: string;
-  destructive?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <ButtonBase
-      disabled={disabled}
-      onClick={onClick}
-      sx={{
-        flex: 1,
-        minWidth: 0,
-        p: 1.5,
-        borderRadius: 1.5,
-        border: 1,
-        borderColor: "divider",
-        textAlign: "left",
-        alignItems: "flex-start",
-        transition: "border-color 150ms, background-color 150ms, transform 150ms",
-        "&:hover:not(.Mui-disabled)": {
-          borderColor: destructive ? "error.main" : "primary.main",
-          bgcolor: (theme) => (destructive ? theme.palette.error.main : theme.palette.primary.main) + "0f",
-          transform: "translateY(-1px)",
-        },
-        "&.Mui-disabled": { opacity: 0.5 },
-      }}
-    >
-      <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ minWidth: 0 }}>
-        <Box sx={{ color: destructive ? "error.main" : "primary.main", display: "flex", mt: 0.25 }}>{icon}</Box>
-        <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle2">{title}</Typography>
-          <Typography variant="caption" color="text.secondary">
-            {detail}
-          </Typography>
-        </Stack>
-      </Stack>
-    </ButtonBase>
-  );
-}
 
 /** `onStarted` lets the host (the dialog) close itself once a run is going. */
 export default function MissingFilesPanel({ onStarted }: { onStarted?: () => void }) {

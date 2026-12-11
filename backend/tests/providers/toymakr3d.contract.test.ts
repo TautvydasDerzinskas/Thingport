@@ -1,5 +1,8 @@
+import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
+import { PROVIDERS } from "../../src/providers/registry";
+import { downloadSourcedModelFiles } from "../../src/services/importService";
 import { forgetToymakr3dCategories } from "../../src/providers/toymakr3d/api";
 import { toymakr3dBrowse } from "../../src/providers/toymakr3d/browse";
 import { toymakr3dConnection } from "../../src/providers/toymakr3d/connection";
@@ -24,6 +27,7 @@ import {
   SITE_EXTRAS,
   SITE_EXTRAS_KEPT,
   stl,
+  threeMf,
   zip,
   type FetchHandler,
 } from "./support";
@@ -63,6 +67,15 @@ function handlerFor(scenario: string): FetchHandler {
     if (url.hostname === "cdn.toymakr3d.com" && url.pathname === ZIP_PATH) {
       const plates = Object.fromEntries(PLATES.map((name) => [name, stl(name)]));
       if (scenario === "extras") return binary(await zip("toymakr3d:extras", { ...plates, ...SITE_EXTRAS }));
+      // "sliced": a sliced 3MF and a CAD file, each in a folder of its own.
+      if (scenario === "sliced") {
+        return binary(
+          await zip("toymakr3d:sliced", {
+            "Plates/sofa_PLA.gcode.3mf": await threeMf("sliced"),
+            "CAD/sofa.f3d": Buffer.from("fusion design\n"),
+          }),
+        );
+      }
       return binary(await zip("toymakr3d", plates));
     }
     if (url.hostname !== "www.toymakr3d.com") return undefined;
@@ -201,6 +214,29 @@ describe("Toymakr3D specifics", () => {
     expect(res.body.skipped_files).toEqual([]);
     // Lost later, they come back from the zip, into their own entries.
     await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("repairs a model of a sliced 3MF alone into the folder its import gave it", async () => {
+    await connect(ctx.userId);
+    ctx.stub("sliced");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({
+      where: { printId: print.id },
+      select: { filename: true, folder: true },
+    });
+    expect(plates).toEqual([{ filename: "sofa_PLA.gcode.3mf", folder: "Plates" }]);
+    ctx.stub("sliced");
+    const repair = await downloadSourcedModelFiles(
+      ctx.userId,
+      print.sourceExternalId!,
+      PROVIDERS.toymakr3d.sourcedImport!,
+    );
+    try {
+      expect(repair.inputs.map((input) => [input.filename, input.folder])).toEqual([["sofa_PLA.gcode.3mf", "Plates"]]);
+    } finally {
+      for (const input of repair.inputs) await fs.rm(input.tempFilePath!, { force: true });
+    }
   });
 
   it("keeps the printing settings from the model's Setting tab in its notes", async () => {

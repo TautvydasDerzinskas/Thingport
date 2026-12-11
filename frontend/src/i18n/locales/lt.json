@@ -4542,6 +4542,65 @@
           "message_other": "Veiksmo nebus galima atšaukti. Visi {{count}} modelių, jų aprašai, žymos ir įrašai kolekcijose bus pašalinti negrįžtamai. Paliečiami tik modeliai be failų.",
           "confirm": "Ištrinti modelius"
         }
+      },
+      "tabs": {
+        "models": "Modeliai ({{count}})",
+        "supporting": "Papildomi failai ({{count}})"
+      },
+      "supporting": {
+        "title": "Trūksta kai kurių papildomų failų",
+        "lead_one": "Iš saugyklos dingo 1 papildomas failas modelio, kuris vis dar atsidaro.",
+        "lead_few": "Iš saugyklos dingo {{count}} papildomi failai modelių, kurie vis dar atsidaro.",
+        "lead_other": "Iš saugyklos dingo {{count}} papildomų failų modelių, kurie vis dar atsidaro.",
+        "leadHelp": "Papildomi failai – tai instrukcijos, CAD ir kiti failai, laikomi šalia modelio. Modelis be jų vis tiek atsidaro ir spausdinamas. Svetainės duotą failą galima vėl parsisiųsti iš tos svetainės, neviršijant administratoriaus nustatytos svetainių failų ribos; kieno nors pridėto failo įrašą galima tik pašalinti.",
+        "allWell": "Visi papildomi failai vietoje",
+        "stats": {
+          "missing": "Trūksta",
+          "restorable": "Galima grąžinti",
+          "lost": "Negalima grąžinti"
+        },
+        "fromZip_one": "1 atkeliavo svetainės ZIP archyve: atkurkite jį iš modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "fromZip_few": "{{count}} atkeliavo svetainės ZIP archyve: atkurkite juos iš kiekvieno modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "fromZip_other": "{{count}} atkeliavo svetainės ZIP archyve: atkurkite juos iš kiekvieno modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "sites_one": "1 svetainės",
+        "sites_few": "{{count}} svetainių",
+        "sites_other": "{{count}} svetainių",
+        "actions": {
+          "restore": {
+            "title": "Atkurti trūkstamus failus",
+            "detail_one": "Vėl parsisiunčia 1 failą iš {{sites}}, neviršijant ribos.",
+            "detail_few": "Vėl parsisiunčia {{count}} failus iš {{sites}}, neviršijant ribos.",
+            "detail_other": "Vėl parsisiunčia {{count}} failų iš {{sites}}, neviršijant ribos.",
+            "none": "Nė vieno jų negalima vėl parsisiųsti iš svetainės, kuri pateikia savo failų sąrašą, neviršijant ribos."
+          },
+          "remove": {
+            "title": "Pašalinti trūkstamus įrašus",
+            "detail_one": "Pašalina 1 failo, kurio negalima grąžinti, įrašą.",
+            "detail_few": "Pašalina {{count}} failų, kurių negalima grąžinti, įrašus.",
+            "detail_other": "Pašalina {{count}} failų, kurių negalima grąžinti, įrašus.",
+            "none": "Visus trūkstamus failus galima grąžinti."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Atkurti 1 failą?",
+            "title_few": "Atkurti {{count}} failus?",
+            "title_other": "Atkurti {{count}} failų?",
+            "message_one": "Thingport paprašys svetainės tik to failo ir padės jį atgal šalia modelio. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "message_few": "Thingport paprašys kiekvienos svetainės tik tų failų ir padės juos atgal šalia modelių. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "message_other": "Thingport paprašys kiekvienos svetainės tik tų failų ir padės juos atgal šalia modelių. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "confirm": "Atkurti"
+          },
+          "remove": {
+            "title_one": "Pašalinti 1 įrašą?",
+            "title_few": "Pašalinti {{count}} įrašus?",
+            "title_other": "Pašalinti {{count}} įrašų?",
+            "message_one": "Modelis neteks jau dingusio failo įrašo. Esami failai niekada neliečiami.",
+            "message_few": "Modeliai neteks jau dingusių failų įrašų. Esami failai niekada neliečiami.",
+            "message_other": "Modeliai neteks jau dingusių failų įrašų. Esami failai niekada neliečiami.",
+            "confirm": "Pašalinti"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4572,6 +4631,22 @@
           "Nušluostoma tuščia lentyna…",
           "Atsisveikinama su šmėklomis…"
         ]
+      },
+      "restore": {
+        "starting": "Ruošiamasi atkurti papildomus failus…",
+        "label": "{{phrase}} {{done}} iš {{total}}",
+        "phrases": [
+          "Atkuriami papildomi failai…",
+          "Prašoma svetainės grąžinti instrukciją…",
+          "Failai dedami atgal šalia modelių…",
+          "Vėl parsisiunčiami CAD failai…",
+          "Ieškomas dingęs README…"
+        ]
+      },
+      "remove": {
+        "starting": "Ruošiamasi pašalinti trūkstamus įrašus…",
+        "label": "{{phrase}} {{done}} iš {{total}}",
+        "phrases": ["Šalinami trūkstami įrašai…", "Tvarkoma tai, kas dingo…", "Valomi tušti įrašai…"]
       }
     },
     "studio": {

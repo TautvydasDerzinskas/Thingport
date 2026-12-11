@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
+import path from "node:path";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { PROVIDERS } from "../../src/providers/registry";
 import { downloadSourcedModelFiles } from "../../src/services/importService";
+import * as printFileModule from "../../src/services/printFileService";
 import { printablesConnectionState, setPrintablesSession } from "../../src/providers/printables/session";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import {
@@ -62,7 +66,10 @@ const GUIDE: ListedFile = { id: "88001", name: "assembly.pdf", folder: "Docs", f
  *  folder, beside the document, and "untidy" the same with its folder typed untidily; "nomesh" a CAD file and a script
  *  in a folder, and a G-code; "sliced" a sliced 3MF among its other files; "slicedonly" a sliced 3MF and a CAD file, and
  *  "slicedbroken" the same, its 3MF's link leading nowhere; "cadtwice" two CAD files of one name in one folder; "apart"
- *  a CAD file and a G-code, each in a folder of its own. */
+ *  a CAD file and a G-code, each in a folder of its own. "cadbroken" is "cad" with its CAD file's link leading nowhere,
+ *  and "throttled" is "files" with every file turned away for coming too often, "guidethrottled" "cad" with only its
+ *  document turned away so, and "signedout" "files" with the download links wanting the browser's check again, as an
+ *  expired sign-in gets; "guidebroken" is "files" with its document's link leading nowhere. */
 const LISTS: Record<string, Lists> = {
   files: {
     stls: [
@@ -126,6 +133,16 @@ const LISTS: Record<string, Lists> = {
   },
 };
 
+const LISTS_LIKE: Record<string, string> = {
+  slicedbroken: "slicedonly",
+  cadbroken: "cad",
+  throttled: "files",
+  guidethrottled: "cad",
+  signedout: "files",
+  guidebroken: "files",
+};
+const listsOf = (scenario: string): Lists | undefined => LISTS[LISTS_LIKE[scenario] ?? scenario];
+
 /** Download links for what `asked` names, from `lists`, each with the list it's in, as Printables answers. */
 function linksFor(lists: Lists, asked: { fileType: string; ids: string[] }[]) {
   const byType: Record<string, ListedFile[]> = {
@@ -148,6 +165,10 @@ function handlerFor(scenario: string): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname === "files.printables.com") {
       if (scenario === "slicedbroken" && url.pathname.endsWith(".gcode.3mf")) return text("Not found", 404);
+      if (scenario === "cadbroken" && url.pathname.endsWith(".f3d")) return text("Not found", 404);
+      if (scenario === "guidebroken" && url.pathname.endsWith(".pdf")) return text("Not found", 404);
+      if (scenario === "throttled") return text("Too many requests", 429);
+      if (scenario === "guidethrottled" && url.pathname.endsWith(".pdf")) return text("Too many requests", 429);
       return url.pathname.endsWith(".3mf")
         ? binary(await threeMf(url.pathname))
         : binary(Buffer.from(`bytes of ${url.pathname}\n`));
@@ -160,10 +181,12 @@ function handlerFor(scenario: string): FetchHandler {
     if (query.includes("getDownloadLink")) {
       // As Printables answers: a token it doesn't take is a 401; signed out, it wants the browser's Turnstile token.
       if (headers.authorization && scenario === "rejected") return text("Token is invalid", 401);
-      if (!headers.authorization) return json(loadFixture("printables", "download-link-turnstile"));
+      if (!headers.authorization || scenario === "signedout") {
+        return json(loadFixture("printables", "download-link-turnstile"));
+      }
       assertThat(headers.authorization === `Bearer ${TOKEN}`, "the user's sign-in is sent as a bearer token");
       assertThat(asked.printId === MODEL_ID, "a download link is asked for the model's own files");
-      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
+      const lists = listsOf(scenario);
       if (lists) return json(linksFor(lists, asked.files as { fileType: string; ids: string[] }[]));
       assertThat(
         JSON.stringify(asked.files) === JSON.stringify([{ fileType: "stl", ids: [FILE_ID] }]),
@@ -185,7 +208,7 @@ function handlerFor(scenario: string): FetchHandler {
       assertThat(asked.id === MODEL_ID, "the model is asked by its id");
       if (scenario === "missing") return json({ data: { print: null } });
       const recorded = loadFixture("printables", "model");
-      const lists = LISTS[scenario === "slicedbroken" ? "slicedonly" : scenario];
+      const lists = listsOf(scenario);
       return json(lists ? { data: { print: { ...recorded.data.print, ...lists } } } : recorded);
     }
     return undefined;
@@ -394,6 +417,128 @@ describe("its other files", () => {
     } finally {
       for (const input of repair.inputs) await fs.rm(input.tempFilePath!, { force: true });
     }
+  });
+
+  /** Starts the library's `action` run, and answers how it went once it's done. */
+  async function runRepair(action: string) {
+    expectStatus(await ctx.post("/api/prints/repair", { action }), 200);
+    await modelRepairRunSettled(ctx.userId);
+    return currentModelRepairRun(ctx.userId)!;
+  }
+
+  const stored = (row: { storagePath: string }) =>
+    fs.access(path.join(STORAGE, row.storagePath)).then(
+      () => true,
+      () => false,
+    );
+
+  it("restores the library's missing site files in one run, asking for those alone", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    const stub = ctx.stub("files");
+    const run = await runRepair("restore");
+    expect([run.total, run.repaired, run.files, run.left, run.failed]).toEqual([1, 1, 3, 0, 0]);
+    for (const row of kept) expect(await stored(row)).toBe(true);
+    expect(linksAsked(stub)).toEqual([
+      [
+        { fileType: "stl", ids: ["7449062"] },
+        { fileType: "gcode", ids: [FILE_ID] },
+        { fileType: "other", ids: [GUIDE.id] },
+      ],
+    ]);
+  });
+
+  it("counts what a restore left out, and what it stored, when storing a later file fails", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("guidebroken");
+    // The first file is stored; storing the second fails.
+    const refill = printFileModule.refillFileRowIn;
+    let stores = 0;
+    const spy = vi.spyOn(printFileModule, "refillFileRowIn").mockImplementation(async (...args) => {
+      if (++stores === 2) throw new Error("The disk is full");
+      return refill(...args);
+    });
+    try {
+      const run = await runRepair("restore");
+      expect([run.total, run.files, run.left, run.failed]).toEqual([1, 1, 1, 1]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("repairs a model of only a CAD file by restoring it from the site, whatever the limit", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const cad = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: "hinge.f3d" } });
+    await fs.rm(path.join(STORAGE, cad.storagePath));
+    await setSiteFilesLimit("off");
+    ctx.stub("cad");
+    const run = await runRepair("reimport");
+    expect([run.total, run.repaired, run.failed]).toEqual([1, 1, 0]);
+    expect(await stored(await prisma.printFile.findUniqueOrThrow({ where: { id: cad.id } }))).toBe(true);
+  });
+
+  it("stops a restore of the library's site files once the site turns one away for coming too often", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("throttled");
+    const run = await runRepair("restore");
+    expect([run.total, run.done, run.files, run.stopReason]).toEqual([1, 1, 0, "rateLimited"]);
+  });
+
+  it("stops a restore of the library's site files once the site turns the sign-in down", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("signedout");
+    const run = await runRepair("restore");
+    expect([run.total, run.done, run.files, run.stopReason]).toEqual([1, 1, 0, "auth"]);
+  });
+
+  it("repairs a model of only a CAD file, and stops after it when the site turns its other files away", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    for (const row of rows) await fs.rm(path.join(STORAGE, row.storagePath));
+    ctx.stub("guidethrottled");
+    const run = await runRepair("reimport");
+    expect([run.total, run.repaired, run.failed, run.stopReason]).toEqual([1, 1, 0, "rateLimited"]);
+  });
+
+  it("fails the repair of a model of only a CAD file the site doesn't give back, never downloading it again", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const rows = await prisma.printFile.findMany({ where: { printId: print.id } });
+    for (const row of rows) await fs.rm(path.join(STORAGE, row.storagePath));
+    const stub = ctx.stub("cadbroken");
+    const run = await runRepair("reimport");
+    // The guide came back, but not what the model stands on.
+    expect([run.total, run.repaired, run.failed]).toEqual([1, 0, 1]);
+    const guide = rows.find((row) => row.filename === "assembly.pdf")!;
+    expect(await stored(guide)).toBe(true);
+    expect(linksAsked(stub)).toHaveLength(1);
   });
 
   it("keeps none with the limit Off, never asking their links", async () => {

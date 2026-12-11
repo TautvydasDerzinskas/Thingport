@@ -132,10 +132,11 @@ function offersOf(
       }
       return links;
     } catch (err) {
-      // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as such:
-      // an import that keeps nothing beside its model mustn't log the user out of YouMagine.
+      // Turned away: the import stops asking, and a run of restores stops on it. A sign-in turned down leaves the rest
+      // out and isn't remembered as such: an import that keeps nothing beside its model mustn't log the user out of
+      // YouMagine.
       if (err instanceof YoumagineRateLimitError) throw new HttpError(429, err.message);
-      if (err instanceof YoumagineAuthError) return links;
+      if (err instanceof YoumagineAuthError) throw new HttpError(401, err.message, SESSION_CODE);
       throw err;
     } finally {
       await keepRenewedYoumagineSession(userId, used, session).catch(() => undefined);

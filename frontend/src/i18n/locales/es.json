@@ -4429,7 +4429,66 @@
       },
       "lead_many": "{{count}} modelos de tu biblioteca ya no tienen archivos en el disco: ni los archivos del modelo ni las imágenes. No se pueden abrir, imprimir ni descargar hasta que vuelvan.",
       "allWellDetail_many": "Se revisaron {{count}} modelos.",
-      "manyWarning_many": "{{count}} modelos de una vez son muchos: los sitios pueden pedir a Thingport que vaya más despacio o que espere, así que puede tardar. Se ejecuta en segundo plano y puedes detenerlo cuando quieras."
+      "manyWarning_many": "{{count}} modelos de una vez son muchos: los sitios pueden pedir a Thingport que vaya más despacio o que espere, así que puede tardar. Se ejecuta en segundo plano y puedes detenerlo cuando quieras.",
+      "tabs": {
+        "models": "Modelos ({{count}})",
+        "supporting": "Archivos adicionales ({{count}})"
+      },
+      "supporting": {
+        "title": "Faltan algunos archivos adicionales",
+        "lead_one": "Falta 1 archivo adicional en el almacenamiento, de un modelo que todavía se abre.",
+        "lead_other": "Faltan {{count}} archivos adicionales en el almacenamiento, de modelos que todavía se abren.",
+        "lead_many": "Faltan {{count}} archivos adicionales en el almacenamiento, de modelos que todavía se abren.",
+        "leadHelp": "Los archivos adicionales son las guías, archivos CAD y otros archivos guardados junto a un modelo. Sin ellos, el modelo se sigue abriendo e imprimiendo. Uno que dio un sitio puede descargarse de nuevo de ese sitio, dentro del límite del administrador para archivos de sitios; de uno que alguien añadió solo se puede quitar la entrada.",
+        "allWell": "Todos los archivos adicionales están",
+        "stats": {
+          "missing": "Faltan",
+          "restorable": "Recuperables",
+          "lost": "No recuperables"
+        },
+        "fromZip_one": "1 llegó en el ZIP de un sitio: restáuralo desde la página de su modelo, ya que eso vuelve a descargar el ZIP.",
+        "fromZip_other": "{{count}} llegaron en el ZIP de un sitio: restáuralos desde la página de cada modelo, ya que eso vuelve a descargar el ZIP.",
+        "fromZip_many": "{{count}} llegaron en el ZIP de un sitio: restáuralos desde la página de cada modelo, ya que eso vuelve a descargar el ZIP.",
+        "sites_one": "1 sitio",
+        "sites_other": "{{count}} sitios",
+        "sites_many": "{{count}} sitios",
+        "actions": {
+          "restore": {
+            "title": "Restaurar archivos que faltan",
+            "detail_one": "Vuelve a descargar 1 archivo de {{sites}}, dentro del límite.",
+            "detail_other": "Vuelve a descargar {{count}} archivos de {{sites}}, dentro del límite.",
+            "detail_many": "Vuelve a descargar {{count}} archivos de {{sites}}, dentro del límite.",
+            "none": "Ninguno puede volver a descargarse de un sitio que liste sus archivos dentro del límite."
+          },
+          "remove": {
+            "title": "Quitar entradas que faltan",
+            "detail_one": "Quita la entrada de 1 archivo que no puede volver.",
+            "detail_other": "Quita las entradas de {{count}} archivos que no pueden volver.",
+            "detail_many": "Quita las entradas de {{count}} archivos que no pueden volver.",
+            "none": "Todos los archivos que faltan pueden volver."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "¿Restaurar 1 archivo?",
+            "title_other": "¿Restaurar {{count}} archivos?",
+            "title_many": "¿Restaurar {{count}} archivos?",
+            "message_one": "Thingport pide al sitio solo ese archivo y lo vuelve a poner junto a su modelo. Se ejecuta en segundo plano y puedes detenerlo en cualquier momento.",
+            "message_other": "Thingport pide a cada sitio solo esos archivos y los vuelve a poner junto a sus modelos. Se ejecuta en segundo plano y puedes detenerlo en cualquier momento.",
+            "message_many": "Thingport pide a cada sitio solo esos archivos y los vuelve a poner junto a sus modelos. Se ejecuta en segundo plano y puedes detenerlo en cualquier momento.",
+            "confirm": "Restaurar"
+          },
+          "remove": {
+            "title_one": "¿Quitar 1 entrada?",
+            "title_other": "¿Quitar {{count}} entradas?",
+            "title_many": "¿Quitar {{count}} entradas?",
+            "message_one": "El modelo pierde la entrada de un archivo que ya no está. Los archivos que están nunca se tocan.",
+            "message_other": "Los modelos pierden las entradas de archivos que ya no están. Los archivos que están nunca se tocan.",
+            "message_many": "Los modelos pierden las entradas de archivos que ya no están. Los archivos que están nunca se tocan.",
+            "confirm": "Quitar"
+          }
+        }
+      }
     },
     "modelRepairProgress": {
       "stop": "Detener la reparación",
@@ -4459,6 +4518,22 @@
           "Quitando el polvo del estante vacío…",
           "Despidiendo a los fantasmas…"
         ]
+      },
+      "restore": {
+        "starting": "Preparando la restauración de archivos adicionales…",
+        "label": "{{phrase}} {{done}} de {{total}}",
+        "phrases": [
+          "Restaurando archivos adicionales…",
+          "Pidiendo al sitio que devuelva esa guía…",
+          "Devolviendo archivos junto a sus modelos…",
+          "Descargando de nuevo archivos CAD…",
+          "Buscando el README perdido…"
+        ]
+      },
+      "remove": {
+        "starting": "Preparando la eliminación de entradas que faltan…",
+        "label": "{{phrase}} {{done}} de {{total}}",
+        "phrases": ["Quitando entradas que faltan…", "Ordenando lo que ya no está…", "Limpiando entradas vacías…"]
       }
     },
     "studio": {

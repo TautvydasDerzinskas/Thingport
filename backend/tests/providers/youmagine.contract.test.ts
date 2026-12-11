@@ -1,4 +1,7 @@
+import fs from "node:fs/promises";
+import nodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { youmagineFeaturedFromPage, youmagineModelFromPage } from "../../src/providers/youmagine/api";
 import { youmagineBrowse } from "../../src/providers/youmagine/browse";
@@ -9,6 +12,7 @@ import {
   setUserYoumagineSession,
 } from "../../src/providers/youmagine/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import {
   describeProviderContract,
@@ -107,8 +111,9 @@ type State = {
 
 function handlerFor(scenario: string, state: State = {}): FetchHandler {
   const sent = (call: RecordedCall) => call.headers.cookie?.match(new RegExp(`${COOKIE}=([^;]+)`))?.[1];
+  // "files-rejected" is "files" with the stored sign-in turned down, as an expired one is.
   const signedIn = (call: RecordedCall) =>
-    scenario !== "rejected" && [SESSION, RENEWED, OTHER].includes(sent(call) ?? "");
+    scenario !== "rejected" && scenario !== "files-rejected" && [SESSION, RENEWED, OTHER].includes(sent(call) ?? "");
   const answer = (res: Response, call: RecordedCall): Response => {
     if (state.renews && signedIn(call)) res.headers.append("set-cookie", `${COOKIE}=${RENEWED}; path=/; HttpOnly`);
     return res;
@@ -165,7 +170,7 @@ function handlerFor(scenario: string, state: State = {}): FetchHandler {
       if (!page) return html("<!doctype html><title>Not found</title>", 404);
       const body = loadFixtureHtml("youmagine", page);
       // Its "Other files" table below its models.
-      if (scenario === "files") {
+      if (scenario === "files" || scenario === "files-rejected") {
         return answer(
           html(body.replace(/Files and Archives[\s\S]*?<\/table>/, `$&${otherFilesTable(signedIn(call))}`)),
           call,
@@ -370,6 +375,22 @@ describe("its other files", () => {
     const stub = ctx.stub("files");
     await expectSiteFilesRestored(ctx, print.id);
     expect(downloadsAsked(stub)).toEqual(["assembly.pdf", "notes.txt", "mount.f3d"]);
+  });
+});
+
+describe("YouMagine's other files, turned down", () => {
+  it("stops a restore of the library's site files once YouMagine turns the sign-in down", async () => {
+    await connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(nodePath.join(STORAGE, row.storagePath));
+    ctx.stub("files-rejected");
+    expectStatus(await ctx.post("/api/prints/repair", { action: "restore" }), 200);
+    await modelRepairRunSettled(ctx.userId);
+    const run = currentModelRepairRun(ctx.userId)!;
+    expect([run.total, run.files, run.stopReason]).toEqual([1, 0, "auth"]);
   });
 });
 

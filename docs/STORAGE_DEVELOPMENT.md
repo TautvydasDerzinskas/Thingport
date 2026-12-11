@@ -54,8 +54,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   an import in a job, in `ImportSkippedFile` rows only ever added, never by rewriting the job's payload. A site's zip
   (`kit.downloadSignedFile` with `others`, and MakerWorld's raw-files zip) offers what it holds beside the model's files
   the same way, read from the zip, which the import holds until it's done with it (`SiteFilesSession.dispose`); a zip
-  with no mesh or laser file in it brings its CAD and sliced files and scripts as the model's own instead, never as
-  optional ones. Pinned by `tests/siteFiles.test.ts`, `tests/siteZip.test.ts`,
+  with no mesh or laser file in it (a sliced 3MF isn't one) brings its CAD and sliced files and scripts as the model's
+  own instead, never as optional ones. Pinned by `tests/siteFiles.test.ts`, `tests/siteZip.test.ts` (and "with sliced
+  3MFs for its only plates"),
   `tests/providers/thingiverse.contract.test.ts` ("its other files"), `tests/providers/grabcad.contract.test.ts` ("its
   other files"), `tests/providers/threedexport.contract.test.ts` ("3DExport's other files"),
   `tests/importSkipped.test.ts` and `tests/storageCleanup.test.ts` ("counts every file from before it as added by
@@ -80,12 +81,29 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   among `SITE_FILES_MAX_COUNT` as well), whichever way its site offers it. One restore of a model runs at a time (a
   second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries, stops
   before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on when
-  all of that is gone, which is the library repair's. Pinned by `tests/siteFilesRestore.test.ts` ("a CAD file a listing
-  site offered", "reset to the owner's own"), `tests/siteZip.test.ts` ("gives back what it held", "the model's own CAD
-  file", "charges a CAD file beside", "has a mesh in it now", "share fewer top folders now", "beside a folder that took
-  its place", "two of the zip's entries", "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the
-  places a restore asks for", "counts a file kept some other way") and each zip or listing site's contract test
-  (`expectSiteFilesRestored`).
+  all of that is gone, which is the library repair's. The missing-files scan counts the missing supporting files of
+  models that still stand, apart from the broken ones (`missingFilesService.ts`, `supporting`): those a listing site
+  can give back, those a zip site gave (restored from their model's page, as that downloads the zip again) and those
+  that can't come back, a site's file past the admin's limit among them, as a restore wouldn't ask for it
+  (`siteFilesAskable`, which the restore reads too); they never open the missing-files prompt. The library repair
+  restores the first kind model by model (`restore`, from a listing site only), pausing between models as a reimport
+  does and stopping on a rate limit, a download limit, a sign-in or a block, a file the site turns away for coming too
+  often and a sign-in its link signer turns down included (`blocked`, `refused`), and removes the entries of the last
+  (`remove`). A repair keeps the entry of a file a site gave whose
+  file is gone, for a restore to fill, and drops the owner's own (`replaceModelPlates`); a model with no plates from a
+  site that restores is repaired through the restore: a CAD file alone it stands on comes back by the restore, which
+  fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
+  by a download and the rest by the restore after it. What a repair's restore hears that would stop a run stops it,
+  the model counted repaired. Pinned by
+  `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own"),
+  `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
+  mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",
+  "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file
+  kept some other way"), `tests/missingFiles.test.ts` ("supporting files gone from models that still stand"),
+  `tests/repairKeeps.test.ts` ("for a restore to fill"), `tests/providers/printables.contract.test.ts` ("the library's
+  missing site files in one run", "only a CAD file", "coming too often", "turns the sign-in down",
+  "turns its other files away"), `tests/providers/thingiverse.contract.test.ts` ("a script and a
+  CAD file") and each zip or listing site's contract test (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
@@ -356,7 +374,8 @@ regression or a bug in what it does, is a finding as usual.
   published out to a site use the system's temp folder.
 - **Repair** (`modelFilesReplace.ts`) replaces the model's plates. It looks at every file of the model first, in one
   turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
-  are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is
+  are gone, save a supporting file a site gave, kept for a restore to fill, in a second turn where a row whose look
+  fails stays and is logged. The prepared print stays when its file is
   there, and `LICENSE.txt` is written again.
 - **Prepared print.** A sliced file saved without a role takes the model's prepared slot only while it's empty, so of
   several the first is the print and the rest supporting files. One saved with the `PREPARED` role given (a copy of a

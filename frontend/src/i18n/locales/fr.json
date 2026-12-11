@@ -4442,7 +4442,66 @@
       },
       "lead_many": "{{count}} modèles de votre bibliothèque n'ont plus aucun fichier sur le disque — ni les fichiers des modèles, ni les images. Ils ne peuvent pas être ouverts, imprimés ni téléchargés avant le retour des fichiers.",
       "allWellDetail_many": "{{count}} modèles vérifiés.",
-      "manyWarning_many": "{{count}} modèles d'un coup, c'est beaucoup : les sites peuvent demander à Thingport de ralentir ou d'attendre, cela peut donc prendre du temps. L'opération tourne en arrière-plan et vous pouvez l'arrêter à tout moment."
+      "manyWarning_many": "{{count}} modèles d'un coup, c'est beaucoup : les sites peuvent demander à Thingport de ralentir ou d'attendre, cela peut donc prendre du temps. L'opération tourne en arrière-plan et vous pouvez l'arrêter à tout moment.",
+      "tabs": {
+        "models": "Modèles ({{count}})",
+        "supporting": "Fichiers annexes ({{count}})"
+      },
+      "supporting": {
+        "title": "Des fichiers annexes manquent",
+        "lead_one": "1 fichier annexe a disparu du stockage, d'un modèle qui s'ouvre encore.",
+        "lead_other": "{{count}} fichiers annexes ont disparu du stockage, de modèles qui s'ouvrent encore.",
+        "lead_many": "{{count}} fichiers annexes ont disparu du stockage, de modèles qui s'ouvrent encore.",
+        "leadHelp": "Les fichiers annexes sont les guides, fichiers CAO et autres fichiers gardés à côté d'un modèle. Il s'ouvre et s'imprime encore sans eux. Un fichier fourni par un site peut être récupéré à nouveau sur ce site, dans la limite fixée par l'administrateur pour les fichiers des sites ; pour un fichier ajouté par quelqu'un, seule son entrée peut être supprimée.",
+        "allWell": "Tous les fichiers annexes sont là",
+        "stats": {
+          "missing": "Manquants",
+          "restorable": "Récupérables",
+          "lost": "Irrécupérables"
+        },
+        "fromZip_one": "1 est venu dans le ZIP d'un site : restaurez-le depuis la page de son modèle, car cela retélécharge le ZIP.",
+        "fromZip_other": "{{count}} sont venus dans le ZIP d'un site : restaurez-les depuis la page de chaque modèle, car cela retélécharge le ZIP.",
+        "fromZip_many": "{{count}} sont venus dans le ZIP d'un site : restaurez-les depuis la page de chaque modèle, car cela retélécharge le ZIP.",
+        "sites_one": "1 site",
+        "sites_other": "{{count}} sites",
+        "sites_many": "{{count}} sites",
+        "actions": {
+          "restore": {
+            "title": "Restaurer les fichiers manquants",
+            "detail_one": "Récupère à nouveau 1 fichier depuis {{sites}}, dans la limite.",
+            "detail_other": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
+            "detail_many": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
+            "none": "Aucun ne peut être récupéré à nouveau depuis un site qui liste ses fichiers, dans la limite."
+          },
+          "remove": {
+            "title": "Supprimer les entrées manquantes",
+            "detail_one": "Supprime l'entrée d'1 fichier qui ne peut pas revenir.",
+            "detail_other": "Supprime les entrées de {{count}} fichiers qui ne peuvent pas revenir.",
+            "detail_many": "Supprime les entrées de {{count}} fichiers qui ne peuvent pas revenir.",
+            "none": "Tous les fichiers manquants peuvent revenir."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Restaurer 1 fichier ?",
+            "title_other": "Restaurer {{count}} fichiers ?",
+            "title_many": "Restaurer {{count}} fichiers ?",
+            "message_one": "Thingport demande ce seul fichier au site et le remet à côté de son modèle. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "message_other": "Thingport demande à chaque site ces seuls fichiers et les remet à côté de leurs modèles. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "message_many": "Thingport demande à chaque site ces seuls fichiers et les remet à côté de leurs modèles. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "confirm": "Restaurer"
+          },
+          "remove": {
+            "title_one": "Supprimer 1 entrée ?",
+            "title_other": "Supprimer {{count}} entrées ?",
+            "title_many": "Supprimer {{count}} entrées ?",
+            "message_one": "Le modèle perd l'entrée d'un fichier déjà disparu. Les fichiers présents ne sont jamais touchés.",
+            "message_other": "Les modèles perdent les entrées de fichiers déjà disparus. Les fichiers présents ne sont jamais touchés.",
+            "message_many": "Les modèles perdent les entrées de fichiers déjà disparus. Les fichiers présents ne sont jamais touchés.",
+            "confirm": "Supprimer"
+          }
+        }
+      }
     },
     "modelRepairProgress": {
       "stop": "Arrêter la réparation",
@@ -4472,6 +4531,22 @@
           "On dépoussière l'étagère vide…",
           "On dit au revoir aux fantômes…"
         ]
+      },
+      "restore": {
+        "starting": "Préparation de la restauration des fichiers annexes…",
+        "label": "{{phrase}} {{done}} sur {{total}}",
+        "phrases": [
+          "Restauration des fichiers annexes…",
+          "On redemande ce guide au site…",
+          "Les fichiers retrouvent leurs modèles…",
+          "Nouvelle récupération des fichiers CAO…",
+          "À la recherche du README disparu…"
+        ]
+      },
+      "remove": {
+        "starting": "Préparation de la suppression des entrées manquantes…",
+        "label": "{{phrase}} {{done}} sur {{total}}",
+        "phrases": ["Suppression des entrées manquantes…", "On range ce qui a disparu…", "On vide les entrées vides…"]
       }
     },
     "studio": {

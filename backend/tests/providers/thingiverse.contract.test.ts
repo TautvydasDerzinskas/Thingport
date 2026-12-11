@@ -1,6 +1,10 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { readConnection, writeConnection } from "../../src/providers/connections";
 import { buildAuthorId } from "../../src/services/authorService";
 import { createNotification } from "../../src/services/notificationService";
@@ -8,6 +12,7 @@ import { thingiverseAccountConnection } from "../../src/providers/thingiverse/ac
 import { thingiverseConnection } from "../../src/providers/thingiverse/connection";
 import { setThingiverseAccessToken } from "../../src/providers/thingiverse/token";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
+import { checkLibraryInvariants } from "../harness";
 import { tar } from "../helpers/tar";
 import { describeProviderContract, expectSiteFilesRestored, type ProviderContractSpec } from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, type FetchHandler } from "./support";
@@ -362,6 +367,30 @@ describe("an NSFW Thing (#470)", () => {
       // And comes back as the model's own, the limit still Off.
       ctx.stub("script-cad");
       await expectSiteFilesRestored(ctx, print.id);
+    });
+
+    it("repairs a model of a script and a CAD file, the script by a download and the CAD file by a restore", async () => {
+      // What earlier tests left on the disk, so the library checked after is this model's alone.
+      await fs.rm(path.join(STORAGE, `u-${ctx.userId}`), { recursive: true, force: true });
+      await spec.connect(ctx.userId);
+      ctx.stub("script-cad");
+      expectStatus(await ctx.importUrl(), 200);
+      const [print] = await ctx.prints();
+      const own = await prisma.printFile.findMany({
+        where: { printId: print.id, filename: { in: ["box.scad", "design.f3d"] } },
+      });
+      for (const row of own) await fs.rm(path.join(STORAGE, row.storagePath));
+      ctx.stub("script-cad");
+      expectStatus(await ctx.post("/api/prints/repair", { action: "reimport" }), 200);
+      await modelRepairRunSettled(ctx.userId);
+      const run = currentModelRepairRun(ctx.userId)!;
+      expect([run.total, run.repaired, run.failed]).toEqual([1, 1, 0]);
+      // The script may come back as a row of its own.
+      for (const row of own) {
+        const now = await prisma.printFile.findFirstOrThrow({ where: { printId: print.id, filename: row.filename } });
+        expect((await fs.readFile(path.join(STORAGE, now.storagePath), "utf8")).startsWith("content of")).toBe(true);
+      }
+      expect(await checkLibraryInvariants({ userIds: [ctx.userId] })).toEqual([]);
     });
 
     it("fails the import when a CAD file the model stands on doesn't come, rather than keep it without", async () => {

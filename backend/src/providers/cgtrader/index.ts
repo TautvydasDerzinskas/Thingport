@@ -121,10 +121,11 @@ function offersOf(files: readonly CgtraderFile[], auth: CgtraderSession): Offere
       try {
         links.set(offer, await resolveCgtraderFileUrl(file.path, auth));
       } catch (err) {
-        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
-        // such: an import that keeps nothing beside its model mustn't log the user out of CGTrader.
+        // Turned away: the import stops asking, and a run of restores stops on it. A sign-in turned down leaves the
+        // rest out, and isn't remembered as such: an import that keeps nothing beside its model mustn't log the user
+        // out of CGTrader.
         if (err instanceof CgtraderRateLimitError) throw new HttpError(429, err.message);
-        if (err instanceof CgtraderAuthError) break;
+        if (err instanceof CgtraderAuthError) throw new HttpError(401, err.message, SESSION_CODE);
         // A file CGTrader doesn't hand over is left out; the import shows it as not come.
       }
     }

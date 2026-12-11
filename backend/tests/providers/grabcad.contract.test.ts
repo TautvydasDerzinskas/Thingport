@@ -18,6 +18,7 @@ import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import {
   describeProviderContract,
+  restoreWithSignInTurnedDown,
   expectSiteFilesRestored,
   keptSiteFiles,
   type ProviderContractSpec,
@@ -223,6 +224,19 @@ describe("its other files", () => {
       { filename: "frame.dxf", folder: "Drawings", role: "SUPPORTING", importedFrom: "Drawings/frame.dxf" },
     ]);
     expect(asked(stub, rows)).toEqual(["frame.stl", "frame drawing.pdf", "frame.dxf"]);
+  });
+
+  it("stops a restore of the library's site files once GrabCAD turns the sign-in down", async () => {
+    await connect(ctx.userId);
+    const { folders } = withDrawings();
+    ctx.install(handlerFor("ok", { folders }));
+    expectStatus(await ctx.importUrl(), 200);
+    // Its file lists are anyone's to read; their links want the sign-in.
+    expect(await restoreWithSignInTurnedDown(ctx, () => ctx.install(handlerFor("rejected", { folders })))).toEqual([
+      1,
+      0,
+      "auth",
+    ]);
   });
 
   it("keeps none with the limit Off, never asking for them", async () => {

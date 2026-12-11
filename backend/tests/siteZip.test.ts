@@ -25,7 +25,7 @@ import { downloadLinkedModelFiles, replaceModelFiles } from "../src/services/imp
 import { setSiteFilesLimit } from "../src/services/settingsService";
 import { checkLibraryInvariants, faults } from "./harness";
 import { keptSiteFiles } from "./providers/contract";
-import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl } from "./providers/support";
+import { SITE_EXTRAS, SITE_EXTRAS_KEPT, stl, threeMf } from "./providers/support";
 
 // A site's zip, opened by the import's zip path: what it holds beside the design is kept as supporting files, and a
 // zip with no mesh in it brings its CAD and sliced files as the model's own. Shown through MakerWorld's raw-files zip,
@@ -550,6 +550,47 @@ describe("a site's zip", () => {
   it("with no mesh in it, makes plates of its sliced files", async () => {
     const { printId } = await importDesign(serveRawZip(await zipOf({ "keychain.gcode": "G28\nG1 X10 Y10\n" })));
     expect(await platesOf(printId)).toEqual([{ filename: "keychain.gcode" }]);
+  }, 120000);
+
+  it("with sliced 3MFs for its only plates, has no mesh: its CAD files are the model's own whatever the limit", async () => {
+    await setSiteFilesLimit("off");
+    const { printId, skipped } = await importDesign(
+      serveRawZip(
+        await zipOf({
+          "Hinge/hinge_PLA.gcode.3mf": await threeMf("sliced"),
+          "Hinge/CAD/hinge.f3d": "fusion design",
+          "Hinge/README.md": "# Hinge\n",
+        }),
+      ),
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "hinge_PLA.gcode.3mf" }]);
+    expect(await keptSiteFiles(printId)).toEqual([
+      { filename: "hinge.f3d", folder: "CAD", role: "SUPPORTING", importedFrom: "CAD/hinge.f3d" },
+    ]);
+    // Never offered again as one of the site's files.
+    expect(skipped.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+      ["README.md", "off"],
+    ]);
+  }, 120000);
+
+  it("with sliced 3MFs for its only plates, places them over the folder basis its CAD files are placed over", async () => {
+    const { printId } = await importDesign(
+      serveRawZip(await zipOf({ "Plates/hinge_PLA.gcode.3mf": await threeMf("sliced"), "CAD/hinge.f3d": "fusion" })),
+    );
+    const plates = await prisma.plate.findMany({ where: { printId }, select: { filename: true, folder: true } });
+    expect(plates).toEqual([{ filename: "hinge_PLA.gcode.3mf", folder: "Plates" }]);
+    expect((await keptSiteFiles(printId)).map((file) => [file.filename, file.folder])).toEqual([["hinge.f3d", "CAD"]]);
+  }, 120000);
+
+  it("with sliced 3MFs for its only plates, gives a repair those plates, in the folders its import gave them", async () => {
+    const designId = serveRawZip(
+      await zipOf({ "Plates/hinge_PLA.gcode.3mf": await threeMf("sliced"), "CAD/hinge.f3d": "fusion" }),
+    );
+    const url = `https://makerworld.com/en/models/${designId}-raw`;
+    const files = await downloadLinkedModelFiles(url, { url, makerworld_cookie: "token=test-bearer" });
+    expect(files.inputs.map(({ filename, folder }) => [filename, folder])).toEqual([["hinge_PLA.gcode.3mf", "Plates"]]);
+    for (const input of files.inputs) await fs.rm(input.tempFilePath!, { force: true });
+    expect(await stagedZips()).toEqual([]);
   }, 120000);
 
   it("with nothing in it to stand on, is the model's file itself, as before", async () => {

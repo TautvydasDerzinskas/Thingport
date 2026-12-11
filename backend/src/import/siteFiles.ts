@@ -36,6 +36,10 @@ export const SITE_FILES_DOWNLOAD_FACTOR = 2.5;
 /** How many links one signer is asked for at once: a site may count a download for each (Printables). */
 const SIGN_BATCH = 5;
 
+/** A signer's refusal a run of restores stops on: a sign-in turned down or a block, which it throws with its site's
+ *  code (PROVIDER_DEVELOPMENT.md), or a 401. */
+const turnedAway = (err: unknown) => err instanceof HttpError && (err.code !== undefined || err.status === 401);
+
 /**
  * Asks a site for links to files it listed, where it hands them out only on request (Printables' download links, each
  * of which counts a download): a few at a time as the import comes to them, after their listed sizes were checked
@@ -406,7 +410,7 @@ export class SiteFilesSession {
     taken?: readonly { filename: string; folder?: string | null }[];
     gallery?: readonly { url: string; filename: string }[];
     lost?: readonly string[];
-  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[] }> {
+  } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean; refused?: unknown }> {
     const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
     const takenNames = new Set(
@@ -434,6 +438,9 @@ export class SiteFilesSession {
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
     // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.
     let blocked = false;
+    // What the site's signer threw otherwise, as a sign-in it turned down: an import goes on without those files, and a
+    // restore of many models stops on it.
+    let refused: unknown;
     const timeLeft = () => Math.min(IMPORT_EXTRA_TIMEOUT_MS, deadline - Date.now());
     const downloads = { left: () => downloadLeft, read: (bytes: number) => (downloadLeft -= bytes) };
     // Links a site hands out on request, asked of its signer as the files come up, a few at a time from the one in
@@ -469,6 +476,8 @@ export class SiteFilesSession {
           for (const [one, link] of await Promise.race([asking, lateness])) signed.set(one, link);
         } catch (err) {
           if (err instanceof HttpError && err.status === 429) blocked = true;
+          // A sign-in turned down or a block outranks an ordinary error, and no later one takes its place.
+          else if (refused === undefined || (!turnedAway(refused) && turnedAway(err))) refused = err;
           log.warn("a site gave no links to its other files", { files: batch.length, err });
         } finally {
           clearTimeout(timer);
@@ -546,7 +555,7 @@ export class SiteFilesSession {
       });
     }
     if (skipped.length) log.info("left out some of a site's files", { skipped: skipped.length, kept: files.length });
-    return { files, skipped };
+    return { files, skipped, blocked, refused };
   }
 }
 

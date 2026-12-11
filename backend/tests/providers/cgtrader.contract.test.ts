@@ -15,6 +15,7 @@ import { forgetCgtraderWafToken } from "../../src/providers/cgtrader/waf";
 import { setFlaresolverrUrl, setSiteFilesLimit } from "../../src/services/settingsService";
 import {
   describeProviderContract,
+  restoreWithSignInTurnedDown,
   expectSiteFilesRestored,
   keptSiteFiles,
   type ProviderContractSpec,
@@ -310,6 +311,16 @@ describe("its other files", () => {
       ["Lotus.dxf", "fetch"],
     ]);
     expect((await getCgtraderConnection(ctx.userId)).state).toBe("connected");
+  });
+
+  it("stops a restore of the library's site files once a file's sign-in is turned down", async () => {
+    await connect(ctx.userId);
+    const files = ["Lotus.stl", "Manual.pdf"];
+    ctx.install(handlerFor("ok", { files }));
+    expectStatus(await ctx.importUrl(), 200);
+    expect(
+      await restoreWithSignInTurnedDown(ctx, () => ctx.install(handlerFor("ok", { files, refused: ["Manual.pdf"] }))),
+    ).toEqual([1, 0, "auth"]);
   });
 
   it("keeps none with the limit Off, never asking for their links", async () => {

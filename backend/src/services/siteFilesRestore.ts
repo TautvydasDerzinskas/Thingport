@@ -1,18 +1,20 @@
 import type { PrintFile } from "@prisma/client";
 import { prisma } from "../db";
-import { kindOfStored } from "../files/kinds";
 import { createLogger } from "../logger";
 import { disposeSiteFiles, type SkippedFile } from "../import/siteFiles";
-import { SITE_FILES_RESTORE } from "../import/siteFilesCoverage";
 import { withModel } from "../modelFiles/lane";
 import { PENDING_STORAGE_PATH, withPlace } from "../modelFiles/pending";
 import { standAloneFiles } from "../modelFiles/standAlone";
 import { isProviderId, type ProviderId } from "../providers/index.generated";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
-import { mapWithConcurrency } from "../utils/concurrency";
 import { HttpError } from "../utils/fileUtils";
 import { fetchSiteFilesAgain } from "./importService";
-import { forgetMissingFilesScan } from "./missingFilesService";
+import {
+  forgetMissingFilesScan,
+  missingSupportingIds,
+  siteFilesAskable,
+  siteFilesRestoreOf,
+} from "./missingFilesService";
 import { printFileThere, refillFileRowIn, removeMissingPrintFilesIn } from "./printFileService";
 import { assertUrlProviderEnabled } from "./providerSettingsService";
 import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
@@ -23,37 +25,6 @@ import { getSiteFilesLimit, siteFilesLimitBytes } from "./settingsService";
 
 const log = createLogger("site-files-restore");
 
-const LOOK_CONCURRENCY = 16;
-
-export type SiteFilesRestore = "listed" | "zip";
-
-/** How a model's site files come back, by where it came from; null for an upload, or a site that keeps none. */
-export function siteFilesRestoreOf(provider: string | null): SiteFilesRestore | null {
-  return provider && isProviderId(provider) ? (SITE_FILES_RESTORE[provider] ?? null) : null;
-}
-
-type LookedAt = Pick<PrintFile, "id" | "role" | "storagePath">;
-
-/** Which of a model's supporting files are gone, by id. One still being saved isn't, and nor is one the disk can't
- *  answer for: an unreadable volume says nothing of whether a file is there, and marking it gone would offer to remove
- *  an entry that may be fine. Given `strict`, as for a removal, that look throws instead (Fs 1). */
-export async function missingSupportingIds(
-  rows: readonly LookedAt[],
-  { strict = false }: { strict?: boolean } = {},
-): Promise<Set<string>> {
-  const supporting = rows.filter((row) => row.role === "SUPPORTING" && row.storagePath !== PENDING_STORAGE_PATH);
-  const looked = await mapWithConcurrency(supporting, LOOK_CONCURRENCY, async (row) => {
-    try {
-      return (await printFileThere(row, "missing.look")) ? null : row.id;
-    } catch (error) {
-      if (strict) throw error;
-      log.warn("couldn't look at a supporting file, so it isn't marked missing", { file: row.id, error });
-      return null;
-    }
-  });
-  return new Set(looked.filter((id): id is string => id !== null));
-}
-
 /** The models whose files are being restored: a second restore of one would download its zip again. */
 const restoring = new Set<string>();
 
@@ -62,6 +33,10 @@ export type RestoreOutcome = {
   restored: string[];
   /** The wanted files that didn't come back, by where each was on the site, and why. */
   left: SkippedFile[];
+  /** The site turned a request away for coming too often, or challenged it, so the files after it weren't asked for. */
+  blocked?: boolean;
+  /** What the site's signer threw otherwise, as a sign-in it turned down, so no links came for the files. */
+  refused?: unknown;
 };
 
 /**
@@ -117,6 +92,17 @@ export async function restoreMissingSiteFiles(
   }
 }
 
+const RESTORE_FAILURE = Symbol("restoreFailure");
+
+/** A restore that failed while storing what came: the entries already back, those it knew it was leaving out, and
+ *  what the site said before it (`blocked`, `refused`), which a run of many models stops on too. */
+export type RestoreFailure = Pick<RestoreOutcome, "restored" | "left" | "blocked" | "refused">;
+
+export function restoreFailureOf(error: unknown): RestoreFailure | null {
+  if (typeof error !== "object" || error === null) return null;
+  return ((error as Record<symbol, unknown>)[RESTORE_FAILURE] as RestoreFailure | undefined) ?? null;
+}
+
 async function restoreWanted(
   userId: string,
   printId: string,
@@ -132,19 +118,10 @@ async function restoreWanted(
 ): Promise<RestoreOutcome> {
   // A design with no mesh or laser file brought its CAD files as the model's own (K3), whatever the limit: from its zip
   // (importService's cadBeside) or as its site lists them. With one, they were the site's other files, within it.
-  const meshPlate = print.plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
-  const own = new Set(
-    meshPlate ? [] : print.files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
-  );
   const limit = siteFilesLimitBytes(await getSiteFilesLimit());
-  // What the model keeps of its site's files counts against the limit, as it did when it was imported.
-  const keeping = print.files
-    .filter((row) => row.role === "SUPPORTING" && row.importedFrom !== null && !missing.has(row.id) && !own.has(row.id))
-    .reduce((sum, row) => sum + row.size, 0);
-  const left = limit - keeping;
+  const { own, fits, left } = siteFilesAskable(print.files, print.plates, missing, limit);
   // With none of the limit left, the site's files aren't asked for: they'd all be left out, and a zip site would have
   // spent a download on them. The model's own still are.
-  const fits = limit > 0 && left > 0;
   const outside: SkippedFile[] = fits
     ? []
     : wanted
@@ -177,7 +154,19 @@ async function restoreWanted(
       restored: restored.length,
       left: fetched.skipped.length,
     });
-    return { restored, left: [...outside, ...fetched.skipped] };
+    return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked, refused: fetched.refused };
+  } catch (error) {
+    // Storing one failed: the failure goes up as it is, with those stored before it and what the site said to stop.
+    if (typeof error === "object" && error !== null) {
+      const failure: RestoreFailure = {
+        restored: [...restored],
+        left: [...outside, ...fetched.skipped],
+        blocked: fetched.blocked,
+        refused: fetched.refused,
+      };
+      Object.defineProperty(error, RESTORE_FAILURE, { value: failure });
+    }
+    throw error;
   } finally {
     // Those filled before a later one failed are back too, and may be what the model stands on.
     if (restored.length) forgetMissingFilesScan(userId);
