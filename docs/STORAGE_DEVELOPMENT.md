@@ -117,7 +117,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
   by a download and the rest by the restore after it. What a repair's restore hears that would stop a run stops it,
   the model counted repaired. On a site whose files come only with Grab (MakerOnline), the CAD files a reimport brings
-  go back into their entries (`refillCadEntries`), never as plates. Pinned by
+  go back into their entries (`refillCadEntries`), never as plates, and a gallery missing pictures comes back as a
+  repair's does (`bringGalleryBack`). Whatever puts a model's files back forgets the library's last scan of its missing
+  files (`forgetMissingFilesScan`), those back before a failure included. Pinned by
   `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own"),
   `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
   mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",

@@ -18,8 +18,14 @@ import { type MakerworldProfileRef } from "../providers/makerworld/pageData";
 // woven into the download, plate and print steps below.
 import { parseMakerworldModelUrl } from "../providers/makerworld/api";
 import { openSourceGaps, type SourceGap } from "./sourceGaps";
-import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
-import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing, siteFilesAskable } from "./missingFilesService";
+import { modelGalleryWhole, modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
+import {
+  filesStoodOn,
+  forgetMissingFilesScan,
+  KEPT_FILE_SELECT,
+  modelFilesMissing,
+  siteFilesAskable,
+} from "./missingFilesService";
 import {
   placeStagedFileIn,
   printFileThere,
@@ -1208,30 +1214,36 @@ function cadBeside({ tempFilePath, filename, mime, folder, importedFrom }: NewPl
 /**
  * CAD files a download brought, each stored into the missing entry it was kept as (cadBeside's place), whose id, name
  * and folder stay. `whileBroken`: only while the model still needs its files, null when it doesn't (they came back
- * another way while these were fetched). Answers how many went back. The caller removes the temp files.
+ * another way while these were fetched). Answers how many went back, and whether the model's gallery is whole, looked
+ * at in the same turn. The caller removes the temp files.
  */
 async function refillCadEntries(
   userId: string,
   printId: string,
   cad: readonly NewPlateInput[],
   { whileBroken = false } = {},
-): Promise<number | null> {
-  if (!cad.length) return 0;
-  return withModel(printId, "repair", async (lane) => {
-    if (whileBroken && !(await modelStillBroken(lane, userId, printId))) return null;
-    const rows = await prisma.printFile.findMany({
-      where: { printId, role: "SUPPORTING", importedFrom: { not: null } },
+): Promise<{ filled: number; galleryWhole: boolean } | null> {
+  if (!cad.length) return { filled: 0, galleryWhole: true };
+  const filled = new Set<string>();
+  try {
+    return await withModel(printId, "repair", async (lane) => {
+      if (whileBroken && !(await modelStillBroken(lane, userId, printId))) return null;
+      const rows = await prisma.printFile.findMany({
+        where: { printId, role: "SUPPORTING", importedFrom: { not: null } },
+      });
+      for (const input of cad) {
+        const at = cadBeside(input).importedFrom;
+        const row = rows.find((one) => one.importedFrom === at && !filled.has(one.id));
+        if (!row || row.storagePath === PENDING_STORAGE_PATH || (await printFileThere(row, "missing.look"))) continue;
+        await refillFileRowIn(lane, userId, printId, row, input.tempFilePath!, input.mime);
+        filled.add(row.id);
+      }
+      return { filled: filled.size, galleryWhole: !filled.size || (await modelGalleryWhole(lane, printId)) };
     });
-    const filled = new Set<string>();
-    for (const input of cad) {
-      const at = cadBeside(input).importedFrom;
-      const row = rows.find((one) => one.importedFrom === at && !filled.has(one.id));
-      if (!row || row.storagePath === PENDING_STORAGE_PATH || (await printFileThere(row, "missing.look"))) continue;
-      await refillFileRowIn(lane, userId, printId, row, input.tempFilePath!, input.mime);
-      filled.add(row.id);
-    }
-    return filled.size;
-  });
+  } finally {
+    // Those back before a later one failed too: the model may stand on them now.
+    if (filled.size) forgetMissingFilesScan(userId);
+  }
 }
 
 /** A new print from a provider model whose files are downloaded: its metadata, author, category and gallery. Removes
@@ -1374,12 +1386,20 @@ const IMPORT_KIT: PipelineKit = {
     const inputs = given.filter((input) => !cad.includes(input));
     const { userId, id: printId } = existing.print;
     try {
-      // A model with no plates stood on them alone.
+      // A model with no plates stood on them alone; its gallery comes back as a repair's does.
       if (!inputs.length && cad.length && !existing.plates.length) {
         const refilled = await refillCadEntries(userId, printId, cad, { whileBroken: true });
         if (refilled === null) return { ...existing, alreadyImported: true };
-        if (!refilled) throw new HttpError(400, "The source gave nothing to print");
-        return { ...existing, alreadyImported: false };
+        if (!refilled.filled) throw new HttpError(400, "The source gave nothing to print");
+        if (!refilled.galleryWhole) {
+          const cover = resolved?.meta.previewImageUrl ?? null;
+          await bringGalleryBack(printId, undefined, cover, resolved?.galleryImages ?? []);
+        }
+        const [print, previewImages] = await Promise.all([
+          prisma.print.findUniqueOrThrow({ where: { id: printId } }),
+          prisma.previewImage.findMany({ where: { printId }, orderBy: { position: "asc" } }),
+        ]);
+        return { ...existing, print, previewImages, alreadyImported: false };
       }
       const replaced = await replaceModelFiles(userId, printId, {
         inputs: nameInputsApart(inputs, details.titles),
@@ -2054,6 +2074,32 @@ const log = createLogger("import-files");
  *
  *  Null when the model turned out to have its files after all, so nothing was touched: whoever asked for the
  *  replacement read the library before the download, and by now someone else has put them back. */
+/**
+ * A repaired model's gallery, missing some of its pictures (one that survived the accident is the one the owner has
+ * been looking at, so the caller leaves it be): taken from the source afresh instead of left half there -- but what the
+ * model has goes only once a picture is in to replace it: some of them may be the owner's own photographs, and a source
+ * whose pictures can't be fetched would otherwise leave the gallery empty with nothing to bring it back. The new ones
+ * land beside the old, which is why they take their places only here, renumbered as they go. The files are in place by
+ * now, so a picture that won't come is no reason to call the repair a failure and leave the model out of the next one.
+ */
+async function bringGalleryBack(
+  printId: string,
+  firstPlateId: string | undefined,
+  coverImageUrl: string | null,
+  galleryImages: { url: string; filename: string }[],
+): Promise<void> {
+  const had = await prisma.previewImage.findMany({ where: { printId }, select: { id: true } });
+  const stored = await attachImportedPreviewImages(printId, firstPlateId, coverImageUrl, galleryImages).catch(
+    (error: unknown) => {
+      log.warn("couldn't bring a repaired model's gallery back", { print: printId, error });
+      return 0;
+    },
+  );
+  if (stored > 0) {
+    for (const image of had) await removePreviewImage(printId, image.id).catch(() => undefined);
+  }
+}
+
 export async function replaceModelFiles(
   userId: string,
   printId: string,
@@ -2068,26 +2114,10 @@ export async function replaceModelFiles(
       return replaceModelPlates(lane, userId, printId, inputs);
     });
     if (!swapped) return null;
+    // Its files are back, which the next look at the library's missing files should see.
+    forgetMissingFilesScan(userId);
     const { plates, galleryWhole } = swapped;
-    // A gallery that survived the accident is the one the owner has been looking at, so it stays. One missing any
-    // of its pictures is taken from the source afresh instead of left half there -- but what the model has goes
-    // only once a picture is in to replace it: some of them may be the owner's own photographs, and a source
-    // whose pictures can't be fetched would otherwise leave the gallery empty with nothing to bring it back.
-    // The new ones land beside the old, which is why they take their places only here, renumbered as they go.
-    if (!galleryWhole) {
-      const had = await prisma.previewImage.findMany({ where: { printId }, select: { id: true } });
-      // The files are in place by now, so a picture that won't come is no reason to call the repair a failure and
-      // leave the model out of the next one -- the look only ever reads the plates.
-      const stored = await attachImportedPreviewImages(printId, plates[0]?.id, coverImageUrl, galleryImages).catch(
-        (error: unknown) => {
-          log.warn("couldn't bring a repaired model's gallery back", { print: printId, error });
-          return 0;
-        },
-      );
-      if (stored > 0) {
-        for (const image of had) await removePreviewImage(printId, image.id).catch(() => undefined);
-      }
-    }
+    if (!galleryWhole) await bringGalleryBack(printId, plates[0]?.id, coverImageUrl, galleryImages);
     await applyProfileCovers(printId, profiles.covers);
     const [print, previewImages] = await Promise.all([
       prisma.print.findUniqueOrThrow({ where: { id: printId } }),

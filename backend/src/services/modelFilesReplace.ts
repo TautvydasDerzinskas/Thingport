@@ -148,6 +148,16 @@ async function stoodOn(printId: string): Promise<Set<string>> {
 /** Whether every picture of the gallery is on disk, in the model's folder or the old shared one. One the disk can't
  *  answer for counts as there: a gallery that isn't whole is replaced, the owner's own photos with it, and a photo that
  *  only couldn't be read may well be fine. */
+/** Whether every picture of the model's gallery is there, looked at in its turn: none means none whole. */
+export async function modelGalleryWhole(lane: Lane, printId: string): Promise<boolean> {
+  assertLane(lane, printId);
+  const print = await prisma.print.findUnique({
+    where: { id: printId },
+    select: { assetsPath: true, previewImages: { select: { id: true } } },
+  });
+  return galleryWhole(printId, print?.assetsPath ?? null, print?.previewImages ?? []);
+}
+
 async function galleryWhole(printId: string, home: AssetHome, images: { id: string }[]): Promise<boolean> {
   if (!images.length) return false;
   let whole = true;
