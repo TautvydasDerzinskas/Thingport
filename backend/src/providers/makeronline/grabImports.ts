@@ -39,6 +39,9 @@ export type GrabImportOptions = {
   /** A print profile the model has, named on the link queued: Grab's plan then asks for it, which the library has,
    *  rather than the one it would pick, which a re-import would add (a restore of the model's files). */
   profileId?: string | null;
+  /** Queued by a restore of the model's missing site files: the visit brings those back and adds no plate, even where
+   *  the profile named is gone from the site, or the model had none, and Grab's plan picks another. */
+  restore?: boolean;
 };
 
 /** Parks a MakerOnline model for Grab. The same link again keeps one entry, with the newest options. */
@@ -53,6 +56,8 @@ export async function queueGrabImport(userId: string, link: string, options: Gra
     tags: options.tags ?? [],
     notes: options.notes ?? null,
     includeSupportingFiles: options.includeSupportingFiles ?? null,
+    // An import queued for the same model after a restore is an import again.
+    siteFilesOnly: options.restore ?? false,
   };
   await prisma.grabImport.upsert({
     where: { userId_url: { userId, url } },

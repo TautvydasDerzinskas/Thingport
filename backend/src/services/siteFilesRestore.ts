@@ -100,7 +100,7 @@ export async function restoreMissingSiteFiles(
         ? async () => {
             // Under a profile it has, so the visit adds none it hasn't: only these files come back.
             const profileId = print.plates.find((plate) => plate.sourceInstanceId)?.sourceInstanceId ?? null;
-            await grab.queue(userId, url, { includeSupportingFiles: true, profileId });
+            await grab.queue(userId, url, { includeSupportingFiles: true, profileId, restore: true });
             return "waiting";
           }
         : (places, limitBytes, own) =>

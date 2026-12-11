@@ -542,6 +542,8 @@ model GrabImport {
   notes                  String?
   /// The import's "Include supporting files" switch (Q11), which Grab brings the model by; null leaves it to Grab's.
   includeSupportingFiles Boolean?
+  /// Queued by a restore of the model's missing site files: the visit brings those back and adds no plate.
+  siteFilesOnly          Boolean  @default(false)
   attempts               Int      @default(0)
   lastError              String?
   /// Bumped each time the link is queued again: what Grab began on an earlier queueing leaves this one alone.

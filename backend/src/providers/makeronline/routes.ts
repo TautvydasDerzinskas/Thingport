@@ -101,6 +101,7 @@ router.post(
             category_id: row.categoryId,
             resolved_files: body.files,
             include_supporting_files: row.includeSupportingFiles ?? body.include_supporting_files,
+            ...(row.siteFilesOnly ? { site_files_only: true } : {}),
             notify: false,
           },
           // Only this row is cleared, once it's filed, so a failed filing keeps the collection to try again with.
@@ -111,7 +112,13 @@ router.post(
           if (collection) await addPrintsToCollection(collection.id, [described.id]);
         }
       } catch (err) {
-        await recordGrabImportFailure(row, err instanceof Error ? err.message : "Import failed").catch(() => undefined);
+        // A restore for a model deleted since has nothing to come back to: its entry goes, rather than wait again.
+        if (err instanceof HttpError && err.code === "restore_model_gone")
+          await clearGrabImport(row).catch(() => undefined);
+        else
+          await recordGrabImportFailure(row, err instanceof Error ? err.message : "Import failed").catch(
+            () => undefined,
+          );
         throw err;
       }
       await clearGrabImport(row).catch(() => undefined);

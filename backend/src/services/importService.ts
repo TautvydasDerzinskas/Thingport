@@ -171,6 +171,9 @@ export type ImportRequestBody = ImportCookies & {
   /** The import's "Include supporting files" switch (Q11): false keeps none of a site's other files. Absent, the
    *  admin's limit decides, as it caps them either way. */
   include_supporting_files?: boolean;
+  /** Internal only: a restore of the model's missing site files through Grab (siteFilesRestore.ts), which adds no plate,
+   *  and imports nothing for a model the library no longer has. Never from the body. */
+  site_files_only?: boolean;
   /** Internal only: per-request delay for MakerWorld collection imports. Never from the body. */
   makerworldPaceMs?: number;
   /** Internal only: the import keeps a site's other files, so a MakerWorld print profile's import fetches its design's
@@ -1747,6 +1750,13 @@ async function importNewOrExisting(userId: string, url: string, body: ImportRequ
   // A model already in the library is still reported as such; anything that fetches from the provider is refused,
   // also for imports queued, or started by Grab, before it was turned off.
   if (existing && !PROFILE_PROVIDERS.has(source!.provider)) return { ...existing, alreadyImported: true };
+  if (!existing && body.site_files_only) {
+    throw new HttpError(
+      409,
+      "The model whose files were to come back is no longer in the library",
+      "restore_model_gone",
+    );
+  }
   await assertUrlProviderEnabled(url);
   const sourced = source && isProviderId(source.provider) ? PROVIDERS[source.provider].sourcedImport : undefined;
   if (existing && sourced) return addSourcedProfile(existing, url, body, sourced);

@@ -111,11 +111,13 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   puzzle, within 15 s each and 60 s in all, up to the first it can't get, and an import never fails on one: what it
   didn't sign is listed as `fetch`, or `off` with the switch off. A model waiting for Grab keeps the switch it was
   queued with (`GrabImport.includeSupportingFiles`), which wins over Grab's own; MakerWorld's puzzle-waiting imports
-  too. A restore of them (`SITE_FILES_RESTORE` "grab") parks the model for Grab under a print profile it has, so the
-  visit adds none, answering `waiting`. Whatever Grab then brings of a model the library has, extras and files of its
-  own on MakerOnline's hosts, fills those of its kept site files that are gone (`restoreOfferedSiteFiles`), after its
-  plates, and counts as no import. A restore of the library's parks each such model, said once per site. An extra's
-  link off MakerOnline's hosts is never fetched. Pinned by `tests/providers/makeronline.contract.test.ts` ("the model's
+  too. A restore of them (`SITE_FILES_RESTORE` "grab") parks the model for Grab under a print profile it has, marked
+  `GrabImport.siteFilesOnly`, answering `waiting`: the visit adds no plate, even a profile its plan picked in place of
+  one gone from the site, and a model deleted since isn't imported again (`restore_model_gone`, the entry dropped).
+  Whatever Grab then brings of a model the library has, extras and files of its own on MakerOnline's hosts, fills
+  those of its kept site files that are gone (`restoreOfferedSiteFiles`), after its plates, and counts as no import.
+  A restore of the library's parks each such model, said once per site. An extra's link off MakerOnline's hosts is
+  never fetched. Pinned by `tests/providers/makeronline.contract.test.ts` ("the model's
   extras (Q11)"), `tests/makeronlineApi.test.ts` ("asks a Grab that signs extras", "only for the extras named"),
   `tests/makeronlineImport.test.ts` ("MakerOnline's extras (Q11)"), `tests/makerworldGrabHandover.test.ts` ("by the
   Include supporting files switch of the import the CAPTCHA stopped"), and in Grab by

@@ -145,7 +145,12 @@ export const makeronlineImport: CustomImport = {
     const repairing = await kit.filesMissing(existing);
     const have = new Set(existing.plates.map((plate) => plate.sourceInstanceId));
     const { own: brought, extras } = splitExtras(body.resolved_files ?? []);
-    const wanted = repairing ? brought : brought.filter((file) => file.profile_id && !have.has(file.profile_id));
+    // A restore adds no profile, whichever Grab's plan picked where the one it was parked under is gone from the site.
+    const wanted = repairing
+      ? brought
+      : body.site_files_only
+        ? []
+        : brought.filter((file) => file.profile_id && !have.has(file.profile_id));
     const result = wanted.length ? await addFiles(existing, wanted, repairing, kit) : null;
     // The model's kept site files that are gone come back into their entries from what Grab signed, once its plates are
     // back where they were gone too (siteFilesRestore.ts): the extras the plan asked for (planMakeronlineDownloads), and

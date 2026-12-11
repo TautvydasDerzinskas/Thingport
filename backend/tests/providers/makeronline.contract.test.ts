@@ -382,6 +382,41 @@ describe("MakerOnline specifics", () => {
       expect(plates.map((plate) => plate.sourceInstanceId)).toEqual(["215390"]);
       expect(await prisma.grabImport.count({ where: { userId: ctx.userId } })).toBe(0);
     });
+
+    it("adds no plate on a restore's visit that brings a profile the model hasn't, as where its own is gone", async () => {
+      ctx.stub("ok");
+      expectStatus(await ctx.importUrl(`${MODEL_URL}#profileId-215390`, { resolved_files: [REMIX_FILE, LEFT] }), 200);
+      const [kept] = await keptFiles();
+      fs.rmSync(join(STORAGE, kept.storagePath));
+      expectStatus(await ctx.post(`/api/print/${kept.printId}/files/missing/restore`, {}), 200);
+      const [row] = await prisma.grabImport.findMany({ where: { userId: ctx.userId } });
+      expect(row.siteFilesOnly).toBe(true);
+
+      // The remix is gone from the site, so Grab's plan picked the designer's profile instead.
+      const res = await ctx.post(`/api/import/makeronline/waiting/${row.id}`, { files: [DESIGNER_FILE, LEFT] });
+      expectStatus(res, 200);
+      expect(res.body.import_outcome).toBe("already_imported");
+      const plates = await prisma.plate.findMany({ where: { printId: kept.printId } });
+      expect(plates.map((plate) => plate.sourceInstanceId)).toEqual(["215390"]);
+      const now = await prisma.printFile.findUniqueOrThrow({ where: { id: kept.id } });
+      expect(fs.existsSync(join(STORAGE, now.storagePath))).toBe(true);
+    });
+
+    it("drops a restore for a model deleted since, rather than import it again", async () => {
+      ctx.stub("ok");
+      expectStatus(await ctx.importUrl(MODEL_URL, { resolved_files: [DESIGNER_FILE, LEFT] }), 200);
+      const [kept] = await keptFiles();
+      fs.rmSync(join(STORAGE, kept.storagePath));
+      expectStatus(await ctx.post(`/api/print/${kept.printId}/files/missing/restore`, {}), 200);
+      const [row] = await prisma.grabImport.findMany({ where: { userId: ctx.userId } });
+      await prisma.print.delete({ where: { id: kept.printId } });
+
+      const res = await ctx.post(`/api/import/makeronline/waiting/${row.id}`, { files: [DESIGNER_FILE, LEFT] });
+      expectStatus(res, 409);
+      expect(res.body.code).toBe("restore_model_gone");
+      expect(await ctx.prints()).toEqual([]);
+      expect(await prisma.grabImport.count({ where: { userId: ctx.userId } })).toBe(0);
+    });
   });
 
   describe("waiting for Grab", () => {
