@@ -1241,8 +1241,9 @@ async function refillCadEntries(
       return { filled: filled.size, galleryWhole: !filled.size || (await modelGalleryWhole(lane, printId)) };
     });
   } finally {
-    // Those back before a later one failed too: the model may stand on them now.
-    if (filled.size) forgetMissingFilesScan(userId);
+    // Those back before a later one failed too, one whose outcome is unknown among them: the model may stand on them
+    // now. A scan forgotten for nothing is only read again.
+    forgetMissingFilesScan(userId);
   }
 }
 
@@ -2112,10 +2113,12 @@ export async function replaceModelFiles(
     const swapped = await withModel(printId, "repair", async (lane) => {
       if (!(await modelStillBroken(lane, userId, printId))) return null;
       return replaceModelPlates(lane, userId, printId, inputs);
+    }).finally(() => {
+      // Its files may be back, a step after the swap failing too, which the next look at the library's missing files
+      // should see: a scan forgotten for nothing is only read again.
+      forgetMissingFilesScan(userId);
     });
     if (!swapped) return null;
-    // Its files are back, which the next look at the library's missing files should see.
-    forgetMissingFilesScan(userId);
     const { plates, galleryWhole } = swapped;
     if (!galleryWhole) await bringGalleryBack(printId, plates[0]?.id, coverImageUrl, galleryImages);
     await applyProfileCovers(printId, profiles.covers);
