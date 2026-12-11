@@ -8410,6 +8410,8 @@
       "recent": "Recientes",
       "notes": "Notas",
       "addNotes": "Añadir notas",
+      "tags": "Etiquetas",
+      "addTags": "Añadir etiquetas",
       "empty": "Aún no hay impresiones registradas.",
       "copyCount_one": "{{count}} copia",
       "copyCount_many": "{{count}} de copias",

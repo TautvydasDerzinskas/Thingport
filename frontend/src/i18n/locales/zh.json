@@ -7732,6 +7732,8 @@
       "recent": "最近使用",
       "notes": "备注",
       "addNotes": "添加备注",
+      "tags": "标签",
+      "addTags": "添加标签",
       "empty": "还没有打印记录。",
       "copyCount_other": "{{count}} 份",
       "remove": "移除",

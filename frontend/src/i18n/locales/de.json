@@ -8074,6 +8074,8 @@
       "recent": "Zuletzt",
       "notes": "Notizen",
       "addNotes": "Notizen hinzufügen",
+      "tags": "Tags",
+      "addTags": "Tags hinzufügen",
       "empty": "Noch keine Drucke erfasst.",
       "copyCount_one": "{{count}} Exemplar",
       "copyCount_other": "{{count}} Exemplare",
