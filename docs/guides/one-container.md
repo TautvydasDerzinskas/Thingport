@@ -37,11 +37,13 @@ docker compose up -d
 The move doesn't touch your volumes, but a backup costs little. With Thingport running, from the same folder:
 
 ```bash
+touch thingport-db.dump && chmod 600 thingport-db.dump
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > thingport-db.dump
-docker compose cp backend:/app/storage ./thingport-storage-backup
+mkdir -m 700 thingport-storage-backup && docker compose cp backend:/app/storage/. thingport-storage-backup
 ```
 
-The first line saves the database, the second a copy of your models' files. That copy is as big as your library: if
+The first two lines save the database, the third a copy of your models' files. Both are made readable by you only
+before anything goes in, as the dump holds password hashes and sign-ins. The copy is as big as your library: if
 there's no room for it, the database dump is the part to keep.
 
 ## 3. Switch
@@ -58,16 +60,24 @@ docker compose up -d
 ```
 
 `docker compose down` stops and removes the old containers and keeps the volumes. Your old file stays next to the new
-one as `docker-compose.split.yml`, for the [way back](#going-back). Have a `docker-compose.override.yml` too? Move its
-`backend` lines to `thingport`, and drop `frontend`.
+one as `docker-compose.split.yml`, for the [way back](#going-back). Have a `docker-compose.override.yml` too? Keep a
+copy as `docker-compose.override.split.yml`, then move its `backend` lines to `thingport` and drop `frontend`, before
+`docker compose up -d`.
 
 The first start takes a minute or two while Thingport checks the database. To follow it:
 `docker compose logs -f thingport`.
 
 ### Your own compose file
 
-Changed the compose file yourself? Make the same change by hand. Remove the `frontend` service, and turn `backend`
-into `thingport`, keeping its environment and volumes, your own lines included:
+Changed the compose file yourself? Stop Thingport and keep a copy first, then make the same change by hand:
+
+```bash
+docker compose down
+cp docker-compose.yml docker-compose.split.yml
+```
+
+In `docker-compose.yml`, remove the `frontend` service, and turn `backend` into `thingport`, keeping its environment
+and volumes, your own lines included:
 
 ```diff
 -  backend:
@@ -100,7 +110,12 @@ into `thingport`, keeping its environment and volumes, your own lines included:
 - Pinned images (`BACKEND_IMAGE`, `FRONTEND_IMAGE`) become one: `THINGPORT_IMAGE`, with the same version tags, such as
   `ghcr.io/tautvydasderzinskas/thingport:1.10.0`.
 
-Then run the commands above, skipping the `curl` line.
+Then start it with your edited file:
+
+```bash
+docker compose pull
+docker compose up -d
+```
 
 ### Unraid
 
@@ -171,6 +186,9 @@ The two-container setup uses the same database and volumes, so you can go back t
 docker compose down
 mv docker-compose.yml docker-compose.one.yml
 mv docker-compose.split.yml docker-compose.yml
+# Only if you kept a docker-compose.override.split.yml in step 3:
+mv docker-compose.override.yml docker-compose.override.one.yml
+mv docker-compose.override.split.yml docker-compose.override.yml
 docker compose up -d
 ```
 
