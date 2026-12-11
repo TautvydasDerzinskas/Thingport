@@ -11,7 +11,11 @@ vi.mock("node:dns/promises", () => ({
 }));
 
 import { makerworldMetaFromDesign } from "../src/providers/makerworld/pageData";
-import { resolveMakerworldSourcesUrl, resolveMakerworldViaCloudApi } from "../src/providers/makerworld/api";
+import {
+  resolveMakerworldSiteFilesUrl,
+  resolveMakerworldSourcesUrl,
+  resolveMakerworldViaCloudApi,
+} from "../src/providers/makerworld/api";
 import { noteCaptchaChallenge, resetCaptchaCooloffForTest } from "../src/providers/makerworld/captcha";
 import { openImportResponse } from "../src/services/importService";
 
@@ -321,5 +325,103 @@ describe("openImportResponse: the scripts of a design imported through Grab", ()
 
     expect(result.meta.parametricSource).toBeUndefined();
     expect(fetched.some((url) => url.includes("/design-service/"))).toBe(false);
+  });
+});
+
+// Q11: the design's raw files for what a profile's 3MF doesn't carry. Through Grab, only from one that sends the
+// import's switch: an older Grab's design lists scripts alone, and reading the design again for each of its imports
+// could bring MakerWorld's CAPTCHA.
+describe("openImportResponse: a Grab import's site files", () => {
+  const originalFetch = global.fetch;
+  const MODEL_URL = "https://makerworld.com/en/models/831106";
+  const PROFILE_FILE = "https://makerworld.bblmw.com/makerworld/model/831106/profile.3mf?exp=1&key=k";
+  const RAW_ZIP = "https://makerworld.bblmw.com/831106/all.zip?key=k";
+  const SENT = { id: 831106, designExtension: { model_files: [{ modelName: "Assembly.pdf", modelType: "" }] } };
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  function mockGrab(): string[] {
+    const fetched: string[] = [];
+    global.fetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async (input) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url.includes(SOURCES_PATH)) return jsonResponse(200, { name: "", url: RAW_ZIP });
+      if (url === PROFILE_FILE) return new Response("3mf", { status: 200 });
+      return jsonResponse(404, {});
+    }) as unknown as typeof fetch;
+    return fetched;
+  }
+
+  const open = async (extra: Record<string, unknown>) => {
+    const result = await openImportResponse(MODEL_URL, {
+      url: MODEL_URL,
+      resolved_download_url: PROFILE_FILE,
+      resolved_instance_id: "1",
+      makerworld_design: SENT,
+      makerworld_cookie: "token=test-token",
+      ...extra,
+    });
+    await result.response.body?.cancel();
+    return result.meta.siteFilesZipUrl;
+  };
+
+  it("asks for the raw files a new Grab's design lists, with the import's switch on", async () => {
+    const fetched = mockGrab();
+    expect(await open({ makerworldSiteFiles: true, include_supporting_files: true })).toBe(RAW_ZIP);
+    expect(fetched.filter((url) => url.includes(SOURCES_PATH))).toHaveLength(1);
+  });
+
+  it("asks nothing for an older Grab, which sends no switch, nor with the switch off", async () => {
+    const fetched = mockGrab();
+    expect(await open({ makerworldSiteFiles: true })).toBeNull();
+    expect(await open({ makerworldSiteFiles: false, include_supporting_files: false })).toBeNull();
+    expect(fetched.some((url) => url.includes("/design-service/"))).toBe(false);
+  });
+});
+
+describe("resolveMakerworldSiteFilesUrl", () => {
+  const originalFetch = global.fetch;
+  const listing = (modelFiles: unknown[]) => designWith(modelFiles) as Record<string, unknown>;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    resetCaptchaCooloffForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("uses the scripts' zip where it's fetched already: it's the same zip, and no second download", async () => {
+    const fetched = mockCloud(designWithProfiles([]), () => {
+      throw new Error("the scripts' zip holds the rest already");
+    });
+    const source = { filenames: ["keychain.scad"], withheld: false, zipUrl: "https://example.com/all.zip" };
+    expect(await resolveMakerworldSiteFilesUrl("1", listing([]), source, "test-token")).toBe(source.zipUrl);
+    expect(fetched).toHaveLength(0);
+  });
+
+  it("spends no download on a design whose list names nothing kept beside a profile", async () => {
+    const fetched = mockCloud(designWithProfiles([]), () => {
+      throw new Error("nothing worth a download");
+    });
+    const files = [
+      { modelName: "bracket.stl", modelType: "stl" },
+      scadFile("panel.scad", true),
+      { modelName: "Models", isDir: true, children: [{ modelName: "bracket.3mf", modelType: "3mf" }] },
+      { modelName: "Thumbs.db", modelType: "" },
+    ];
+    expect(await resolveMakerworldSiteFilesUrl("1", listing(files), undefined, "test-token")).toBeNull();
+    expect(fetched).toHaveLength(0);
+  });
+
+  it("asks nothing during the CAPTCHA cooloff, which a request would only extend", async () => {
+    const fetched = mockCloud(designWithProfiles([]), () => {
+      throw new Error("no request may reach MakerWorld during the cooloff");
+    });
+    noteCaptchaChallenge();
+    const files = [{ modelName: "Assembly.pdf", modelType: "" }];
+    expect(await resolveMakerworldSiteFilesUrl("1", listing(files), undefined, "test-token")).toBeNull();
+    expect(fetched).toHaveLength(0);
   });
 });

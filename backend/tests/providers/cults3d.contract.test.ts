@@ -260,6 +260,16 @@ describe("Cults3D specifics", () => {
       await expectSiteFilesRestored(ctx, print.id);
     });
 
+    it("keeps none of what its zip holds beside the design with the import's switch off, listing each", async () => {
+      await spec.connect(ctx.userId);
+      ctx.stub("extras");
+      const res = await ctx.importUrl(undefined, { include_supporting_files: false });
+      expectStatus(res, 200);
+      const [print] = await ctx.prints();
+      expect(await keptSiteFiles(print.id)).toEqual([]);
+      expect(res.body.skipped_files.map((file: { reason: string }) => file.reason)).toEqual(["off", "off", "off"]);
+    });
+
     it("keeps what sits beside a zip the archive only wraps, in the folders the design's files lost", async () => {
       await spec.connect(ctx.userId);
       ctx.stub("nested-zip-extras");

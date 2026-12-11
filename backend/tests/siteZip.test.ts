@@ -73,11 +73,15 @@ function serveRawZip(zip: Buffer, designId = String((stamp % 1_000_000_000) + ++
   return designId;
 }
 
-async function importDesign(designId: string) {
+async function importDesign(designId: string, extra: Record<string, unknown> = {}) {
   const res = await request(app)
     .post("/api/import")
     .set(auth())
-    .send({ url: `https://makerworld.com/en/models/${designId}-raw`, makerworld_cookie: "token=test-bearer" });
+    .send({
+      url: `https://makerworld.com/en/models/${designId}-raw`,
+      makerworld_cookie: "token=test-bearer",
+      ...extra,
+    });
   expect(res.status).toBe(200);
   return { printId: (res.body.print?.id ?? res.body.id) as string, skipped: res.body.skipped_files };
 }
@@ -104,14 +108,14 @@ async function restore(printId: string) {
 const platesOf = (printId: string) =>
   prisma.plate.findMany({ where: { printId }, select: { filename: true }, orderBy: { position: "asc" } });
 
-describe("a site's zip", () => {
-  beforeAll(async () => {
-    const res = await request(app)
-      .post("/api/register")
-      .send({ displayName: "Site Zip", email: `site-zip-${stamp}@example.com`, password: "password123" });
-    token = res.body.token;
-  });
+beforeAll(async () => {
+  const res = await request(app)
+    .post("/api/register")
+    .send({ displayName: "Site Zip", email: `site-zip-${stamp}@example.com`, password: "password123" });
+  token = res.body.token;
+});
 
+describe("a site's zip", () => {
   afterEach(async () => {
     global.fetch = originalFetch;
     await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
@@ -134,6 +138,22 @@ describe("a site's zip", () => {
     );
     expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
     expect(await keptSiteFiles(printId)).toEqual([]);
+    expect(skipped.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted()).toEqual([
+      ["LICENSE.txt", "off"],
+      ["README.md", "off"],
+      ["docs/guide.pdf", "off"],
+    ]);
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("keeps none with the import's switch off, listing each, and still imports the design and its own files", async () => {
+    const { printId, skipped } = await importDesign(
+      serveRawZip(await zipOf({ "keychain.stl": stl("keychain"), "keychain.scad": "cube(1);\n", ...SITE_EXTRAS })),
+      { include_supporting_files: false },
+    );
+    expect(await platesOf(printId)).toEqual([{ filename: "keychain.stl" }]);
+    // The design's own files aren't a site's other files: its script comes whatever the switch says.
+    expect((await keptSiteFiles(printId)).map((file) => file.filename)).toEqual(["keychain.scad"]);
     expect(skipped.map((file: { name: string; reason: string }) => [file.name, file.reason]).toSorted()).toEqual([
       ["LICENSE.txt", "off"],
       ["README.md", "off"],
@@ -606,5 +626,136 @@ describe("a site's zip", () => {
     const { printId } = await importDesign(serveRawZip(await zipOf({ "notes.pdf": "%PDF-1.4\n" })));
     expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".zip"]);
     expect(await keptSiteFiles(printId)).toEqual([]);
+  }, 120000);
+});
+
+// A design with print profiles downloads one profile's 3MF, which carries none of the design's other files: those come
+// from its raw-files zip, which costs one of the account's daily downloads, so only an import that keeps them asks for
+// it, and only when the design's file list names one (Q11).
+
+/** A design with two print profiles, whose file list names `listed`, and whose raw-files zip is `zip`; what was asked of
+ *  MakerWorld, in order, in `fetched`. */
+function serveProfileDesign(zip: Buffer, listed: (string | Record<string, unknown>)[]) {
+  const designId = String((stamp % 1_000_000_000) + ++designs);
+  const fetched: string[] = [];
+  global.fetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async (input) => {
+    const url = String(input);
+    fetched.push(url);
+    if (url === `https://api.bambulab.com/v1/design-service/design/${designId}`) {
+      return json({
+        id: Number(designId),
+        title: "Profile Design",
+        modelId: `model-${designId}`,
+        instances: [
+          { id: "1", profileId: "9001", title: "PLA" },
+          { id: "2", profileId: "9002", title: "PETG" },
+        ],
+        defaultInstanceId: "1",
+        designCreator: { uid: 42, name: "A Creator" },
+        designExtension: {
+          model_files: listed.map((file) => (typeof file === "string" ? { modelName: file, modelType: "" } : file)),
+        },
+      });
+    }
+    const instance = url.match(/\/design-service\/instance\/(\d+)\/f3mf/);
+    if (instance) return json({ url: `https://s3.example.com/${designId}-${instance[1]}.3mf`, name: "keychain.3mf" });
+    const profile = url.match(new RegExp(`^https://s3\\.example\\.com/${designId}-(\\d+)\\.3mf$`));
+    if (profile) {
+      return new Response((await threeMf(`profile-${profile[1]}`)) as unknown as BodyInit, {
+        headers: { "content-type": "application/octet-stream" },
+      });
+    }
+    if (url.includes(`/design/${designId}/model?modelType=all&type=download`)) {
+      return json({ name: "", url: `https://s3.example.com/${designId}-all.zip` });
+    }
+    if (url === `https://s3.example.com/${designId}-all.zip`) {
+      return new Response(zip as unknown as BodyInit, { headers: { "content-type": "application/zip" } });
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof fetch;
+  return { designId, fetched };
+}
+
+const RAW_ZIP_ASK = "modelType=all&type=download";
+
+async function importProfile(designId: string, extra: Record<string, unknown> = {}, profile = "") {
+  const res = await request(app)
+    .post("/api/import")
+    .set(auth())
+    .send({
+      url: `https://makerworld.com/en/models/${designId}-profiles${profile}`,
+      makerworld_cookie: "token=test-bearer",
+      ...extra,
+    });
+  expect(res.status).toBe(200);
+  return (res.body.print?.id ?? res.body.id) as string;
+}
+
+describe("a MakerWorld print profile's import", () => {
+  const LISTED = ["keychain.stl", "README.md", "LICENSE.txt", "docs/guide.pdf"];
+  const rawZip = async () => zipOf({ "keychain.stl": stl("keychain"), ...SITE_EXTRAS });
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  it("keeps what the design's raw files hold beside the profile, leaving their meshes to the profile", async () => {
+    const { designId, fetched } = serveProfileDesign(await rawZip(), LISTED);
+    const printId = await importProfile(designId);
+    expect((await platesOf(printId)).map((plate) => path.extname(plate.filename))).toEqual([".3mf"]);
+    expect(await keptSiteFiles(printId)).toEqual(SITE_EXTRAS_KEPT);
+    expect(fetched.filter((url) => url.includes(RAW_ZIP_ASK))).toHaveLength(1);
+    expect(await stagedZips()).toEqual([]);
+  }, 120000);
+
+  it("asks nothing of the raw files with the import's switch off, nor with the admin's limit Off", async () => {
+    const off = serveProfileDesign(await rawZip(), LISTED);
+    const printId = await importProfile(off.designId, { include_supporting_files: false });
+    expect(await keptSiteFiles(printId)).toEqual([]);
+    expect(off.fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
+
+    await setSiteFilesLimit("off");
+    const limited = serveProfileDesign(await rawZip(), LISTED);
+    // The switch can't keep what the admin's limit keeps none of.
+    await importProfile(limited.designId, { include_supporting_files: true });
+    expect(limited.fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
+  }, 120000);
+
+  it("asks nothing of the raw files when the design lists only what the profile prints", async () => {
+    // A folder's name has no extension, and doesn't pass for a file worth keeping.
+    const folder = { modelName: "Models", isDir: true, children: [{ modelName: "keychain.stl", modelType: "stl" }] };
+    const { designId, fetched } = serveProfileDesign(await rawZip(), ["keychain.stl", folder]);
+    const printId = await importProfile(designId);
+    expect(await keptSiteFiles(printId)).toEqual([]);
+    expect(fetched.some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
+  }, 120000);
+
+  it("asks nothing of the raw files for a profile added to a model the library has", async () => {
+    const { designId, fetched } = serveProfileDesign(await rawZip(), LISTED);
+    const printId = await importProfile(designId);
+    const asked = fetched.length;
+    expect(await importProfile(designId, {}, "#profileId-2")).toBe(printId);
+    expect(await platesOf(printId)).toHaveLength(2);
+    expect(fetched.slice(asked).some((url) => url.includes(RAW_ZIP_ASK))).toBe(false);
+  }, 120000);
+
+  it("gives back what it kept by downloading the raw files again, not a profile", async () => {
+    const { designId, fetched } = serveProfileDesign(await rawZip(), LISTED);
+    const printId = await importProfile(designId);
+    const kept = await prisma.printFile.findMany({ where: { printId, role: "SUPPORTING" } });
+    expect(kept).toHaveLength(SITE_EXTRAS_KEPT.length);
+    for (const row of kept) await fs.rm(path.join(STORAGE, row.storagePath));
+    const asked = fetched.length;
+
+    const res = await restore(printId);
+    expect(res.status).toBe(200);
+    expect({ restored: [...res.body.restored].toSorted(), left: res.body.left }).toEqual({
+      restored: kept.map((row) => row.id).toSorted(),
+      left: [],
+    });
+    expect(fetched.slice(asked).filter((url) => url.includes(RAW_ZIP_ASK))).toHaveLength(1);
+    expect(fetched.slice(asked).some((url) => url.includes("/f3mf"))).toBe(false);
+    expect(await stagedZips()).toEqual([]);
   }, 120000);
 });

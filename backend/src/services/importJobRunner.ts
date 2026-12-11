@@ -330,6 +330,7 @@ export async function runListImportJob(
         notes: body.notes ?? null,
         tags: body.tags ?? [],
         category_id: body.category_id ?? null,
+        include_supporting_files: body.include_supporting_files,
       };
       try {
         const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody, { jobId });

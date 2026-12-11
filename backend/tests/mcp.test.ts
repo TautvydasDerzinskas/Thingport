@@ -19,6 +19,7 @@ import {
   storedMcpTools,
 } from "../src/mcp/tools";
 import { setMcpAccess } from "../src/services/settingsService";
+import * as importServiceModule from "../src/services/importService";
 import { faults } from "./harness";
 import { disputeTransactions } from "./helpers/transactions";
 
@@ -605,6 +606,19 @@ describe("the tools that write", () => {
         await prisma.log.count({ where: { userId: writer.userId, action: "model_imported", targetId: print.id } }),
       ).toBe(1);
     } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("import_model passes the import's Include supporting files switch on, and leaves it out when not given", async () => {
+    mockFile();
+    const imports = vi.spyOn(importServiceModule, "importPrintFromUrl");
+    try {
+      await callTool(writer.token, "import_model", { url: FILE_URL, include_supporting_files: false });
+      await callTool(writer.token, "import_model", { url: FILE_URL });
+      expect(imports.mock.calls.map(([, , body]) => body.include_supporting_files)).toEqual([false, undefined]);
+    } finally {
+      imports.mockRestore();
       global.fetch = originalFetch;
     }
   });

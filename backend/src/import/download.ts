@@ -47,6 +47,7 @@ import {
   MakerworldDownloadLimitError,
   parseMakerworldModelUrl,
   resolveMakerworldParametricSource,
+  resolveMakerworldSiteFilesUrl,
   resolveMakerworldViaCloudApi,
   completeMakerworldAuthor,
 } from "../providers/makerworld/api";
@@ -106,11 +107,25 @@ async function makerworldMetaFromExtension(url: string, body: ImportRequestBody)
         body.makerworldPaceMs,
       )
     : meta.parametricSource;
+  // The design's raw files for what the profile's 3MF doesn't carry, only from a Grab that sends the import's switch,
+  // whose design lists those files beside its scripts (Q11). An older Grab's lists scripts alone, and reading the
+  // design again for each of its imports could bring MakerWorld's CAPTCHA, so it keeps none.
+  const siteFilesZipUrl =
+    bearerToken && sentFileList && body.makerworldSiteFiles && body.include_supporting_files === true
+      ? await resolveMakerworldSiteFilesUrl(
+          parsed.designId,
+          design,
+          parametricSource,
+          bearerToken,
+          body.makerworldPaceMs,
+        )
+      : null;
   return {
     ...meta,
     author,
     creator: author?.name ?? meta.creator,
     parametricSource,
+    siteFilesZipUrl,
     makerworldProfile: extensionProfile(url, body),
   };
 }
@@ -144,6 +159,7 @@ async function tryMakerworldCloudApi(url: string, body: ImportRequestBody): Prom
       parsed.requestedInstanceId,
       bearerToken,
       body.makerworldPaceMs,
+      { siteFiles: body.makerworldSiteFiles === true, rawFiles: body.makerworldRawFiles === true },
     );
     return resolved;
   } catch (err) {

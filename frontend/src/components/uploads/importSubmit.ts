@@ -104,16 +104,23 @@ export function createImportSubmit({
   };
 
   /** `profileScope`: which print profiles to import, for a provider with them; more than the link's runs as a job,
-   *  and MakerOnline's wait for Thingport Grab. */
+   *  and MakerOnline's wait for Thingport Grab. `includeSupportingFiles`: the import's switch, left out for the admin's
+   *  limit to decide. */
   const submitImport = async (
     rawUrl: string,
     captcha?: CaptchaAnswer | null,
     profileScope: MakerworldProfileScope = "url",
+    includeSupportingFiles?: boolean,
   ) => {
     const url = rawUrl.trim();
     if (!url) return;
     try {
-      const payload = { url, category_id: categoryId || undefined, ...captcha };
+      const payload = {
+        url,
+        category_id: categoryId || undefined,
+        include_supporting_files: includeSupportingFiles,
+        ...captcha,
+      };
 
       if (isGrabOnlyList(url)) {
         // Its lists import only through Thingport Grab, on their own pages.
@@ -188,11 +195,18 @@ export function createImportSubmit({
     urls: string[],
     captcha?: CaptchaAnswer | null,
     profileScope: MakerworldProfileScope = "url",
+    includeSupportingFiles?: boolean,
   ) => {
     if (!urls.length) return;
     try {
       announce(
-        await queue.submitLinks({ urls, scope: profileScope, category_id: categoryId || undefined, ...captcha }),
+        await queue.submitLinks({
+          urls,
+          scope: profileScope,
+          category_id: categoryId || undefined,
+          include_supporting_files: includeSupportingFiles,
+          ...captcha,
+        }),
       );
     } catch (err) {
       reportFailure(err, urls.join("\n"), profileScope);

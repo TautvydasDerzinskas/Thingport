@@ -11,7 +11,9 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
 
 - **Paste a link.** Click **Add → Import** and paste a model link from any of them, or a direct link to a model,
   sliced, script or CAD file: a script or CAD file comes in as a model with no 3D files. Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
-  paste a link straight into the search bar.
+  paste a link straight into the search bar. **Include supporting files**, under the links, keeps the
+  [site's other files](#what-comes-with-a-model) or none, for that import. It starts on, or as you left it last in that
+  browser, and is off when your admin keeps none of them.
 - **Use Thingport Grab.** The [browser extension](../../extension/README.md) adds a Thingport button to model pages on
   all 25 sites (MakerWorld, Printables and Thingiverse straight away, the others once you allow them, with a single
   click in its popup), so you can import without leaving the page, file the model into a collection or a new one, and
@@ -65,12 +67,16 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
   gallery's photos byte for byte, a program, a CG scene and what a computer leaves among files are never kept, and a
   site's `LICENSE.txt` is kept as `LICENSE (original).txt` beside the one Thingport writes. A file that doesn't come,
   or doesn't fit, is left out: the model imports without it, and its import in the queue shows **N files not kept**,
-  which opens their names and why. Each one kept remembers where it was on the site, so one lost later
+  which opens their names and why. With **Include supporting files** off, an import keeps none of them, though the
+  model's own files, a script or a CAD file it stands on, still come. Each one kept remembers where it was on the site, so one lost later
   [comes back](supporting-files.md#when-a-file-is-missing) from the model's page. So far these come from what
   **Thingiverse**, **Printables**, **Makerables**, **Pinshape**, **YouMagine** and **Redpah** list (Printables' G-codes,
   SLA files and CAD files, Makerables' NC and CAM files and YouMagine's "Other files" among them), from what the zip of
   **MakerWorld**, **Cults3D**, **Toymakr3D**, **PIXUP**, **Fab365** and **Thangs**, and the archives or library files of
-  **MyMiniFactory**, hold beside the design, and from the documents and pictures of the catalogue sites, **CGTrader**,
+  **MyMiniFactory**, hold beside the design, from the design's raw files on a MakerWorld model imported by a print
+  profile (a profile's 3MF carries none, and asking for them uses one of the account's daily downloads, so only when
+  the design lists such a file, and through Thingport Grab only from a version with the switch), and from the
+  documents and pictures of the catalogue sites, **CGTrader**,
   **GrabCAD** and **3DExport**, never the design in its other formats. From the print-profile sites, **NexPrint**,
   **Creality Cloud**, **eufyMake**, **Snapmaker Space**, **VoxelShare** and **QIDI Maker**, they're what a profile's zip
   holds beside its plate (eufyMake's, VoxelShare's and QIDI Maker's profiles are one 3MF each), what a model without

@@ -25,9 +25,9 @@ import { mustRunNow } from "../src/routes/importRequest";
 import { createCaptcha } from "../src/services/captchaService";
 import { isRunnerLive, SYNC_JOB_INTERRUPTED, trackRunner } from "../src/services/importJobRunner";
 import { personKey } from "../src/services/importQueueService";
-import { holdImportWorker, importWorkerIdle, resumeImportWorker } from "../src/services/importWorker";
+import { holdImportWorker, importWorkerIdle, linksJobBody, resumeImportWorker } from "../src/services/importWorker";
 import { setProviderEnabled } from "../src/services/providerSettingsService";
-import { getCaptchaSettings, setCaptchaSettings } from "../src/services/settingsService";
+import { getCaptchaSettings, setCaptchaSettings, setSiteFilesLimit } from "../src/services/settingsService";
 
 const app = createApp();
 const stamp = Date.now();
@@ -318,6 +318,30 @@ describe("the import queue's routes", () => {
       });
       expect((await itemsOf(job.id)).map((item) => item.url)).toEqual([modelUrl(base)]);
       await prisma.category.delete({ where: { id: category.id } });
+    });
+
+    it("keeps the import's Include supporting files switch, and runs with it; without one, the admin's limit decides", async () => {
+      const off = await reload(
+        (await post(alice, "/import?queue=1", { url: modelUrl(base), include_supporting_files: false })).body.job_id,
+      );
+      expect(off.payload).toMatchObject({ include_supporting_files: false });
+      expect((await linksJobBody(off)).include_supporting_files).toBe(false);
+      await prisma.importJob.delete({ where: { id: off.id } });
+
+      const unsaid = await reload((await post(alice, "/import?queue=1", { url: modelUrl(base) })).body.job_id);
+      expect(unsaid.payload).not.toHaveProperty("include_supporting_files");
+      expect((await linksJobBody(unsaid)).include_supporting_files).toBeUndefined();
+      await prisma.importJob.delete({ where: { id: unsaid.id } });
+    });
+
+    it("tells anyone signed in the admin's limit the switch starts from", async () => {
+      expect((await get(alice, "/import/supporting-files")).body).toEqual({ limit: 100 });
+      await setSiteFilesLimit("off");
+      try {
+        expect((await get(alice, "/import/supporting-files")).body).toEqual({ limit: "off" });
+      } finally {
+        await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+      }
     });
 
     it("answers with the job already waiting for the same link", async () => {

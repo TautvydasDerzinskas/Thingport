@@ -10,7 +10,12 @@ import {
   type ImportedPageMetadata,
   type ParametricSourceInfo,
 } from "../../services/importResolvers";
-import { makerworldInstanceCover, makerworldInstanceTitles, makerworldMetaFromDesign } from "./pageData";
+import {
+  makerworldInstanceCover,
+  makerworldInstanceTitles,
+  makerworldListsSiteFiles,
+  makerworldMetaFromDesign,
+} from "./pageData";
 import { maybeSleep, sleep } from "../../utils/concurrency";
 import { HttpError } from "../../utils/fileUtils";
 import {
@@ -416,6 +421,29 @@ export async function resolveMakerworldParametricSource(
   return { ...source, zipUrl: await resolveMakerworldSourcesUrl(designId, bearerToken, paceMs) };
 }
 
+/**
+ * The zip of a design's raw files, for what an import of one of its print profiles keeps beside the profile's 3MF (Q11):
+ * its documents, drawings and the like, read off `design`'s file list. The scripts' zip where it's fetched already, as
+ * it's the same zip; otherwise only where the list names such a file, as it spends one of the account's daily downloads.
+ * Best-effort, as resolveMakerworldSourcesUrl is, and asked nothing during the CAPTCHA cooloff.
+ */
+export async function resolveMakerworldSiteFilesUrl(
+  designId: string,
+  design: Record<string, unknown>,
+  parametricSource: ParametricSourceInfo | undefined,
+  bearerToken: string,
+  paceMs?: number,
+): Promise<string | null> {
+  if (parametricSource?.zipUrl) return parametricSource.zipUrl;
+  if (!makerworldListsSiteFiles(design)) return null;
+  return resolveMakerworldSourcesUrl(designId, bearerToken, paceMs);
+}
+
+/** What a cloud API resolution fetches beside the profile's 3MF. `siteFiles`: the import keeps a site's other files, so
+ *  the design's raw files are asked for the ones its file list names (Q11). `rawFiles`: the design's raw files in place of
+ *  any profile's, for a restore of the files kept from them. */
+export type MakerworldResolveOptions = { siteFiles?: boolean; rawFiles?: boolean };
+
 /** A design with no print profiles, only the raw files the page's "Download STL/CAD files" offers: all of them, as
  *  one zip, which the import unpacks. It belongs to no profile. */
 async function resolveMakerworldRawFiles(
@@ -450,6 +478,7 @@ export async function resolveMakerworldViaCloudApi(
   requestedInstanceId: string | null,
   bearerToken: string,
   paceMs?: number,
+  { siteFiles = false, rawFiles = false }: MakerworldResolveOptions = {},
 ): Promise<MakerworldCloudResolution | null> {
   if (makerworldCaptchaCooloffActive()) throw new MakerworldCaptchaError();
 
@@ -467,7 +496,7 @@ export async function resolveMakerworldViaCloudApi(
   const instances = Array.isArray(design.instances)
     ? design.instances.filter(isRecord).filter((inst) => inst.id != null)
     : [];
-  if (!instances.length) return resolveMakerworldRawFiles(designId, design, bearerToken, paceMs);
+  if (!instances.length || rawFiles) return resolveMakerworldRawFiles(designId, design, bearerToken, paceMs);
 
   const defaultInstanceId = design.defaultInstanceId != null ? String(design.defaultInstanceId) : null;
 
@@ -503,6 +532,9 @@ export async function resolveMakerworldViaCloudApi(
     bearerToken,
     paceMs,
   );
+  const siteFilesZipUrl = siteFiles
+    ? await resolveMakerworldSiteFilesUrl(designId, design, parametricSource, bearerToken, paceMs)
+    : null;
 
   return {
     downloadUrl,
@@ -512,6 +544,7 @@ export async function resolveMakerworldViaCloudApi(
       filename: pickString(body, ["name"]),
       author,
       parametricSource,
+      siteFilesZipUrl,
       makerworldProfile: {
         instanceId,
         coverUrl: makerworldInstanceCover(design, instanceId),

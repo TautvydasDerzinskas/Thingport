@@ -521,7 +521,13 @@
       "profilesHelpMany": "Kiekvienas profilis tampa atskiru modelio failu. Jie importuojami po vieną fone, todėl tai gali užtrukti kelias minutes.",
       "linksPlaceholder": "Įklijuokite modelių nuorodas, po vieną eilutėje. Kelios nuorodos importuojamos kaip eilė.",
       "linksDetected": "{{count}} nuorodos bus importuojamos po vieną kaip fono užduotis. Nepavykusias nuorodas galėsite pakartoti jai pasibaigus.",
-      "batchCollectionsBlocked": "Kolekcijų nuorodas (patikimai, kolekcijas) galima importuoti tik po vieną. Įklijuokite modelių nuorodas arba importuokite kolekciją atskirai."
+      "batchCollectionsBlocked": "Kolekcijų nuorodas (patikimai, kolekcijas) galima importuoti tik po vieną. Įklijuokite modelių nuorodas arba importuokite kolekciją atskirai.",
+      "supportingFiles": {
+        "label": "Įtraukti papildomus failus",
+        "help": "Šalia modelio išsaugomi kiti svetainės failai: instrukcijos, dokumentai, brėžiniai ir paveikslėliai, kurių nėra galerijoje, neviršijant administratoriaus nustatyto limito vienam modeliui. Išjungus išsaugomi tik paties modelio failai.",
+        "off": "Administratorius svetainės failų neišsaugo",
+        "makerworldCost": "Gali sunaudoti vieną šiandienos MakerWorld atsisiuntimą"
+      }
     },
     "userMenu": {
       "logOutFailed": "Nepavyko atsijungti. Patikrinkite ryšį ir bandykite dar kartą.",

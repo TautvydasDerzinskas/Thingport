@@ -18,6 +18,7 @@ import {
   isRecord,
 } from "../../services/importResolvers";
 import { decodeHtmlEntities } from "../../utils/htmlEntities";
+import { fromSiteOf, kindOfStored } from "../../files/kinds";
 import { makerworldLicenseFrom } from "./license";
 import manifest from "./manifest.generated";
 import {
@@ -115,6 +116,22 @@ function makerworldModelFiles(files: unknown[]): Record<string, unknown>[] {
     if (Array.isArray(file.children)) flat.push(...makerworldModelFiles(file.children));
   }
   return flat;
+}
+
+/**
+ * Whether a design's file list names a file an import of one of its print profiles keeps beside the profile's own
+ * (Q11): one the site's other files take, by the kind table, that isn't a script, as the scripts' zip brings those where
+ * the creator shared them. A folder's name has no extension, so it would pass for such a file: folders don't count.
+ */
+export function makerworldListsSiteFiles(design: Record<string, unknown>): boolean {
+  const extension = design.designExtension;
+  if (!isRecord(extension) || !Array.isArray(extension.model_files)) return false;
+  return makerworldModelFiles(extension.model_files).some((file) => {
+    const name = typeof file.modelName === "string" ? file.modelName.trim() : "";
+    if (!name || file.isDir === true || Array.isArray(file.children) || file.protected === true) return false;
+    const kind = kindOfStored(name);
+    return kind !== "script" && fromSiteOf(kind) === "keep";
+  });
 }
 
 /**

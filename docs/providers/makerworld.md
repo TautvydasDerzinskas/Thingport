@@ -16,6 +16,9 @@ imports a model with its print profiles, imports collections, and keeps them in 
   community's too. Each profile becomes its own 3MF file on the model, tagged with the profile.
 - Models with no print profiles, only the files behind **Download STL/CAD files**, import with those files, and
   what else it holds (a README, a licence, instructions) is kept as [supporting files](../features/supporting-files.md), up to the [site files limit](../features/storage.md#site-files-kept-per-model). A zip of only CAD files or scripts makes a model with no plates.
+- A model imported by a print profile keeps those files too, from the same zip, when its file list names one and
+  **Include supporting files** is on. A profile's 3MF carries none of them. A profile added later to a model you have
+  asks for none.
 - The OpenSCAD script behind a model made with **Parametric Model Maker**, kept beside it as a related file so the
   model can be generated again rather than only printed as its creator set it up. A creator can choose not to share
   the script, and about two in five don't; MakerWorld answers a request for a withheld one with an empty download
@@ -57,8 +60,10 @@ and Grab or a fresh paste connects it again.
   on a MakerWorld page, one model or a collection, opens MakerWorld's own puzzle there instead, and carries on once
   it's solved. An import started in Thingport that the CAPTCHA stops waits for a paired Grab too: the import queue
   offers **Solve on MakerWorld**, and Grab finishes it on makerworld.com once you solve the puzzle there.
-- A model whose script is shared costs one extra download to import, since the script doesn't come with the print
-  profile: MakerWorld only hands out a model's raw files as a separate request.
+- A model whose script is shared, or whose files list a document beside its print profiles with **Include
+  supporting files** on, costs one extra download to import, since neither comes with the print profile: MakerWorld
+  only hands out a model's raw files as a separate request. Restoring those files later costs one again. An import
+  through a Thingport Grab without the switch asks for documents on no model.
 - With a solver URL configured, FlareSolverr covers declared MakerWorld page/API routes and can send your session cookie to
   the configured solver. Use a private, isolated solver; its logs may record credentials, and its browser navigation
   and third-party requests are outside Thingport's per-hop destination guard.

@@ -99,6 +99,9 @@ async function storedBody(job: ImportJob, url: string): Promise<ImportRequestBod
     notes: textOrNull(payload.notes),
     tags: Array.isArray(payload.tags) ? (payload.tags as string[]) : [],
     category_id: await ownCategoryId(job.userId, payload.category_id),
+    ...(typeof payload.include_supporting_files === "boolean"
+      ? { include_supporting_files: payload.include_supporting_files }
+      : {}),
   });
 }
 

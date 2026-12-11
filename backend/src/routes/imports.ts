@@ -37,6 +37,7 @@ import type { Prisma } from "@prisma/client";
 import { importAndDescribe, prepareSingleImport } from "../services/singleImport";
 import { listSkippedFiles } from "../services/importSkipped";
 import { previewSourceLink } from "../services/modelLinkService";
+import { getSiteFilesLimit } from "../services/settingsService";
 import {
   isProviderId,
   type LegacyIdsField,
@@ -124,6 +125,15 @@ router.post(
       stopped: body.stopped ?? null,
     });
     res.json({ ok: true });
+  }),
+);
+
+// What an import's "Include supporting files" switch starts from: the admin's limit on a site's other files, which
+// caps them whatever the switch says, so "off" keeps it off (Q11).
+router.get(
+  "/import/supporting-files",
+  asyncHandler(async (_req, res) => {
+    res.json({ limit: await getSiteFilesLimit() });
   }),
 );
 
@@ -418,6 +428,9 @@ function linksJobPayload(body: z.infer<typeof linksImportRequestSchema>): Prisma
     tags: body.tags,
     category_id: body.category_id ?? null,
     scope: body.scope,
+    ...(typeof body.include_supporting_files === "boolean"
+      ? { include_supporting_files: body.include_supporting_files }
+      : {}),
   };
 }
 

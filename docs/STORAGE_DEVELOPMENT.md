@@ -82,6 +82,19 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   alone", "nothing to print", "untagged was its plate", "a later profile the site turns down"),
   `tests/makeronlineImport.test.ts` ("a G-code alone"), `tests/siteZip.test.ts` ("gives a repair its G-codes") and
   `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone", "judges the mesh").
+- **Each import keeps a site's other files, or none.** An import's "Include supporting files" switch
+  (`include_supporting_files` on `POST /import`, `/import/links`, the list and profile routes and MCP `import_model`;
+  a queued job stores it, and each model of a list or profiles job runs with it) set to false keeps none, each listed
+  as `off`. Left out (an older Grab, a sync, a link with no dialog), the admin's limit decides, which caps them either
+  way (`siteFilesLimitOf`). The design's own files, its scripts and a CAD file it stands on, come whatever it says. A
+  MakerWorld print profile's 3MF carries none of the design's other files: its import asks for the design's raw-files
+  zip, one of the account's daily downloads, only when it keeps site files and the design's file list names one
+  (`makerworldListsSiteFiles`), or the scripts' zip comes anyway, which is the same zip. Through Grab it asks only when
+  the request carries the switch. A profile added to a model asks for none, and a restore downloads the raw files,
+  never a profile. Pinned by `tests/siteZip.test.ts` ("the import's switch off", "a MakerWorld print profile's
+  import"), `tests/providers/cults3d.contract.test.ts` ("the import's switch off"), `tests/importQueueRoutes.test.ts`
+  ("Include supporting files switch"), `tests/mcp.test.ts` ("Include supporting files switch") and
+  `tests/makerworldParametricSource.test.ts` ("a Grab import's site files", "resolveMakerworldSiteFilesUrl").
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says

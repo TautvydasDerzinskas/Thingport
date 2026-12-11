@@ -520,7 +520,13 @@
       "profilesHelpMany": "Cada perfil se convierte en un archivo independiente del modelo. Se importan uno a uno en segundo plano, lo que puede tardar unos minutos.",
       "linksPlaceholder": "Pega los enlaces de los modelos, uno por línea. Varios enlaces se importan en cola.",
       "linksDetected": "{{count}} enlaces se importarán uno a uno como tarea en segundo plano. Los enlaces fallidos se pueden reintentar cuando termine.",
-      "batchCollectionsBlocked": "Los enlaces de colecciones (me gusta, colecciones) solo se pueden importar uno a uno. Pega aquí enlaces de modelos o importa una colección por separado."
+      "batchCollectionsBlocked": "Los enlaces de colecciones (me gusta, colecciones) solo se pueden importar uno a uno. Pega aquí enlaces de modelos o importa una colección por separado.",
+      "supportingFiles": {
+        "label": "Incluir archivos adicionales",
+        "help": "Guarda los demás archivos del sitio junto al modelo: instrucciones, documentos, planos e imágenes que no están en su galería, hasta el límite por modelo de tu administrador. Desactivado, solo guarda los archivos del propio modelo.",
+        "off": "Tu administrador no guarda archivos del sitio",
+        "makerworldCost": "Puede usar una de las descargas de hoy de MakerWorld"
+      }
     },
     "userMenu": {
       "logOutFailed": "No se pudo cerrar la sesión. Comprueba la conexión e inténtalo de nuevo.",

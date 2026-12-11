@@ -21,6 +21,8 @@ import Typography from "@mui/material/Typography";
 import BookmarkAddOutlinedIcon from "@mui/icons-material/BookmarkAddOutlined";
 import BookmarkletGuideDialog from "../BookmarkletGuideDialog";
 import { useUploadImport } from "../uploads/useUploadImport";
+import SupportingFilesSwitch from "../uploads/SupportingFilesSwitch";
+import { useSupportingFilesChoice } from "../uploads/supportingFilesChoice";
 import { topBarButtonSx } from "./topBarIcons";
 import AddHub from "../importQueue/AddHub";
 import { useImportQueue } from "../importQueue/ImportQueueContext";
@@ -82,6 +84,7 @@ const AddMenu = React.forwardRef<AddMenuHandle, Props>(function AddMenu(
     onUnauthorized,
     onTryAgain: (retryLinks, scope) => openImport(retryLinks, scope),
   });
+  const supporting = useSupportingFilesChoice(importOpen);
   const captchaSettings = useCaptchaSettings();
   const [captcha, setCaptcha] = React.useState<CaptchaAnswer | null>(null);
   const needsCaptcha = Boolean(captchaSettings?.import);
@@ -149,7 +152,7 @@ const AddMenu = React.forwardRef<AddMenuHandle, Props>(function AddMenu(
       }
       const url = link?.trim() ?? "";
       const direct = url && !/\s/.test(url) && detectImportProvider(url) && !isGrabOnlyList(url) && !needsCaptcha;
-      if (direct) void upload.submitImport(url);
+      if (direct) void upload.submitImport(url, null, "url", supporting.on);
       else openImport(url);
     },
   }));
@@ -181,8 +184,8 @@ const AddMenu = React.forwardRef<AddMenuHandle, Props>(function AddMenu(
     const answer = needsCaptcha ? captcha : null;
     const scope = hasProfiles ? profileScope : "url";
     closeImport();
-    if (isBatch) void upload.submitImportMany(links, answer, scope);
-    else void upload.submitImport(linkValue, answer, scope);
+    if (isBatch) void upload.submitImportMany(links, answer, scope, supporting.on);
+    else void upload.submitImport(linkValue, answer, scope, supporting.on);
   };
 
   const addLabel = upload.uploading ? t("uploadBar.uploading") : t("common:add");
@@ -340,6 +343,12 @@ const AddMenu = React.forwardRef<AddMenuHandle, Props>(function AddMenu(
               <MenuItem value="all">{t("addMenu.profilesAll")}</MenuItem>
             </TextField>
           )}
+          <SupportingFilesSwitch
+            on={supporting.on}
+            locked={supporting.locked}
+            onChange={supporting.setOn}
+            costNote={detectedProviders.has("makerworld") ? t("addMenu.supportingFiles.makerworldCost") : null}
+          />
           {needsCaptcha && (
             <Box sx={{ mt: 2 }}>
               <CaptchaField onChange={setCaptcha} />
