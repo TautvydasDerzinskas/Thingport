@@ -410,7 +410,12 @@ export default function PrintRecordDialog({
               <Typography variant="caption" color="text.secondary">
                 {t("printRecord.tags")}
               </Typography>
-              <TagInput value={tags} onChange={setTags} placeholder={t("printRecord.addTags")} />
+              <TagInput
+                value={tags}
+                onChange={setTags}
+                placeholder={t("printRecord.addTags")}
+                aria-label={t("printRecord.tags")}
+              />
             </Stack>
             {notesOpen ? (
               <TextField
