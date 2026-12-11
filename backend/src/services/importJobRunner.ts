@@ -512,6 +512,8 @@ export type QueuedLinkOptions = {
   collection_id?: string | null;
   scope?: ProfileScope;
   title?: string | null;
+  /** The import's "Include supporting files" switch (Q11) as Grab's panel had it; absent, the job's body decides. */
+  include_supporting_files?: boolean;
 };
 
 export function parseQueuedLinkOptions(payload: unknown): QueuedLinkOptions {
@@ -521,6 +523,9 @@ export function parseQueuedLinkOptions(payload: unknown): QueuedLinkOptions {
     collection_id: typeof p.collection_id === "string" && p.collection_id ? p.collection_id : null,
     scope: p.scope === "designer" || p.scope === "all" || p.scope === "url" ? p.scope : undefined,
     title: typeof p.title === "string" && p.title ? p.title : null,
+    ...(typeof p.include_supporting_files === "boolean"
+      ? { include_supporting_files: p.include_supporting_files }
+      : {}),
   };
 }
 
@@ -738,7 +743,13 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
         return;
       }
       const options = parseQueuedLinkOptions(item.payload);
-      const itemBody: LinksImportJobBody = options.scope ? { ...body, scope: options.scope } : body;
+      const itemBody: LinksImportJobBody = {
+        ...body,
+        ...(options.scope ? { scope: options.scope } : {}),
+        ...(options.include_supporting_files === undefined
+          ? {}
+          : { include_supporting_files: options.include_supporting_files }),
+      };
       const itemProvider = detectProvider(item.url);
       // A sync gives way to an import from the same provider and hands the lane on, its links waiting for a later look.
       // A person's pause, just made, stays a pause.
@@ -758,7 +769,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
           categoryId: body.category_id,
           tags: body.tags,
           notes: body.notes,
-          includeSupportingFiles: body.include_supporting_files ?? null,
+          includeSupportingFiles: itemBody.include_supporting_files ?? null,
         });
         waitingForGrab++;
         await updateJobItem(item.id, { status: "DONE", errorMessage: null }).catch(() => undefined);
@@ -903,7 +914,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
                 categoryId: body.category_id,
                 tags: body.tags,
                 notes: body.notes,
-                includeSupportingFiles: body.include_supporting_files ?? null,
+                includeSupportingFiles: itemBody.include_supporting_files ?? null,
               })
               .then(
                 () => true,

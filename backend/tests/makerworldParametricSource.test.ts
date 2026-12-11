@@ -402,6 +402,22 @@ describe("openImportResponse: a Grab import's site files", () => {
     expect(result.meta.siteFilesZipUrl).toBe(RAW_ZIP);
   });
 
+  it("asks nothing more, and lists nothing, where Grab downloaded the raw files: the import reads that zip", async () => {
+    const fetched = mockGrab();
+    const result = await openImportResponse(MODEL_URL, {
+      url: MODEL_URL,
+      resolved_download_url: PROFILE_FILE,
+      resolved_instance_id: null,
+      makerworld_design: SENT,
+      makerworld_cookie: "token=test-token",
+      makerworldSiteFiles: true,
+      include_supporting_files: true,
+    });
+    await result.response.body?.cancel();
+    expect([result.meta.siteFilesZipUrl, result.meta.siteFilesListed]).toEqual([null, null]);
+    expect(fetched.some((url) => url.includes(SOURCES_PATH))).toBe(false);
+  });
+
   it("asks nothing for an older Grab, which sends no switch, nor with the switch off", async () => {
     const fetched = mockGrab();
     expect(await open({ makerworldSiteFiles: true })).toBeNull();

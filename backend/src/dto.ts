@@ -194,9 +194,14 @@ export type PrintFileOut = {
   restore?: SiteFilesRestore;
 };
 
-/** What a list of a model's supporting files knows of them beyond their rows: which are gone, and how its site would
- *  give those back (services/siteFilesRestore.ts). */
-export type SupportingState = { missing: ReadonlySet<string>; restore: SiteFilesRestore | null };
+/** What a list of a model's supporting files knows of them beyond their rows: which are gone, how its site would give
+ *  those back (services/siteFilesRestore.ts), and which of them it can give back now, within the admin's limit
+ *  (missingFilesService's supportingStateOf). */
+export type SupportingState = {
+  missing: ReadonlySet<string>;
+  restore: SiteFilesRestore | null;
+  restorable: ReadonlySet<string>;
+};
 
 /** The file a model's main action is about (modelFiles/standAlone.ts). */
 export type PrimaryFileOut = {
@@ -471,8 +476,8 @@ export function toPrintFileOut(printFile: PrintFile, state?: SupportingState): P
     caps: capsOf(kind, printFile.filename, role),
   };
   if (!state?.missing.has(printFile.id)) return out;
-  // Only a file its site gave can be asked of it again.
-  const restore = printFile.importedFrom !== null ? state.restore : null;
+  // Only a file its site gave can be asked of it again, and only while the admin's limit has room for it.
+  const restore = state.restorable.has(printFile.id) ? state.restore : null;
   return { ...out, missing: true, ...(restore ? { restore } : {}) };
 }
 

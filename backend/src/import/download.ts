@@ -110,9 +110,12 @@ async function makerworldMetaFromExtension(url: string, body: ImportRequestBody)
     : meta.parametricSource;
   // The design's raw files for what the profile's 3MF doesn't carry, only from a Grab that sends the import's switch,
   // whose design lists those files beside its scripts (Q11). An older Grab's lists scripts alone, and reading the
-  // design again for each of its imports could bring MakerWorld's CAPTCHA, so it keeps none.
+  // design again for each of its imports could bring MakerWorld's CAPTCHA, so it keeps none. Where Grab took no profile,
+  // what it downloaded is those raw files, which the import reads itself (importLinkedFile), as a link import of a design
+  // with no profiles does: asking again would spend a second download on the same zip, and list each file twice.
+  const profileFile = Boolean(body.resolved_instance_id);
   const siteFilesZipUrl =
-    bearerToken && sentFileList && body.makerworldSiteFiles && body.include_supporting_files === true
+    profileFile && bearerToken && sentFileList && body.makerworldSiteFiles && body.include_supporting_files === true
       ? await resolveMakerworldSiteFilesUrl(
           parsed.designId,
           design,
@@ -127,8 +130,8 @@ async function makerworldMetaFromExtension(url: string, body: ImportRequestBody)
     creator: author?.name ?? meta.creator,
     parametricSource,
     siteFilesZipUrl,
-    // An older Grab's list names its scripts alone, so it lists nothing here.
-    siteFilesListed: sentFileList ? makerworldSiteFileList(design) : null,
+    // An older Grab's list names its scripts alone, so it lists nothing here; nor does the raw files' zip, read whole.
+    siteFilesListed: profileFile && sentFileList ? makerworldSiteFileList(design) : null,
     makerworldProfile: extensionProfile(url, body),
   };
 }

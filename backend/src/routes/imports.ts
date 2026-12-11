@@ -485,6 +485,8 @@ const queueLinkRequestSchema = z.object({
   collection_id: z.string().nullable().optional(),
   scope: z.enum(["url", "designer", "all"]).optional(),
   title: z.string().max(500).nullable().optional(),
+  // The import's "Include supporting files" switch (Q11), for the link when it runs.
+  include_supporting_files: z.boolean().optional(),
 });
 
 /** The extension's "Add to the queue": the link waits, paused, in the user's queue until they start it from the import
@@ -501,6 +503,7 @@ router.post(
       collection_id: body.collection_id ?? null,
       scope: body.scope,
       title: body.title?.trim() || null,
+      include_supporting_files: body.include_supporting_files,
     });
     res.status(result.duplicate ? 200 : 201).json({
       job_id: result.job.id,
