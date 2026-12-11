@@ -398,14 +398,17 @@ async function runDirectImport(opts?: { entries?: string[] }): Promise<void> {
   // Captured up front: SPA navigation clears the context mid-import.
   const choice = readCollectionChoice();
   const profiles = selectedProfileChoice();
+  // The background sends the switch's kept choice: a change just made is the one this import goes with.
   try {
-    // The background sends the switch's kept choice: a change just made is the one this import goes with.
-    try {
-      await supportingFilesKept();
-    } catch (err) {
-      renderPanel(errorHtml(err));
-      return;
-    }
+    await supportingFilesKept();
+  } catch (err) {
+    renderPanel(errorHtml(err));
+    return;
+  }
+  // Again after the wait, which a second click could have come in during; whileImporting claims the model before it
+  // awaits anything, so only one of them gets past.
+  if (isImporting(url)) return;
+  try {
     await whileImporting(url, () => importChosen(choice, profiles, opts));
   } finally {
     runProgress.delete(importKey(url));

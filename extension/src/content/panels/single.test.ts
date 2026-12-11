@@ -25,10 +25,26 @@ function pickedProfiles(): { value: string } | null {
   return option ? { value: option[1] } : null;
 }
 
+// The switch's box, as the panel wires it: its change handlers, which a test runs as a click would.
+const switchBox = {
+  checked: true,
+  changed: [] as (() => void)[],
+  addEventListener: (_event: string, handler: () => void) => void switchBox.changed.push(handler),
+};
+let storageSet: (values: Record<string, unknown>) => Promise<void> = async (values) => {
+  Object.assign(store, values);
+};
+
 vi.mock("../shell", () => ({
   onPanelAction: (name: string, handler: () => void) => actions.set(name, handler),
   panelQuery: (selector: string) =>
-    selector === "#tg-profiles" ? (profileScope ? { value: profileScope } : pickedProfiles()) : null,
+    selector === "#tg-profiles"
+      ? profileScope
+        ? { value: profileScope }
+        : pickedProfiles()
+      : selector === "#tg-supporting-files"
+        ? switchBox
+        : null,
   panelQueryAll: () => [{ value: "a.stl" }],
   renderPanel: (html: string) => rendered.push(html),
   setPanelNote: () => undefined,
@@ -70,7 +86,7 @@ vi.stubGlobal("chrome", {
   storage: {
     local: {
       get: async () => ({ ...store }),
-      set: async (values: Record<string, unknown>) => void Object.assign(store, values),
+      set: (values: Record<string, unknown>) => storageSet(values),
     },
   },
 });
@@ -214,6 +230,34 @@ describe("the single-model panel", () => {
       const html = await panelWith({ supportingFiles: true, includeSupportingFiles: true }, "off");
       expect(html).toMatch(new RegExp(`${SWITCH} type="checkbox" +disabled`));
       expect(html).toContain("Your admin keeps no site files");
+    });
+
+    it("starts the model once for two clicks while a choice is still being kept", async () => {
+      answers["IMPORT_SINGLE"] = { id: "print1" };
+      await panelWith({ supportingFiles: true }, 100);
+      let kept!: () => void;
+      storageSet = (values) =>
+        new Promise<void>((resolve) => {
+          kept = () => {
+            Object.assign(store, values);
+            resolve();
+          };
+        });
+      try {
+        switchBox.checked = false;
+        switchBox.changed.at(-1)!();
+        actions.get("import")!();
+        actions.get("import")!();
+        kept();
+        await vi.waitFor(() => expect(importedUrls()).toHaveLength(1));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(importedUrls()).toHaveLength(1);
+        expect(store.includeSupportingFiles).toBe(false);
+      } finally {
+        storageSet = async (values) => {
+          Object.assign(store, values);
+        };
+      }
     });
 
     it("says what it may cost on MakerWorld, where a profile's extras are one of the day's downloads", async () => {
