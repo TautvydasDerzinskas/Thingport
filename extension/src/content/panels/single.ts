@@ -20,6 +20,7 @@ import { api, escapeHtml, importKey, isImporting, sleep, whileImporting } from "
 import { onPanelAction, panelQuery, panelQueryAll, renderPanel, setPanelNote } from "../shell";
 import { modelHeadHtml, modelTitle } from "./modelHead";
 import { collectionIdFor, collectionPickerHtml, readCollectionChoice, wireCollectionPicker } from "./collectionPicker";
+import { loadSupportingFiles, supportingFilesHtml, supportingFilesKept, wireSupportingFiles } from "./supportingFiles";
 import { errorHtml, pausedHtml, queuedHtml, statusHtml, successHtml } from "./results";
 import { SHARED_SCRIPT_PANEL_NOTE_HTML, WITHHELD_SCRIPT_PANEL_NOTE_HTML } from "../scriptNote";
 import {
@@ -217,15 +218,18 @@ export async function loadSingleItem(): Promise<void> {
     }
   }
 
+  const supporting = await loadSupportingFiles();
   if (zipFilename === null) {
     renderPanel(`
       ${importHeading()}
       ${await profilesPickerHtml()}
       ${await collectionPickerHtml()}
+      ${supportingFilesHtml(supporting)}
       <button class="tg-btn" type="button" data-action="import">${escapeHtml(t("import"))}</button>
       ${queueButtonHtml()}
     `);
     wireCollectionPicker();
+    wireSupportingFiles(supporting);
     onPanelAction("import", () => void runDirectImport());
     onQueueAction();
     return;
@@ -235,11 +239,13 @@ export async function loadSingleItem(): Promise<void> {
     ${importHeading()}
     <div class="tg-hint">${t("zipContainsMultipleFiles", { filename: escapeHtml(zipFilename) })}</div>
     ${await collectionPickerHtml()}
+    ${supportingFilesHtml(supporting)}
     <button class="tg-btn" type="button" data-action="import-as-zip">${escapeHtml(t("importOneModel"))}</button>
     ${queueButtonHtml()}
     <button class="tg-btn tg-btn--secondary" type="button" data-action="choose-files">${escapeHtml(t("chooseFilesButton"))}</button>
   `);
   wireCollectionPicker();
+  wireSupportingFiles(supporting);
   onPanelAction("import-as-zip", () => void runDirectImport());
   onQueueAction();
   onPanelAction("choose-files", () => void loadZipEntries());
@@ -393,6 +399,8 @@ async function runDirectImport(opts?: { entries?: string[] }): Promise<void> {
   const choice = readCollectionChoice();
   const profiles = selectedProfileChoice();
   try {
+    // The background sends the switch's kept choice: a change just made is the one this import goes with.
+    await supportingFilesKept();
     await whileImporting(url, () => importChosen(choice, profiles, opts));
   } finally {
     runProgress.delete(importKey(url));
@@ -639,6 +647,7 @@ async function runQueueImport(scope: ProfileScope, collectionId: string | null):
   const url = scope === "url" ? selectedProfileUrl() : ctx().url;
   renderPanel(statusHtml(t("addingToQueue")));
   try {
+    await supportingFilesKept();
     const result = await request("QUEUE_IMPORT", { url, collectionId, scope, title: title ?? null });
     renderPanel(queuedHtml(instanceUrl, result, importQueue));
   } catch (err) {

@@ -43,7 +43,7 @@ vi.stubGlobal("chrome", {
   },
 });
 
-const { disconnect, learnImportQueue, loginAndStoreToken, probePairing, storeApprovedConnection } =
+const { disconnect, learnHealthFlags, loginAndStoreToken, probePairing, storeApprovedConnection } =
   await import("./api");
 const { getState, saveConfig } = await import("./config");
 
@@ -76,6 +76,21 @@ describe("learning the flag at sign-in", () => {
   it("stores what /health says", async () => {
     await loginAndStoreToken(credentials);
     expect(store.importQueue).toBe(true);
+  });
+
+  it("stores whether imports take the Include supporting files switch, and forgets it on disconnecting", async () => {
+    health = answered({ ok: true, import_queue: true, import_supporting_files: true });
+    await loginAndStoreToken(credentials);
+    expect(store.supportingFiles).toBe(true);
+    // A key open tabs re-render on, so their panels show the switch.
+    expect(CONFIG_CHANGE_KEYS).toContain(STORAGE_KEYS.supportingFiles);
+
+    health = answered({ ok: true, import_queue: true });
+    await loginAndStoreToken(credentials);
+    expect(store.supportingFiles).toBe(false);
+
+    await disconnect();
+    expect("supportingFiles" in store).toBe(false);
   });
 
   it("reads an answer without the flag as an older instance", async () => {
@@ -200,10 +215,10 @@ describe("learning the flag at sign-in", () => {
 
     it("doesn't give the button to members of an older instance signed in to since", async () => {
       const answerOld = holdNextAnswer();
-      const old = learnImportQueue(INSTANCE, INSTANCE);
+      const old = learnHealthFlags(INSTANCE, INSTANCE);
 
       health = answered({ ok: true });
-      await learnImportQueue(OTHER_INSTANCE, INSTANCE);
+      await learnHealthFlags(OTHER_INSTANCE, INSTANCE);
       expect(store.importQueue).toBe(false);
 
       answerOld(answered({ ok: true, import_queue: true }));
@@ -213,10 +228,10 @@ describe("learning the flag at sign-in", () => {
 
     it("doesn't forget what's known either, when that instance doesn't answer", async () => {
       const answerOld = holdNextAnswer();
-      const old = learnImportQueue(OTHER_INSTANCE, INSTANCE);
+      const old = learnHealthFlags(OTHER_INSTANCE, INSTANCE);
 
       health = answered({ ok: true, import_queue: true });
-      await learnImportQueue(INSTANCE, INSTANCE);
+      await learnHealthFlags(INSTANCE, INSTANCE);
       expect(store.importQueue).toBe(true);
 
       answerOld("unreachable");
@@ -226,7 +241,7 @@ describe("learning the flag at sign-in", () => {
 
     it("still takes a slow answer when nothing was asked after it", async () => {
       const answer = holdNextAnswer();
-      const only = learnImportQueue(INSTANCE, INSTANCE);
+      const only = learnHealthFlags(INSTANCE, INSTANCE);
       answer(answered({ ok: true, import_queue: true }));
       await only;
       expect(store.importQueue).toBe(true);
@@ -258,6 +273,16 @@ describe("what getState makes of it", () => {
     await vi.waitFor(() => expect(store.importQueue).toBe(true));
     expect(flagWrites()).toEqual([{ importQueue: true }]);
     expect(await getState()).toMatchObject({ canQueue: true, importQueue: true });
+    expect(healthCalls()).toHaveLength(1);
+  });
+
+  it("asks once more where only the queue flag is known: a Grab updated since learns the switch's", async () => {
+    Object.assign(store, { importQueue: true });
+    health = answered({ ok: true, import_queue: true, import_supporting_files: true });
+    await getState();
+    await vi.waitFor(() => expect(store.supportingFiles).toBe(true));
+    expect(flagWrites()).toEqual([]);
+    expect(await getState()).toMatchObject({ supportingFiles: true });
     expect(healthCalls()).toHaveLength(1);
   });
 
@@ -296,7 +321,7 @@ describe("what getState makes of it", () => {
   });
 
   it.each([
-    ["once known", { importQueue: false }],
+    ["once known", { importQueue: false, supportingFiles: false }],
     ["while disabled", { disabled: true }],
     ["before it's set up", { instanceUrl: undefined }],
   ])("doesn't ask %s", async (_when, stored) => {

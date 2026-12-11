@@ -102,4 +102,43 @@ describe("makerworldDesignForImport", () => {
       withheld: false,
     });
   });
+
+  // The instance reads which of the design's files an import of a print profile keeps beside it (Q11) off this list,
+  // as it reads MakerWorld's own: each file's name, type and `protected`, in its folders, and nothing more.
+  describe("for an instance that keeps a site's other files", () => {
+    it("sends the whole list, in its folders, trimmed to what the instance reads", () => {
+      const sent = makerworldDesignForImport(
+        design([
+          { modelName: "Assembly.pdf", modelType: "", url: "https://example.test/a.pdf", size: 1200 },
+          {
+            modelName: "",
+            modelType: "",
+            isDir: true,
+            dirName: "Docs",
+            children: [{ modelName: "guide.pdf", modelType: "", protected: false, thumbnail: "x" }],
+          },
+          { modelName: "box.scad", modelType: "scad", protected: true },
+        ]),
+        { siteFiles: true },
+      );
+      expect(getModelFiles(sent)).toEqual([
+        { modelName: "Assembly.pdf", modelType: "", protected: undefined },
+        {
+          isDir: true,
+          dirName: "Docs",
+          children: [{ modelName: "guide.pdf", modelType: "", protected: false }],
+        },
+        { modelName: "box.scad", modelType: "scad", protected: true },
+      ]);
+      expect(makerworldScripts(sent as MakerworldDesign)).toEqual({ filenames: ["box.scad"], withheld: true });
+    });
+
+    it("sends the scripts alone where the whole list won't fit: they're what the import can't do without", () => {
+      const many = Array.from({ length: 2000 }, (_, at) => ({ modelName: `part-${at}-of-a-very-large-kit.stl` }));
+      const sent = makerworldDesignForImport(design([...many, { modelName: "kit.scad", modelType: "scad" }]), {
+        siteFiles: true,
+      });
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+    });
+  });
 });

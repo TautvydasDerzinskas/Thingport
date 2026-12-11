@@ -22,6 +22,8 @@ export type ExtensionState = {
   canQueue: boolean;
   /** The instance gives everyone an import queue of their own. False on an older one, where only an admin starts it. */
   importQueue: boolean;
+  /** The instance takes the import's "Include supporting files" switch, so the import panels show it. */
+  supportingFiles: boolean;
   instanceUrl: string;
   email: string;
   /** Connected by approving Grab in Thingport, not with a saved password. */

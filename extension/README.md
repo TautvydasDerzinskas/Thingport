@@ -485,6 +485,14 @@ closed unsolved, it waits with **Show puzzle**. An import from one model page's 
 Imports you started in Thingport that MakerWorld's CAPTCHA stopped wait for Grab too: on any MakerWorld page it offers
 them by its icon, and **Solve** opens the puzzle and brings them in; **Later** asks again in a few hours.
 
+### Supporting files
+
+On an instance that has it, the import panel's **Include supporting files** box keeps the site's other files beside
+the model (instructions, documents, drawings, pictures not in its gallery), up to your admin's limit, or none. It
+starts on, or as you last left it, and Grab sends that choice with every import it makes, collections and queued
+links included. On MakerWorld a print profile's file carries none of them, so with the box on an import may use one
+of the day's MakerWorld downloads for the design's other files. When your admin keeps none, the box is off and says so.
+
 ### Synced collections
 
 On any of those list pages, the panel's **Keep this collection in sync** box (off by default) links the list to its

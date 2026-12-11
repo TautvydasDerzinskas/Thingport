@@ -46,6 +46,8 @@ export type ImportContext = {
   canQueue: boolean;
   /** That queue is the user's own, rather than one only an admin starts. Decides how the panel words it. */
   importQueue: boolean;
+  /** The instance takes the import's "Include supporting files" switch (panels/supportingFiles.ts). */
+  supportingFiles: boolean;
   title?: string | null;
 };
 
@@ -53,6 +55,12 @@ let current: ImportContext | null = null;
 
 export function setContext(context: ImportContext | null): void {
   current = context;
+}
+
+/** Whether the page's instance takes the import's "Include supporting files" switch; false once the context is
+ *  cleared, as nothing is imported from a page left. */
+export function instanceTakesSupportingFiles(): boolean {
+  return current?.supportingFiles === true;
 }
 
 /** Throws once an SPA navigation has cleared it; flows that must survive capture what they need

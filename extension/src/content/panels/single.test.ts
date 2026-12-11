@@ -93,7 +93,7 @@ function withProfiles(designer: number): void {
 
 function atProvider(
   provider: ProviderId,
-  access: { canQueue: boolean; importQueue: boolean },
+  access: { canQueue: boolean; importQueue: boolean; supportingFiles?: boolean },
   library: LibraryState | null = null,
 ): void {
   setContext({
@@ -101,6 +101,7 @@ function atProvider(
     instanceUrl: INSTANCE,
     classification: { kind: "single", provider, externalId: "1" },
     library,
+    supportingFiles: false,
     ...access,
   });
 }
@@ -158,6 +159,26 @@ function importedUrls(): string[] {
   return messages.filter(({ type }) => type === "IMPORT_SINGLE").map(({ payload }) => payload.url as string);
 }
 
+const SWITCH = 'id="tg-supporting-files"';
+
+/** The panel on `provider`'s page for a member, with what Grab has stored and the admin's limit the instance gives. */
+async function panelWith(stored: Record<string, unknown>, limit?: unknown, provider: ProviderId = "printables") {
+  if (limit !== undefined) answers["GET /import/supporting-files"] = { limit };
+  for (const key of Object.keys(store)) delete store[key];
+  Object.assign(store, {
+    instanceUrl: INSTANCE,
+    email: "me@example.com",
+    password: "secret",
+    isAdmin: false,
+    importQueue: false,
+    ...stored,
+  });
+  const { canQueue, importQueue, supportingFiles } = await getState();
+  atProvider(provider, { canQueue, importQueue, supportingFiles });
+  await loadSingleItem();
+  return last().replaceAll("&#39;", "'");
+}
+
 describe("the single-model panel", () => {
   beforeEach(() => {
     rendered.length = 0;
@@ -168,6 +189,40 @@ describe("the single-model panel", () => {
     answers = {
       "POST /import/inspect": { title: "Thing", is_zip: false },
     };
+  });
+
+  describe("the Include supporting files switch", () => {
+    it("isn't there where the instance takes none, and nothing is asked of it: its limit decides, as ever", async () => {
+      expect(await panelWith({ supportingFiles: false }, 100)).not.toContain(SWITCH);
+      expect(asked("/import/supporting-files")).toBe(false);
+    });
+
+    it("starts on with the admin's limit, or as it was last left", async () => {
+      expect(await panelWith({ supportingFiles: true }, 100)).toContain(`${SWITCH} type="checkbox" checked`);
+      expect(await panelWith({ supportingFiles: true, includeSupportingFiles: false }, 100)).not.toContain(
+        `${SWITCH} type="checkbox" checked`,
+      );
+    });
+
+    it("starts from the last choice where the limit can't be read: the instance caps it either way", async () => {
+      expect(await panelWith({ supportingFiles: true, includeSupportingFiles: true })).toContain(
+        `${SWITCH} type="checkbox" checked`,
+      );
+    });
+
+    it("is off and can't be turned on when the admin keeps none, and says why", async () => {
+      const html = await panelWith({ supportingFiles: true, includeSupportingFiles: true }, "off");
+      expect(html).toMatch(new RegExp(`${SWITCH} type="checkbox" +disabled`));
+      expect(html).toContain("Your admin keeps no site files");
+    });
+
+    it("says what it may cost on MakerWorld, where a profile's extras are one of the day's downloads", async () => {
+      withProfiles(0);
+      expect(await panelWith({ supportingFiles: true }, 100, "makerworld")).toContain(
+        "May use one of today's MakerWorld downloads",
+      );
+      expect(await panelWith({ supportingFiles: true }, 100)).not.toContain("MakerWorld downloads");
+    });
   });
 
   describe("who's offered Add to the queue", () => {

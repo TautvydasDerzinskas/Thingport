@@ -352,6 +352,7 @@ async function init(): Promise<void> {
       library,
       canQueue: stateRes.data.canQueue,
       importQueue: stateRes.data.importQueue,
+      supportingFiles: stateRes.data.supportingFiles,
     });
     const offered = replaceEarly();
     const root = mountHost();
