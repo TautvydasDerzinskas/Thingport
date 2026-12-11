@@ -34,17 +34,20 @@ docker compose up -d
 
 ## 2. Back up
 
-The move doesn't touch your volumes, but a backup costs little. With Thingport running, from the same folder:
+The move doesn't touch your volumes, but a backup costs little. Stop the backend first, so nothing changes between the
+two copies, and leave the database running for its dump. From the same folder:
 
 ```bash
+docker compose stop backend
 touch thingport-db.dump && chmod 600 thingport-db.dump
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > thingport-db.dump
 mkdir -m 700 thingport-storage-backup && docker compose cp backend:/app/storage/. thingport-storage-backup
 ```
 
-The first two lines save the database, the third a copy of your models' files. Both are made readable by you only
+The middle two lines save the database, the last a copy of your models' files. Both are made readable by you only
 before anything goes in, as the dump holds password hashes and sign-ins. The copy is as big as your library: if
-there's no room for it, the database dump is the part to keep.
+there's no room for it, the database dump is the part to keep. Leave the backend stopped: the switch below starts
+Thingport again.
 
 ## 3. Switch
 

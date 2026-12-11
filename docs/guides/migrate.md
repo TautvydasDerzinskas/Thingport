@@ -76,12 +76,24 @@ the commands below.
 Keep it stopped until this instance takes over. Running both would also run synced collections and provider sign-ins
 twice, and a site that renews a sign-in only once signs one of them out.
 
+Is its database bundled in the container, with no `db` service in its Compose file? Then stopping `thingport` stops the
+database too, so leave it running and stop it after the dump, in [step 2](#2-make-the-dump). Until then nothing may
+change: as for [online](#online-with-a-token), tell its people to stop using it, and set
+`COLLECTION_SYNC_ENABLED=false` and restart it.
+
 ## 2. Make the dump
 
 On the old instance's server, from the same folder:
 
 ```sh
 touch thingport.dump && chmod 600 thingport.dump && docker compose exec -T db pg_dump -U thingport -Fc thingport > thingport.dump
+```
+
+With the database bundled in the container, make the dump from the running container, then stop it:
+
+```sh
+touch thingport.dump && chmod 600 thingport.dump && docker compose exec -T thingport sh -c 'PGPASSWORD="$(cat /app/data/postgres.password)" pg_dump -h 127.0.0.1 -U thingport -Fc thingport' > thingport.dump
+docker compose stop thingport
 ```
 
 The dump holds the old instance's password hashes and provider sign-ins, so the file is made readable by you only before
