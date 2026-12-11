@@ -150,10 +150,9 @@ async function init(): Promise<void> {
     ]);
     if (isStale()) return;
     if (quickState?.ok) showInLocale(quickState.data.locale);
-    // Its models' downloads are resolved on this page, and go with the whole file list where the instance takes it.
-    void statePromise.then((state) => {
-      if (!isStale() && state?.ok) setInstanceTakesSupportingFiles(state.data.supportingFiles);
-    });
+    // Its models' downloads are resolved on this page, and go with the whole file list where the instance takes it:
+    // they wait for the state that says so, however long it takes, rather than go without.
+    setInstanceTakesSupportingFiles(statePromise.then((state) => state?.ok === true && state.data.supportingFiles));
     const job = jobRes.data.job;
     if (job.paused) mountPausedJobOverlay(mountHost(), job);
     else mountJobOverlay(mountHost(), job);

@@ -133,6 +133,17 @@ describe("makerworldDesignForImport", () => {
       expect(makerworldScripts(sent as MakerworldDesign)).toEqual({ filenames: ["box.scad"], withheld: true });
     });
 
+    it("measures the whole list with the design's categories, and sends the scripts alone where both won't fit", () => {
+      const files = Array.from({ length: 1000 }, (_, at) => ({ modelName: `part-${at}-of-a-kit.stl` }));
+      const categories = Array.from({ length: 2500 }, (_, at) => ({ id: 1000 + at }));
+      const sent = makerworldDesignForImport(
+        { ...design([...files, { modelName: "kit.scad", modelType: "scad" }]), categories } as MakerworldDesign,
+        { siteFiles: true },
+      );
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+      expect(sent?.categories).toHaveLength(2500);
+    });
+
     it("sends the scripts alone where the whole list won't fit: they're what the import can't do without", () => {
       const many = Array.from({ length: 2000 }, (_, at) => ({ modelName: `part-${at}-of-a-very-large-kit.stl` }));
       const sent = makerworldDesignForImport(design([...many, { modelName: "kit.scad", modelType: "scad" }]), {

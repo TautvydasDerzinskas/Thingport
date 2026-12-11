@@ -92,11 +92,30 @@ describe("the Include supporting files switch on a page", () => {
 
   // A guided MakerWorld collection import resolves each model's download on a page with no panel, and sends the whole
   // file list where the instance takes the switch.
-  it("knows the instance takes it without a panel's context", () => {
+  it("knows the instance takes it without a panel's context, waiting for the state that says so", async () => {
     setContext(null);
-    setInstanceTakesSupportingFiles(true);
-    expect(instanceTakesSupportingFiles()).toBe(true);
+    let answer!: (takes: boolean) => void;
+    setInstanceTakesSupportingFiles(new Promise<boolean>((resolve) => (answer = resolve)));
+    const asked = instanceTakesSupportingFiles();
+    answer(true);
+    expect(await asked).toBe(true);
     setInstanceTakesSupportingFiles(false);
-    expect(instanceTakesSupportingFiles()).toBe(false);
+    expect(await instanceTakesSupportingFiles()).toBe(false);
+  });
+
+  it("doesn't let an import go with the choice before one that couldn't be kept", async () => {
+    onPage();
+    const state = await loadSupportingFiles();
+    wireSupportingFiles(state);
+    const set = vi.spyOn(chrome.storage.local, "set").mockRejectedValue(new Error("Storage is full"));
+    input.checked = false;
+    input.listeners.forEach((listener) => listener());
+    // Tried once more as the import starts, then it says why.
+    await expect(supportingFilesKept()).rejects.toThrow("Storage is full");
+    expect(set).toHaveBeenCalledTimes(2);
+
+    set.mockRestore();
+    await supportingFilesKept();
+    expect(store.includeSupportingFiles).toBe(false);
   });
 });

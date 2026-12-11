@@ -58,14 +58,15 @@ export function setContext(context: ImportContext | null): void {
 }
 
 // Whether the instance takes the import's "Include supporting files" switch, for the whole page: a guided collection
-// import resolves its models' downloads without a panel's context.
-let takesSupportingFiles = false;
+// import resolves its models' downloads without a panel's context, and can start before Grab's state has answered.
+let takesSupportingFiles: Promise<boolean> = Promise.resolve(false);
 
-export function setInstanceTakesSupportingFiles(takes: boolean): void {
-  takesSupportingFiles = takes;
+/** The answer, or one to come: what asks waits for it. */
+export function setInstanceTakesSupportingFiles(takes: boolean | Promise<boolean>): void {
+  takesSupportingFiles = Promise.resolve(takes).catch(() => false);
 }
 
-export function instanceTakesSupportingFiles(): boolean {
+export function instanceTakesSupportingFiles(): Promise<boolean> {
   return takesSupportingFiles;
 }
 

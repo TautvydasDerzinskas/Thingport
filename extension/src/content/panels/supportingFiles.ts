@@ -67,8 +67,14 @@ export function wireSupportingFiles(state: SupportingFilesState | null): void {
   if (!state || !input || state.locked) return;
   input.addEventListener("change", () => {
     show(state, input.checked);
-    keeping = chrome.storage.local.set({ [STORAGE_KEYS.includeSupportingFiles]: input.checked }).catch(() => undefined);
+    keep(input.checked);
   });
+}
+
+function keep(on: boolean): void {
+  keeping = chrome.storage.local.set({ [STORAGE_KEYS.includeSupportingFiles]: on });
+  // Answered by the import that waits on it; nothing to say before one does.
+  keeping.catch(() => undefined);
 }
 
 /** A choice kept from another tab, shown by the switch this page shows, which a single import sends. */
@@ -77,9 +83,16 @@ export function showKeptSupportingFiles(on: unknown): void {
   show(shown, on);
 }
 
-/** Before an import starts: the choice just made is the one the background sends. */
-export function supportingFilesKept(): Promise<unknown> {
-  return keeping;
+/** Before an import starts: the choice just made is the one the background sends. One that couldn't be kept is tried
+ *  once more, and throws if it still can't, so the import doesn't go with the choice before it. */
+export async function supportingFilesKept(): Promise<void> {
+  try {
+    await keeping;
+  } catch {
+    if (!shown || shown.locked) return;
+    keep(shown.on);
+    await keeping;
+  }
 }
 
 /** The switch as a list's import sends it from this page; nothing without one. */

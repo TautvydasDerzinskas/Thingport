@@ -244,12 +244,12 @@ export function makerworldDesignForImport(
       ...(hasFileList ? { model_files: list } : {}),
     };
   };
-  const files = design.designExtension?.model_files;
-  withList(siteFiles && Array.isArray(files) ? fileTree(files) : scripts);
-  // The scripts alone where the whole list won't fit: they're what the import can't do without.
-  if (siteFiles && JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) withList(scripts);
   if (Array.isArray(source.categories))
     out.categories = source.categories.map((category) => ({ id: getPath(category, "id") }));
+  const files = design.designExtension?.model_files;
+  withList(siteFiles && Array.isArray(files) ? fileTree(files) : scripts);
+  // The scripts alone where the whole list won't fit with the rest: they're what the import can't do without.
+  if (siteFiles && JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) withList(scripts);
   if (JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) return null;
   // Each profile's own picture and name, for its file's thumbnail and name; left out rather than lose the rest when
   // there are too many.

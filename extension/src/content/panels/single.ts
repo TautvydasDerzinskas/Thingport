@@ -400,7 +400,12 @@ async function runDirectImport(opts?: { entries?: string[] }): Promise<void> {
   const profiles = selectedProfileChoice();
   try {
     // The background sends the switch's kept choice: a change just made is the one this import goes with.
-    await supportingFilesKept();
+    try {
+      await supportingFilesKept();
+    } catch (err) {
+      renderPanel(errorHtml(err));
+      return;
+    }
     await whileImporting(url, () => importChosen(choice, profiles, opts));
   } finally {
     runProgress.delete(importKey(url));
