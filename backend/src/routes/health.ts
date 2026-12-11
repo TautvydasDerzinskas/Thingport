@@ -35,6 +35,9 @@ router.get(
       grab_pairing: true,
       // Everyone has an import queue here, and imports can join its line with ?queue=1.
       import_queue: true,
+      // Imports take an "Include supporting files" switch (include_supporting_files), which Grab's panels show, and
+      // GET /import/supporting-files gives the admin's limit it starts from.
+      import_supporting_files: true,
     });
   }),
 );

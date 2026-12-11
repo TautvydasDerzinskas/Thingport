@@ -182,11 +182,32 @@ export function makerworldProfileIds(
   return [primary, ...wanted.filter((id) => id !== primary)];
 }
 
-// Larger designs would exceed the backend's JSON body limit; it reads the page itself instead.
-const MAX_IMPORT_DESIGN_CHARS = 64 * 1024;
+// Larger designs would exceed the backend's JSON body limit (100 kB); it reads the page itself instead. Counted in UTF-8
+// bytes, as the limit is: a Chinese file name takes three for each character.
+const MAX_IMPORT_DESIGN_BYTES = 64 * 1024;
+const encoder = new TextEncoder();
+const byteLength = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
-/** Sent with the import so the backend doesn't refetch the page. Null when too big. */
-export function makerworldDesignForImport(design: MakerworldDesign): Record<string, unknown> | null {
+/** The design's file list as the backend reads it for the files an import of a print profile keeps beside it (Q11):
+ *  each file's name, type and whether it's held back, in its folders, and nothing else, to fit the request. */
+function fileTree(files: unknown[]): Record<string, unknown>[] {
+  return files.flatMap((file): Record<string, unknown>[] => {
+    if (!file || typeof file !== "object") return [];
+    const entry = file as Record<string, unknown>;
+    if (entry.isDir === true || Array.isArray(entry.children)) {
+      const children = Array.isArray(entry.children) ? fileTree(entry.children) : [];
+      return [{ isDir: true, dirName: entry.dirName, children }];
+    }
+    return [{ modelName: entry.modelName, modelType: entry.modelType, protected: entry.protected }];
+  });
+}
+
+/** Sent with the import so the backend doesn't refetch the page. Null when too big. `siteFiles`: the instance keeps a
+ *  site's other files, so the whole file list goes where it fits, for the backend to see which it lists. */
+export function makerworldDesignForImport(
+  design: MakerworldDesign,
+  { siteFiles = false }: { siteFiles?: boolean } = {},
+): Record<string, unknown> | null {
   const source = design as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of [
@@ -212,7 +233,8 @@ export function makerworldDesignForImport(design: MakerworldDesign): Record<stri
     modelName: file.modelName,
     protected: file.protected,
   }));
-  if (Array.isArray(pictures) || hasFileList) {
+  const withList = (list: Record<string, unknown>[]) => {
+    if (!Array.isArray(pictures) && !hasFileList) return;
     out.designExtension = {
       ...(Array.isArray(pictures)
         ? {
@@ -222,12 +244,16 @@ export function makerworldDesignForImport(design: MakerworldDesign): Record<stri
             })),
           }
         : {}),
-      ...(hasFileList ? { model_files: scripts } : {}),
+      ...(hasFileList ? { model_files: list } : {}),
     };
-  }
+  };
   if (Array.isArray(source.categories))
     out.categories = source.categories.map((category) => ({ id: getPath(category, "id") }));
-  if (JSON.stringify(out).length > MAX_IMPORT_DESIGN_CHARS) return null;
+  const files = design.designExtension?.model_files;
+  withList(siteFiles && Array.isArray(files) ? fileTree(files) : scripts);
+  // The scripts alone where the whole list won't fit with the rest: they're what the import can't do without.
+  if (siteFiles && byteLength(out) > MAX_IMPORT_DESIGN_BYTES) withList(scripts);
+  if (byteLength(out) > MAX_IMPORT_DESIGN_BYTES) return null;
   // Each profile's own picture and name, for its file's thumbnail and name; left out rather than lose the rest when
   // there are too many.
   if (Array.isArray(source.instances)) {
@@ -236,7 +262,7 @@ export function makerworldDesignForImport(design: MakerworldDesign): Record<stri
       title: getPath(inst, "title"),
       cover: getPath(inst, "cover"),
     }));
-    if (JSON.stringify({ ...out, instances }).length <= MAX_IMPORT_DESIGN_CHARS) out.instances = instances;
+    if (byteLength({ ...out, instances }) <= MAX_IMPORT_DESIGN_BYTES) out.instances = instances;
   }
   return out;
 }

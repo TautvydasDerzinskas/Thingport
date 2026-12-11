@@ -1,6 +1,6 @@
 import type { ImportJob, Print, QueueImportResult } from "../shared/api";
 import { IMPORT_PAUSED, type ImportSinglePayload, type QueueImportPayload } from "../shared/messages";
-import { ApiError, apiCall } from "./api";
+import { ApiError, apiCall, supportingFilesField } from "./api";
 import { recordRecentImport } from "./recentImports";
 import { backgroundText } from "./localize";
 
@@ -50,9 +50,15 @@ export async function importSingle(
         ? { thingiverse_thing: thing }
         : null;
 
+  const supporting = await supportingFilesField();
   let print: Print | null;
   if (entries) {
-    const { job_id } = await apiCall<{ job_id: string }>("POST", "/import/zip", { url, entries, ...extra });
+    const { job_id } = await apiCall<{ job_id: string }>("POST", "/import/zip", {
+      url,
+      entries,
+      ...extra,
+      ...supporting,
+    });
     const job = await pollJobToCompletion(job_id);
     if (job.status === "ERROR") throw new Error(job.error_message || (await backgroundText("importFailed")));
     if (job.status !== "DONE") throw new Error(IMPORT_PAUSED);
@@ -64,6 +70,7 @@ export async function importSingle(
     const started = await apiCall<Print | { task_id: string }>("POST", "/import?async=1", {
       url,
       ...extra,
+      ...supporting,
       ...(notify ? {} : { notify: false }),
     });
     print = "task_id" in started ? await pollImportTask(started.task_id) : started;
@@ -88,5 +95,6 @@ export async function queueImport({ url, collectionId, scope, title }: QueueImpo
     collection_id: collectionId ?? null,
     scope: scope ?? "url",
     title: title ?? null,
+    ...(await supportingFilesField()),
   });
 }

@@ -13,6 +13,14 @@ import { isPanelMounted, onPanelAction, panelQueryAll, renderPanel } from "../sh
 import { errorHtml, pausedHtml, statusHtml, successHtml } from "./results";
 import { loadingModelsPhrases, renderFunStatus } from "./funStatus";
 import { applySyncToggle, loadSyncState, readSyncToggle, syncChangeNote, syncToggleHtml } from "./syncToggle";
+import {
+  loadSupportingFiles,
+  supportingFilesBody,
+  supportingFilesHtml,
+  supportingFilesKept,
+  type SupportingFilesState,
+  wireSupportingFiles,
+} from "./supportingFiles";
 import { printablesToken, readCollectionForPanel } from "../../providers/printables/content";
 import { pushPrintablesNow } from "../../providers/printables/content";
 import { CONTENT_MODULES, type ImportBlock } from "../../providers/content";
@@ -143,8 +151,9 @@ export async function loadBatchEntries(): Promise<void> {
   renderFunStatus(loadingModelsPhrases(provider));
   let result: PanelEntries;
   let sync: SyncLookup | null;
+  let supporting: SupportingFilesState | null;
   try {
-    [result, sync] = await Promise.all([loadEntries(), loadSyncState()]);
+    [result, sync, supporting] = await Promise.all([loadEntries(), loadSyncState(), loadSupportingFiles()]);
   } catch (err) {
     renderPanel(`${snapmakerListSwitchHtml()}${errorHtml(err)}`);
     wireSnapmakerListSwitch();
@@ -177,13 +186,19 @@ export async function loadBatchEntries(): Promise<void> {
     ${blockedNotesHtml(result.entries.flatMap((entry) => blockOf(entry) ?? []))}
     <div class="tg-entries">${rows}</div>
     ${syncToggleHtml(sync)}
+    ${supportingFilesHtml(supporting)}
     <button class="tg-btn" type="button" data-action="import">${escapeHtml(allImported && sync ? t("save") : t("importSelected"))}</button>
   `);
-  onPanelAction("import", () => void runBatchImport(result, sync));
+  wireSupportingFiles(supporting);
+  onPanelAction("import", () => void runBatchImport(result, sync, supporting));
   wireSnapmakerListSwitch();
 }
 
-async function runBatchImport(result: PanelEntries, sync: SyncLookup | null): Promise<void> {
+async function runBatchImport(
+  result: PanelEntries,
+  sync: SyncLookup | null,
+  supporting: SupportingFilesState | null,
+): Promise<void> {
   const ids = panelQueryAll<HTMLInputElement>(".tg-entry__checkbox:checked").map((el) => el.value);
   const wantSync = readSyncToggle();
   if (!ids.length && !sync) return;
@@ -222,6 +237,8 @@ async function runBatchImport(result: PanelEntries, sync: SyncLookup | null): Pr
         [idField]: ids,
       });
       renderPanel(statusHtml(t("importingSelectedModels", { count: ids.length })));
+      // Their files are signed and sent by the background, with the switch's kept choice.
+      await supportingFilesKept();
       const imported = await request("RUN_MAKERONLINE_WAITING");
       renderPanel(
         successHtml(
@@ -237,6 +254,7 @@ async function runBatchImport(result: PanelEntries, sync: SyncLookup | null): Pr
       [idField]: ids,
       // A private Printables collection's name, which the instance can't read itself.
       ...(result.readAsUser ? { collection_title: result.title ?? null } : {}),
+      ...supportingFilesBody(supporting),
     });
     await pollJobWithProgress(job_id, instanceUrl, note);
   } catch (err) {

@@ -378,6 +378,30 @@ describe("openImportResponse: a Grab import's site files", () => {
     expect(fetched.filter((url) => url.includes(SOURCES_PATH))).toHaveLength(1);
   });
 
+  it("reads a new Grab's list in its folders, trimmed as it sends it, as it reads MakerWorld's own", async () => {
+    mockGrab();
+    const result = await openImportResponse(MODEL_URL, {
+      url: MODEL_URL,
+      resolved_download_url: PROFILE_FILE,
+      resolved_instance_id: "1",
+      makerworld_design: {
+        id: 831106,
+        designExtension: {
+          model_files: [
+            { isDir: true, dirName: "Docs", children: [{ modelName: "guide.pdf", modelType: "", protected: false }] },
+            { modelName: "box.scad", modelType: "scad", protected: true },
+          ],
+        },
+      },
+      makerworld_cookie: "token=test-token",
+      makerworldSiteFiles: true,
+      include_supporting_files: true,
+    });
+    await result.response.body?.cancel();
+    expect(result.meta.siteFilesListed).toEqual([{ name: "guide.pdf", folder: "Docs" }]);
+    expect(result.meta.siteFilesZipUrl).toBe(RAW_ZIP);
+  });
+
   it("asks nothing for an older Grab, which sends no switch, nor with the switch off", async () => {
     const fetched = mockGrab();
     expect(await open({ makerworldSiteFiles: true })).toBeNull();

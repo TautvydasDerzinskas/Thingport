@@ -116,14 +116,18 @@ function setConnectionBadge(connected: boolean): void {
 
 const HEALTH_TIMEOUT_MS = 4000;
 
+type HealthFlags = { importQueue: boolean; supportingFiles: boolean };
+
 /** What the instance's public health check says. Null when there's nothing to go by: no answer, or not one from a
  *  running Thingport (an error, a proxy's page), which is no sign of what the instance can do. */
-async function askImportQueue(instanceUrl: string): Promise<boolean | null> {
+async function askHealthFlags(instanceUrl: string): Promise<HealthFlags | null> {
   try {
     const res = await fetch(apiUrl(instanceUrl, "/health"), { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
     if (!res.ok) return null;
-    const health = (await res.json()) as { import_queue?: boolean } | null;
-    return health ? health.import_queue === true : null;
+    const health = (await res.json()) as { import_queue?: boolean; import_supporting_files?: boolean } | null;
+    return health
+      ? { importQueue: health.import_queue === true, supportingFiles: health.import_supporting_files === true }
+      : null;
   } catch {
     return null;
   }
@@ -147,23 +151,33 @@ export async function probePairing(rawInstanceUrl: string): Promise<boolean | nu
 
 let latestLearning = 0;
 
-/** Learns whether the instance gives everyone an import queue. An answer without the flag means an older instance.
- *  No answer keeps what's known, unless `knownFor` says that was about another instance. Only the latest call writes,
- *  so a late answer from an instance since left can't overwrite this one's; the stored URL can't tell, as a sign-in
- *  gets here before it's saved. Never throws: a sign-in can't fail over this. */
-export async function learnImportQueue(instanceUrl: string, knownFor: string | undefined): Promise<void> {
+/** Learns what the instance's health check says it offers: an import queue for everyone, and the import's "Include
+ *  supporting files" switch. An answer without a flag means an older instance. No answer keeps what's known, unless
+ *  `knownFor` says that was about another instance. Only the latest call writes, so a late answer from an instance
+ *  since left can't overwrite this one's; the stored URL can't tell, as a sign-in gets here before it's saved. Never
+ *  throws: a sign-in can't fail over this. */
+export async function learnHealthFlags(instanceUrl: string, knownFor: string | undefined): Promise<void> {
   const learning = ++latestLearning;
-  const answer = await askImportQueue(instanceUrl);
+  const answer = await askHealthFlags(instanceUrl);
   try {
-    const { importQueue: stored } = await getStoredConfig();
+    const stored = await getStoredConfig();
     if (learning !== latestLearning) return;
-    const importQueue = answer ?? (knownFor === instanceUrl ? stored : undefined);
-    // A config key, like isAdmin: rewriting it re-initializes every open provider tab.
-    if (importQueue === stored) return;
-    await (importQueue === undefined
-      ? chrome.storage.local.remove(STORAGE_KEYS.importQueue)
-      : chrome.storage.local.set({ importQueue }));
+    for (const key of ["importQueue", "supportingFiles"] as const) {
+      const value = answer ? answer[key] : knownFor === instanceUrl ? stored[key] : undefined;
+      // A config key, like isAdmin: rewriting it re-initializes every open provider tab.
+      if (value === stored[key]) continue;
+      await (value === undefined
+        ? chrome.storage.local.remove(STORAGE_KEYS[key])
+        : chrome.storage.local.set({ [key]: value }));
+    }
   } catch {}
+}
+
+/** The import's "Include supporting files" switch, for an instance that takes it: the last choice made in a panel, or
+ *  on. Nothing for an older one, whose limit decides as it always has. */
+export async function supportingFilesField(): Promise<{ include_supporting_files?: boolean }> {
+  const { supportingFiles, includeSupportingFiles } = await getStoredConfig();
+  return supportingFiles ? { include_supporting_files: includeSupportingFiles ?? true } : {};
 }
 
 /** Also called once on a 401, so a password change doesn't require reopening the popup. A connection made by
@@ -199,7 +213,7 @@ export async function loginAndStoreToken(credentials: Credentials): Promise<stri
     ...(stored.isAdmin === isAdmin ? {} : { isAdmin }),
   });
   setConnectionBadge(true);
-  await learnImportQueue(credentials.instanceUrl, stored.instanceUrl);
+  await learnHealthFlags(credentials.instanceUrl, stored.instanceUrl);
   return data.token;
 }
 
@@ -222,7 +236,7 @@ export async function storeApprovedConnection(
   });
   await chrome.storage.local.remove([STORAGE_KEYS.password, STORAGE_KEYS.pendingPairing]);
   setConnectionBadge(true);
-  await learnImportQueue(instanceUrl, knownFor);
+  await learnHealthFlags(instanceUrl, knownFor);
 }
 
 // Shared, so a burst of calls with an expired token signs in once rather than once per call.
@@ -353,6 +367,7 @@ const CONNECTION_KEYS = [
   STORAGE_KEYS.disabled,
   STORAGE_KEYS.isAdmin,
   STORAGE_KEYS.importQueue,
+  STORAGE_KEYS.supportingFiles,
   STORAGE_KEYS.token,
   STORAGE_KEYS.tokenExpiresAt,
   STORAGE_KEYS.loginVerifiedAt,

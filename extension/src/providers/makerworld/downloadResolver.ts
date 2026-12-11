@@ -19,8 +19,14 @@ import {
   type MakerworldDesign,
 } from "./pageData";
 import { MANIFESTS } from "../index.generated";
+import { instanceTakesSupportingFiles } from "../../content/context";
 import type { PuzzleAnswer, PuzzleChallenge } from "./pagePuzzle";
 import { puzzleOpens, puzzleBox } from "./puzzleBox";
+
+/** The design as the import is sent it: with its whole file list where the instance keeps a site's other files (Q11).
+ *  Waits for the page to know whether it does, as a guided collection import's step can come before that. */
+const designForImport = async (design: MakerworldDesign) =>
+  makerworldDesignForImport(design, { siteFiles: await instanceTakesSupportingFiles() });
 
 const MAKERWORLD_API = MANIFESTS.makerworld.endpoints.api;
 
@@ -339,7 +345,7 @@ function instanceDevModelName(design: MakerworldDesign, instanceId: string): str
 async function fetchInstanceDownloadUrl(design: MakerworldDesign, instanceId: string): Promise<string | null> {
   const devModelName = encodeURIComponent(instanceDevModelName(design, instanceId));
   const apiUrl = `${MAKERWORLD_API}/design-service/instance/${instanceId}/f3mf?type=download&fileType=&devModelName=${devModelName}`;
-  const target = { instanceId, design: makerworldDesignForImport(design) };
+  const target = { instanceId, design: await designForImport(design) };
   return extractDownloadUrl(await fetchMakerworldApiJson(apiUrl, null, target));
 }
 
@@ -353,11 +359,11 @@ async function resolveFromPageApi(pageUrl: string, picked: string | null = null)
   const instanceId = picked ?? pickMakerworldInstanceId(design, page.requestedInstanceId);
   if (instanceId) {
     const downloadUrl = await fetchInstanceDownloadUrl(design, instanceId);
-    if (downloadUrl) return { downloadUrl, instanceId, design: makerworldDesignForImport(design) };
+    if (downloadUrl) return { downloadUrl, instanceId, design: await designForImport(design) };
   }
   // Model-level, i.e. the default profile's file.
   const apiUrl = `${MAKERWORLD_API}/models/${String(design.id)}/download`;
-  const target = { instanceId: pickMakerworldInstanceId(design, null), design: makerworldDesignForImport(design) };
+  const target = { instanceId: pickMakerworldInstanceId(design, null), design: await designForImport(design) };
   const downloadUrl = extractDownloadUrl(await fetchMakerworldApiJson(apiUrl, nonce, target));
   return downloadUrl ? { ...target, downloadUrl } : null;
 }
@@ -389,7 +395,7 @@ export async function resolveMakerworldDownloadUrl(
       : page
         ? (picked ?? pickMakerworldInstanceId(page.design, page.requestedInstanceId))
         : requested;
-    const target = page ? { instanceId, design: makerworldDesignForImport(page.design) } : { instanceId };
+    const target = page ? { instanceId, design: await designForImport(page.design) } : { instanceId };
     if ("onPage" in viaClick) throw new MakerworldCaptchaError({ onPage: viaClick.onPage, target });
     return { ...target, downloadUrl: viaClick.url };
   }
@@ -460,7 +466,7 @@ export async function resolveMakerworldProfileDownload(
 ): Promise<ResolvedDownload | null> {
   const page = await loadMakerworldDesignForPage(pageUrl);
   if (!page) return null;
-  const design = makerworldDesignForImport(page.design);
+  const design = await designForImport(page.design);
   // On another model's page, a card named like this profile would be one of that model's.
   const onModel = () => onModelOf(pageUrl);
   const viaClick = onModel()
@@ -498,5 +504,5 @@ export async function resolveMakerworldViaApi(
   const page = await loadMakerworldDesignForPage(pageUrl);
   if (!page) return null;
   const downloadUrl = await fetchInstanceDownloadUrl(page.design, instanceId);
-  return downloadUrl ? { downloadUrl, instanceId, design: makerworldDesignForImport(page.design) } : null;
+  return downloadUrl ? { downloadUrl, instanceId, design: await designForImport(page.design) } : null;
 }

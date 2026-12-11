@@ -334,6 +334,11 @@ describe("the import queue's routes", () => {
       await prisma.importJob.delete({ where: { id: unsaid.id } });
     });
 
+    it("says on its health check that imports take the switch, for Grab to show it", async () => {
+      const res = await request(app).get("/api/health").set("Origin", "chrome-extension://abcdefgh");
+      expect(res.body).toMatchObject({ import_supporting_files: true });
+    });
+
     it("tells anyone signed in the admin's limit the switch starts from", async () => {
       expect((await get(alice, "/import/supporting-files")).body).toEqual({ limit: 100 });
       await setSiteFilesLimit("off");

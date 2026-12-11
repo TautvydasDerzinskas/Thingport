@@ -11,7 +11,7 @@ import { adaptSettingsOf } from "../shared/adaptSettings";
 import { bubbleLookOf, bubbleUpdate, type BubbleLook } from "../shared/bubble";
 import { isLocale, localeOf, type Locale } from "../shared/i18n";
 import type { ExtensionState } from "../shared/messages";
-import { learnImportQueue, loginAndStoreToken } from "./api";
+import { learnHealthFlags, loginAndStoreToken } from "./api";
 
 export async function getStoredConfig(): Promise<StoredConfig> {
   return chrome.storage.local.get(Object.values(STORAGE_KEYS)) as Promise<StoredConfig>;
@@ -25,7 +25,7 @@ export function isConfigured(config: StoredConfig): config is ConfiguredConfig {
 }
 
 // Shared, so a burst of tabs opening asks the instance once.
-let learningImportQueue: Promise<void> | null = null;
+let learningHealthFlags: Promise<void> | null = null;
 
 export async function getState(): Promise<ExtensionState> {
   const config = await getStoredConfig();
@@ -37,9 +37,10 @@ export async function getState(): Promise<ExtensionState> {
   }
   // Set up before the instance was asked, or it hasn't answered yet. Not waited for: an instance out of reach would
   // hold up the popup and every page, offline features included. Open tabs re-render once it's in storage.
-  if (isConfigured(config) && !config.disabled && config.importQueue === undefined) {
-    learningImportQueue ??= learnImportQueue(config.instanceUrl, config.instanceUrl).finally(() => {
-      learningImportQueue = null;
+  const unasked = config.importQueue === undefined || config.supportingFiles === undefined;
+  if (isConfigured(config) && !config.disabled && unasked) {
+    learningHealthFlags ??= learnHealthFlags(config.instanceUrl, config.instanceUrl).finally(() => {
+      learningHealthFlags = null;
     });
   }
   const importQueue = config.importQueue === true;
@@ -49,6 +50,7 @@ export async function getState(): Promise<ExtensionState> {
     disabled: Boolean(config.disabled),
     canQueue: Boolean(config.isAdmin) || importQueue,
     importQueue,
+    supportingFiles: config.supportingFiles === true,
     instanceUrl: config.instanceUrl || "",
     email: config.email || "",
     connectedByApproval: Boolean(config.connectionToken),

@@ -102,4 +102,65 @@ describe("makerworldDesignForImport", () => {
       withheld: false,
     });
   });
+
+  // The instance reads which of the design's files an import of a print profile keeps beside it (Q11) off this list,
+  // as it reads MakerWorld's own: each file's name, type and `protected`, in its folders, and nothing more.
+  describe("for an instance that keeps a site's other files", () => {
+    it("sends the whole list, in its folders, trimmed to what the instance reads", () => {
+      const sent = makerworldDesignForImport(
+        design([
+          { modelName: "Assembly.pdf", modelType: "", url: "https://example.test/a.pdf", size: 1200 },
+          {
+            modelName: "",
+            modelType: "",
+            isDir: true,
+            dirName: "Docs",
+            children: [{ modelName: "guide.pdf", modelType: "", protected: false, thumbnail: "x" }],
+          },
+          { modelName: "box.scad", modelType: "scad", protected: true },
+        ]),
+        { siteFiles: true },
+      );
+      expect(getModelFiles(sent)).toEqual([
+        { modelName: "Assembly.pdf", modelType: "", protected: undefined },
+        {
+          isDir: true,
+          dirName: "Docs",
+          children: [{ modelName: "guide.pdf", modelType: "", protected: false }],
+        },
+        { modelName: "box.scad", modelType: "scad", protected: true },
+      ]);
+      expect(makerworldScripts(sent as MakerworldDesign)).toEqual({ filenames: ["box.scad"], withheld: true });
+    });
+
+    it("measures the whole list with the design's categories, and sends the scripts alone where both won't fit", () => {
+      const files = Array.from({ length: 1000 }, (_, at) => ({ modelName: `part-${at}-of-a-kit.stl` }));
+      const categories = Array.from({ length: 2500 }, (_, at) => ({ id: 1000 + at }));
+      const sent = makerworldDesignForImport(
+        { ...design([...files, { modelName: "kit.scad", modelType: "scad" }]), categories } as MakerworldDesign,
+        { siteFiles: true },
+      );
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+      expect(sent?.categories).toHaveLength(2500);
+    });
+
+    it("sends the scripts alone where the whole list won't fit: they're what the import can't do without", () => {
+      const many = Array.from({ length: 2000 }, (_, at) => ({ modelName: `part-${at}-of-a-very-large-kit.stl` }));
+      const sent = makerworldDesignForImport(design([...many, { modelName: "kit.scad", modelType: "scad" }]), {
+        siteFiles: true,
+      });
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+    });
+
+    it("measures the list in bytes, as the body limit is: names in Chinese take three for each character", () => {
+      // ~600 × 40 characters fits in 64 Ki characters but not in 64 KiB: a body past the backend's limit.
+      const many = Array.from({ length: 600 }, (_, at) => ({ modelName: `${"组装说明书".repeat(8)}${at}.pdf` }));
+      expect(JSON.stringify(many).length).toBeLessThan(64 * 1024);
+      expect(new TextEncoder().encode(JSON.stringify(many)).length).toBeGreaterThan(64 * 1024);
+      const sent = makerworldDesignForImport(design([...many, { modelName: "kit.scad", modelType: "scad" }]), {
+        siteFiles: true,
+      });
+      expect(getModelFiles(sent)).toEqual([{ modelName: "kit.scad", modelType: "scad", protected: undefined }]);
+    });
+  });
 });

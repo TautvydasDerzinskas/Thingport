@@ -46,6 +46,8 @@ export type ImportContext = {
   canQueue: boolean;
   /** That queue is the user's own, rather than one only an admin starts. Decides how the panel words it. */
   importQueue: boolean;
+  /** The instance takes the import's "Include supporting files" switch (panels/supportingFiles.ts). */
+  supportingFiles: boolean;
   title?: string | null;
 };
 
@@ -53,6 +55,19 @@ let current: ImportContext | null = null;
 
 export function setContext(context: ImportContext | null): void {
   current = context;
+}
+
+// Whether the instance takes the import's "Include supporting files" switch, for the whole page: a guided collection
+// import resolves its models' downloads without a panel's context, and can start before Grab's state has answered.
+let takesSupportingFiles: Promise<boolean> = Promise.resolve(false);
+
+/** The answer, or one to come: what asks waits for it. */
+export function setInstanceTakesSupportingFiles(takes: boolean | Promise<boolean>): void {
+  takesSupportingFiles = Promise.resolve(takes).catch(() => false);
+}
+
+export function instanceTakesSupportingFiles(): Promise<boolean> {
+  return takesSupportingFiles;
 }
 
 /** Throws once an SPA navigation has cleared it; flows that must survive capture what they need

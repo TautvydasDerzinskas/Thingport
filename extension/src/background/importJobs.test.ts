@@ -56,6 +56,16 @@ const routes = () => requests.map((request) => request.route);
 const importZip = () => settle(importSingle({ url: URL_PRINTABLES, entries: ["a.stl"], collectionId: "col1" }));
 const addToQueue = () => queueImport({ url: URL_PRINTABLES, collectionId: "col1", scope: "designer", title: "Thing" });
 
+/** What a route was last sent. */
+const sent = (route: string) => requests.find((request) => request.route === route)?.body;
+
+/** An import of the page's model now, answered whole. */
+function importNow() {
+  answers["POST /import?async=1"] = [{ body: { id: "print1" } }];
+  answers["POST /collection/col1/items/print1"] = [{ body: {} }];
+  return settle(importSingle({ url: URL_PRINTABLES, collectionId: "col1" }));
+}
+
 describe("importing against an instance of any age", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
@@ -173,6 +183,36 @@ describe("importing against an instance of any age", () => {
       answers["GET /import/jobs/job1"] = [{ body: { status: "SOMETHING_NEW" } }];
 
       await expect(importZip()).rejects.toThrow(IMPORT_PAUSED);
+    });
+  });
+
+  describe("the Include supporting files switch", () => {
+    it("sends nothing of it to an instance that doesn't take it: its limit decides, as it always has", async () => {
+      store.includeSupportingFiles = false;
+      await importNow();
+      expect(sent("POST /import?async=1")).not.toHaveProperty("include_supporting_files");
+    });
+
+    it("sends the last choice made in a panel to one that does, on with none made", async () => {
+      store.supportingFiles = true;
+      await importNow();
+      expect(sent("POST /import?async=1")).toMatchObject({ include_supporting_files: true });
+
+      requests.length = 0;
+      store.includeSupportingFiles = false;
+      await importNow();
+      expect(sent("POST /import?async=1")).toMatchObject({ include_supporting_files: false });
+    });
+
+    it("goes with a zip's picked files and a link added to the queue too", async () => {
+      Object.assign(store, { supportingFiles: true, includeSupportingFiles: false });
+      answers["POST /import/zip"] = [{ body: { job_id: "job1" } }];
+      answers["GET /import/jobs/job1"] = [{ body: { status: "DONE", result_print_id: null } }];
+      answers["POST /import/queue"] = [{ status: 201, body: { job_id: "job1", item_id: "item1", waiting: 1 } }];
+      await importZip();
+      await addToQueue();
+      expect(sent("POST /import/zip")).toMatchObject({ include_supporting_files: false });
+      expect(sent("POST /import/queue")).toMatchObject({ include_supporting_files: false });
     });
   });
 

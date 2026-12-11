@@ -17,7 +17,8 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
 - **Use Thingport Grab.** The [browser extension](../../extension/README.md) adds a Thingport button to model pages on
   all 25 sites (MakerWorld, Printables and Thingiverse straight away, the others once you allow them, with a single
   click in its popup), so you can import without leaving the page, file the model into a collection or a new one, and
-  import whole collections. **Pair with Thingport** in its popup connects it: you approve the browser in Thingport, and
+  import whole collections. Its import panel has the same **Include supporting files** switch, which it remembers for
+  every import it makes. **Pair with Thingport** in its popup connects it: you approve the browser in Thingport, and
   no password is saved in the extension. This is the recommended way to import.
 - **Or use the bookmarklet.** Without the extension, drag the [bookmarklet](../guides/bookmarklet.md) to your
   bookmarks bar: clicking it on a model's page opens Thingport with the link already in the import dialog.
