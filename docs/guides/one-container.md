@@ -63,14 +63,17 @@ folder with your `docker-compose.yml` and `.env`:
 docker compose down
 mv docker-compose.yml docker-compose.split.yml
 curl -fsSL https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docker-compose.deploy.yml -o docker-compose.yml
-docker compose pull
-docker compose up -d
 ```
 
 `docker compose down` stops and removes the old containers and keeps the volumes. Your old file stays next to the new
 one as `docker-compose.split.yml`, for the [way back](#going-back). Have a `docker-compose.override.yml` too? Keep a
-copy as `docker-compose.override.split.yml`, then move its `backend` lines to `thingport` and drop `frontend`, before
-`docker compose up -d`.
+copy as `docker-compose.override.split.yml`, then move its `backend` lines to `thingport` and drop `frontend`, now:
+Compose reads it with the new file in the next commands, and turns down one that still names `backend`. Then:
+
+```bash
+docker compose pull
+docker compose up -d
+```
 
 The first start takes a minute or two while Thingport checks the database. To follow it:
 `docker compose logs -f thingport`.
@@ -115,6 +118,8 @@ and volumes, your own lines included:
 - Had `UPLOAD_MAX_MB` or other settings on `frontend`? Put them on `thingport`.
 - `stop_grace_period` gives saves under way time to finish when Thingport is stopped.
 - A `container_name: backend` line can go. Nothing looks the container up by that name any more.
+- Have a `docker-compose.override.yml` too? Keep a copy as `docker-compose.override.split.yml` and make the same change
+  in it, before the commands below: Compose turns down an override that still names `backend`.
 - Pinned images (`BACKEND_IMAGE`, `FRONTEND_IMAGE`) become one: `THINGPORT_IMAGE`, with the same version tags, such as
   `ghcr.io/tautvydasderzinskas/thingport:1.10.0`.
 
