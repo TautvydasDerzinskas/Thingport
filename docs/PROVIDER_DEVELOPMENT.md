@@ -218,6 +218,9 @@ Rules of thumb:
   as its `url` with the site's `id` for it: the import calls it with the files it plans to fetch, after their listed
   sizes were checked, a few at a time as it comes to them, so possibly several times for one model, and it changes no
   state (Printables). Its `signal` aborts once the import's time is up: one that asks file by file stops there. A site
+  turning it away throws as an `HttpError`, with no state changed: 429 for coming too often, the session code for a
+  sign-in turned down, `CLOUDFLARE_BLOCKED_CODE` for a block (Pinshape). An import goes on without those files, and a
+  restore of many models stops on them. A site
   that lists its files gives a restore the list with `listSiteFiles`, set `"listed"` in `SITE_FILES_RESTORE`. With no
   mesh or laser file among a listing site's model files, the model's own are the scripts, CAD and sliced files it lists
   (`kit.isOwnWithoutMesh`, K3), of several at one place only the first (`firstAtEachPlace`); give a CAD file's input
