@@ -123,6 +123,15 @@ describe("MakerOnline's signed files", () => {
     ]);
   });
 
+  it("imports a design of a CAD file alone, for the model to stand on", async () => {
+    // D4-A: the kit brings a CAD file a design has no mesh beside as the model's own (downloadListedFiles).
+    const downloaded = await downloadedBy({ "cable-box.step": ["cable-box.step"] }, [
+      { name: "cable-box.step", profile_id: null },
+    ]);
+
+    expect(downloaded).toEqual([["cable-box.step", null]]);
+  });
+
   it("leaves a model's own files untagged, scripts among them", async () => {
     const downloaded = await downloadedBy({ "files.zip": ["cable-box.stl", "cable-box.scad"] }, [
       { name: "files.zip", profile_id: null },

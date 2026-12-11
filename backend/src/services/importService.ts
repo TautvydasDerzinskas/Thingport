@@ -714,7 +714,8 @@ async function platesAndSourcesFromZip(
 /** Where a provider puts what a zip gives it: in `folder`, under the names `names` gives the ones the zip has. `noMesh`:
  *  a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own (SITE_FILES_COVERAGE says
  *  which providers ask), and its scripts the folders that gives them. `profile`: it's a print profile's, whose first
- *  plate, a G-code one too, is the profile and comes with the zip's scripts; everything else is the site's other files. */
+ *  plate, a G-code one too, is the profile; everything else is the site's other files, its scripts too, or without a
+ *  session, which can't keep those, the model's scripts. */
 type SiteZipPlacing = {
   folder?: string | null;
   names?: (names: string[]) => string[];
@@ -753,12 +754,14 @@ async function siteZipFiles(
   // A sliced 3MF is a plate but not a mesh (K3): a zip of those alone has none either.
   const meshed = plates.some((input) => ["mesh", "laser"].includes(kindOfStored(input.filename)));
   if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
-  // A profile's zip: its first plate and the scripts, which belong to the model; the rest are offered with its other
-  // entries. One with no plate brings nothing, and its scripts with it.
+  // A profile's zip: its first plate; the rest are offered with its other entries, its scripts too, as a provider
+  // takes only the plate. Without a session to offer them, the scripts come with the plate, the model's. One with no
+  // plate brings nothing, and its scripts with it.
   let kept: Set<string> | undefined;
   if (profile) {
     const plate = files.find(profilePlate);
-    const keep = plate ? [plate, ...files.filter((input) => isGeneratorScript(input.filename))] : [];
+    const scripts = session ? [] : files.filter((input) => isGeneratorScript(input.filename));
+    const keep = plate ? [plate, ...scripts] : [];
     await remove(files.filter((input) => !keep.includes(input)));
     files = keep;
     kept = new Set(keep.map((input) => origins.get(input.tempFilePath!) ?? ""));
