@@ -106,10 +106,10 @@ function libraryOffers(files: readonly MyminifactoryLibraryFile[], cookie: strin
         const url = await resolveMyminifactoryLibraryDownload(file.path, cookie);
         if (url) links.set(offer, url);
       } catch (err) {
-        // Turned away: the import stops asking. A sign-in run out leaves the rest out; a file MyMiniFactory doesn't
-        // hand over is left out, and the import shows it as not come.
+        // Turned away, or the sign-in run out: the import stops asking, and a run of restores stops on it. A file
+        // MyMiniFactory doesn't hand over is left out, and the import shows it as not come.
         if (isRateLimit(err)) throw new HttpError(429, BLOCKED);
-        if (err instanceof MyminifactorySessionExpiredError) break;
+        if (err instanceof MyminifactorySessionExpiredError) throw new HttpError(401, err.message, SESSION_CODE);
       }
     }
     return links;

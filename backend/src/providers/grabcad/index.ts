@@ -112,10 +112,11 @@ function offersOf(files: readonly GrabcadFile[], session: GrabcadSession): Offer
       try {
         links.set(offer, await resolveGrabcadFileUrl(file, session));
       } catch (err) {
-        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
-        // such: an import that keeps nothing beside its model mustn't log the user out of GrabCAD.
+        // Turned away: the import stops asking, and a run of restores stops on it. A sign-in turned down leaves the
+        // rest out, and isn't remembered as such: an import that keeps nothing beside its model mustn't log the user
+        // out of GrabCAD.
         if (err instanceof GrabcadRateLimitError) throw new HttpError(429, err.message);
-        if (err instanceof GrabcadAuthError) break;
+        if (err instanceof GrabcadAuthError) throw new HttpError(401, err.message, SESSION_CODE);
         // A file GrabCAD doesn't hand over is left out; the import shows it as not come.
       }
     }

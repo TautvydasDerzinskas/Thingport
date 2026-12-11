@@ -99,10 +99,11 @@ function offersOf(files: readonly ThreedexportFile[], visit: ThreedexportVisit):
       try {
         links.set(offer, await resolveThreedexportDownload(file, visit));
       } catch (err) {
-        // Turned away: the import stops asking. A sign-in turned down leaves the rest out, and isn't remembered as
-        // such: an import that keeps nothing beside its model mustn't log the user out of 3DExport.
+        // Turned away: the import stops asking, and a run of restores stops on it. A sign-in turned down leaves the
+        // rest out, and isn't remembered as such: an import that keeps nothing beside its model mustn't log the user
+        // out of 3DExport.
         if (err instanceof ThreedexportRateLimitError) throw new HttpError(429, err.message);
-        if (err instanceof ThreedexportAuthError) break;
+        if (err instanceof ThreedexportAuthError) throw new HttpError(401, err.message, SESSION_CODE);
         // A format 3DExport doesn't hand over is left out; the import shows it as not come.
       }
     }

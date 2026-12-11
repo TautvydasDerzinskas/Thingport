@@ -8,6 +8,7 @@ import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { setProviderEnabled } from "../../src/services/providerSettingsService";
 import { expectStatus, type FetchHandler, type FetchStub, installFetch } from "./support";
 
@@ -158,6 +159,24 @@ export async function keptSiteFiles(printId: string) {
     select: { filename: true, folder: true, role: true, importedFrom: true },
   });
   return rows.toSorted((a, b) => (a.filename < b.filename ? -1 : 1));
+}
+
+/** Loses the files the model just imported kept from its site, then, once `refuse` has the site turn the sign-in down
+ *  as their links are signed, restores the library's. Answers the run's models, files restored and stop reason: a
+ *  signer throws a sign-in turned down (PROVIDER_DEVELOPMENT.md), so it's [1, 0, "auth"]. */
+export async function restoreWithSignInTurnedDown(
+  ctx: ContractContext,
+  refuse: () => unknown,
+): Promise<[number, number, string | null | undefined]> {
+  const [print] = await ctx.prints();
+  const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+  expect(kept.length).toBeGreaterThan(0);
+  for (const row of kept) fs.rmSync(join(STORAGE, row.storagePath), { force: true });
+  refuse();
+  expectStatus(await ctx.post("/api/prints/repair", { action: "restore" }), 200);
+  await modelRepairRunSettled(ctx.userId);
+  const run = currentModelRepairRun(ctx.userId)!;
+  return [run.total, run.files, run.stopReason];
 }
 
 /** Loses the files the model kept from its site, asks for them back as the model page does
