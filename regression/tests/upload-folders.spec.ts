@@ -99,17 +99,20 @@ test("each model file can be its own model, with every directory a folder", asyn
     .getByRole("dialog", { name: /Import folders \(5 files\)/ })
     .getByRole("button", { name: EACH_FILE })
     .click();
-  await expectUploaded(page, 4);
+  // A picture makes no model on its own, so it's named as not added while the model files make theirs.
+  await expect(page.getByText("Each Pic.png wasn't added: it needs a model to go with")).toBeVisible({
+    timeout: 30_000,
+  });
 
   const parts = await api.folderAt("Fold Each", "Parts");
   const nested = await api.folderAt("Fold Each", "Parts", "Nested");
-  const [one, two, pic, three] = await api.printsNamed("Each One", "Each Two", "Each Pic", "Each Three");
-  expect([one, two, pic].map((p) => p.category_id)).toEqual([parts!.id, parts!.id, parts!.id]);
+  const [one, two, three] = await api.printsNamed("Each One", "Each Two", "Each Three");
+  expect([one, two].map((p) => p.category_id)).toEqual([parts!.id, parts!.id]);
   expect(three.category_id).toBe(nested!.id);
-  for (const p of [one, two, pic, three]) expect(p.plates).toHaveLength(1);
+  for (const p of [one, two, three]) expect(p.plates).toHaveLength(1);
 
   const after = await api.summary();
-  expect(after.model_count).toBe(before.model_count + 4);
+  expect(after.model_count).toBe(before.model_count + 3);
   expect(after.category_count).toBe(before.category_count + 3);
 });
 
@@ -203,7 +206,10 @@ test("a folder of only images makes no model, each image refused by name, withou
 
   await page.goto("/models");
   await pickFolder(page, dir);
-  const refused = page.getByText("Gallery A.png, Gallery B.png weren't added: they need a model to go with");
+  // Named in the order the folder was read, which the system decides.
+  const refused = page.getByText(
+    /^(Gallery A\.png, Gallery B\.png|Gallery B\.png, Gallery A\.png) weren't added: they need a model to go with$/,
+  );
   await expect(refused).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await api.summary()).model_count).toBe(before.model_count);
