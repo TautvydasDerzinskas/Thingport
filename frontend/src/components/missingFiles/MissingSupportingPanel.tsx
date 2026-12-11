@@ -58,7 +58,6 @@ export default function MissingSupportingPanel({
     }
   };
 
-  // The counts are from the last look that worked: one since that failed says so.
   const rescan = async () => {
     setScanning(true);
     try {
@@ -67,24 +66,20 @@ export default function MissingSupportingPanel({
       setScanning(false);
     }
   };
-  const stale = checkFailed && (
-    <Alert
-      severity="warning"
-      action={
-        <Button
-          size="small"
-          color="inherit"
-          startIcon={scanning ? <CircularProgress size={14} color="inherit" /> : <RefreshIcon fontSize="small" />}
-          disabled={scanning}
-          onClick={() => void rescan()}
-        >
-          {t("missingFiles.checkAgain")}
-        </Button>
-      }
+  // Always there, as the counts may be the server's from a few minutes ago.
+  const retry = (
+    <Button
+      size="small"
+      sx={{ flexShrink: 0 }}
+      startIcon={scanning ? <CircularProgress size={14} /> : <RefreshIcon fontSize="small" />}
+      disabled={scanning}
+      onClick={() => void rescan()}
     >
-      {t("missingFiles.checkFailedStale")}
-    </Alert>
+      {t("missingFiles.checkAgain")}
+    </Button>
   );
+  // The counts are from the last look that worked: one since that failed says so.
+  const stale = checkFailed && <Alert severity="warning">{t("missingFiles.checkFailedStale")}</Alert>;
 
   if (!missing) {
     return (
@@ -93,6 +88,7 @@ export default function MissingSupportingPanel({
         <Stack alignItems="center" spacing={1.25} sx={{ py: 4, textAlign: "center" }}>
           <TaskAltIcon sx={{ fontSize: 34, color: "success.main" }} />
           <Typography variant="subtitle2">{t("missingFiles.supporting.allWell")}</Typography>
+          {retry}
         </Stack>
       </Stack>
     );
@@ -101,10 +97,13 @@ export default function MissingSupportingPanel({
   return (
     <Stack spacing={2}>
       {stale}
-      <Typography variant="body2">
-        {t("missingFiles.supporting.lead", { count: missing })}
-        <HelpTip text={t("missingFiles.supporting.leadHelp")} />
-      </Typography>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+        <Typography variant="body2">
+          {t("missingFiles.supporting.lead", { count: missing })}
+          <HelpTip text={t("missingFiles.supporting.leadHelp")} />
+        </Typography>
+        {retry}
+      </Stack>
 
       <Stack direction="row" spacing={1}>
         <Stat count={missing} label={t("missingFiles.supporting.stats.missing")} tone="error" />

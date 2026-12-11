@@ -32,7 +32,7 @@ import { assertUrlProviderEnabled } from "./providerSettingsService";
 import {
   removeMissingSupportingFiles,
   restoreMissingSiteFiles,
-  siteSaidBefore,
+  restoreFailureOf,
   type RestoreOutcome,
 } from "./siteFilesRestore";
 
@@ -323,6 +323,8 @@ async function restoreSupporting(userId: string, run: ModelRepairRun): Promise<v
         run.failed++;
         consecutiveFailures++;
       }
+      // Those stored before the one that failed are back all the same.
+      run.files += restoreFailureOf(error)?.restored.length ?? 0;
       log.warn("couldn't restore a model's supporting files", { user: userId, print: model.id, reason, error });
       const stop = stopOfFailure(error);
       if (stop || consecutiveFailures >= FAILURE_LIMIT) {
@@ -371,8 +373,8 @@ function stopOfRestore({ blocked, refused }: Pick<RestoreOutcome, "blocked" | "r
 
 /** What stops a run in a failure: its own reason, else what the site said before it (a restore's store that failed). */
 function stopOfFailure(error: unknown): StopReason | null {
-  const said = siteSaidBefore(error);
-  return stopReasonOf(classifyImportFailure(error)) ?? (said ? stopOfRestore(said) : null);
+  const failure = restoreFailureOf(error);
+  return stopReasonOf(classifyImportFailure(error)) ?? (failure ? stopOfRestore(failure) : null);
 }
 
 /** What became of one model: its files fetched and put in place of the missing ones, parked for Thingport Grab's

@@ -183,6 +183,12 @@ describe("a repair keeps what it didn't lose", () => {
     const files = await prisma.printFile.findMany({ where: { printId: model.print.id, role: "SUPPORTING" } });
     expect(files.map((file) => [file.id, file.importedFrom])).toEqual([[guide.id, "Docs/guide.pdf"]]);
     expect(fs.existsSync(at(files[0].storagePath))).toBe(false);
+    // Whole but for the guide it kept missing.
+    expect(
+      (await libraryOf(owner)).filter(
+        (found) => !(found.rule === "file-missing" && found.path === at(guide.storagePath)),
+      ),
+    ).toEqual([]);
   });
 
   it("drops a prepared print whose file went too, and empties its place", async () => {

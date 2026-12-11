@@ -1,9 +1,13 @@
+import fs from "node:fs/promises";
+import nodePath from "node:path";
 import * as cheerio from "cheerio";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { pinshapeBrowse } from "../../src/providers/pinshape/browse";
 import { pinshapeConnection } from "../../src/providers/pinshape/connection";
 import { getPinshapeConnection, setUserPinshapeSession } from "../../src/providers/pinshape/session";
+import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { setSiteFilesLimit } from "../../src/services/settingsService";
 import {
   describeProviderContract,
@@ -87,7 +91,8 @@ function handlerFor(scenario: string): FetchHandler {
     if (path === "/items/111504") {
       if (scenario === "missing") return redirect("/index");
       // "files" lists a document and a CAD file beside its meshes; "cad" those two alone.
-      if (scenario === "files") return html(pageListing(["1784515", "1784516"]));
+      // "files-rejected" the same, with every file's download sent to sign in, as an expired sign-in is.
+      if (scenario === "files" || scenario === "files-rejected") return html(pageListing(["1784515", "1784516"]));
       if (scenario === "cad") return html(pageListing(["1784515", "1784516"], { own: false }));
       // "sliced-fails" a sliced 3MF and a CAD file.
       if (scenario === "sliced-fails") return html(pageListing(["1784517", "1784516"], { own: false }));
@@ -101,7 +106,9 @@ function handlerFor(scenario: string): FetchHandler {
         headers.cookie?.includes(`remember_token=${REMEMBER}`),
         "the file is asked for with the user's sign-in",
       );
-      if (scenario === "rejected") return redirect(`/auth/login?next=http://pinshape.com${path}`);
+      if (scenario === "rejected" || scenario === "files-rejected") {
+        return redirect(`/auth/login?next=http://pinshape.com${path}`);
+      }
       return redirect(
         `https://mh-pinshape-private.s3.amazonaws.com/uploads/shape_file/file/${file}/${FILES[file]}` +
           `?response-content-disposition=attachment&AWSAccessKeyId=AKIAEXAMPLE&Signature=c2ln&Expires=1792910109`,
@@ -251,6 +258,20 @@ describe("its other files", () => {
     const stub = ctx.stub("files");
     await expectSiteFilesRestored(ctx, print.id);
     expect(downloadsAsked(stub)).toEqual(["assembly.pdf", "dragon.f3d"]);
+  });
+
+  it("stops a restore of the library's site files once Pinshape turns the sign-in down", async () => {
+    await connect(ctx.userId);
+    ctx.stub("files");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    for (const row of kept) await fs.rm(nodePath.join(STORAGE, row.storagePath));
+    ctx.stub("files-rejected");
+    expectStatus(await ctx.post("/api/prints/repair", { action: "restore" }), 200);
+    await modelRepairRunSettled(ctx.userId);
+    const run = currentModelRepairRun(ctx.userId)!;
+    expect([run.total, run.files, run.stopReason]).toEqual([1, 0, "auth"]);
   });
 
   it("gives lost ones back from its zip again when its page lists no files", async () => {

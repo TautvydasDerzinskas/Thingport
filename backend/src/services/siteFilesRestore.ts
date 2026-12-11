@@ -92,12 +92,15 @@ export async function restoreMissingSiteFiles(
   }
 }
 
-const SITE_SAID = Symbol("siteSaid");
+const RESTORE_FAILURE = Symbol("restoreFailure");
 
-/** What the site said before a restore failed (`blocked`, `refused`), which a run of many models stops on too. */
-export function siteSaidBefore(error: unknown): Pick<RestoreOutcome, "blocked" | "refused"> | null {
+/** A restore that failed while storing what came: the entries already back, and what the site said before it
+ *  (`blocked`, `refused`), which a run of many models stops on too. */
+export type RestoreFailure = Pick<RestoreOutcome, "restored" | "blocked" | "refused">;
+
+export function restoreFailureOf(error: unknown): RestoreFailure | null {
   if (typeof error !== "object" || error === null) return null;
-  return ((error as Record<symbol, unknown>)[SITE_SAID] as Pick<RestoreOutcome, "blocked" | "refused">) ?? null;
+  return ((error as Record<symbol, unknown>)[RESTORE_FAILURE] as RestoreFailure | undefined) ?? null;
 }
 
 async function restoreWanted(
@@ -153,9 +156,10 @@ async function restoreWanted(
     });
     return { restored, left: [...outside, ...fetched.skipped], blocked: fetched.blocked, refused: fetched.refused };
   } catch (error) {
-    // Storing one failed after the site said to stop: the failure goes up as it is, and what the site said with it.
-    if ((fetched.blocked || fetched.refused !== undefined) && typeof error === "object" && error !== null) {
-      Object.defineProperty(error, SITE_SAID, { value: { blocked: fetched.blocked, refused: fetched.refused } });
+    // Storing one failed: the failure goes up as it is, with those stored before it and what the site said to stop.
+    if (typeof error === "object" && error !== null) {
+      const failure: RestoreFailure = { restored: [...restored], blocked: fetched.blocked, refused: fetched.refused };
+      Object.defineProperty(error, RESTORE_FAILURE, { value: failure });
     }
     throw error;
   } finally {

@@ -96,6 +96,10 @@ function offersOf(files: readonly PinshapeFile[], cookie: string): OfferedFile[]
       } catch (err) {
         // Turned away for coming too often: none of the rest is asked for.
         if (err instanceof PinshapeRateLimitError) throw new HttpError(429, err.message);
+        // A sign-in turned down, or a block: a restore of many models stops on it, and an import goes on without the
+        // files. Nothing is remembered here, as a signer changes no state.
+        if (err instanceof PinshapeAuthError) throw new HttpError(400, err.message, SESSION_CODE);
+        if (err instanceof PinshapeBlockedError) throw new HttpError(403, err.message, CLOUDFLARE_BLOCKED_CODE);
         // A file Pinshape doesn't hand over is left out; the import shows it as not come.
       }
     }
