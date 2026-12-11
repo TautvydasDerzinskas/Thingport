@@ -83,15 +83,16 @@ function onSite(url: string): boolean {
 function extrasOffered(modelFiles: readonly { name: string }[], files: SignedFiles): OfferedFile[] {
   const withProfiles = files.some((file) => file.profile_id);
   const extras = splitExtras(files).extras;
-  const signed = new Map(extras.filter((file) => onSite(file.url)).map((file) => [file.name, file.url]));
+  // Every one, in the order signed: two of a name are the session's to settle, the first kept and the other listed.
+  const signed = extras.filter((file) => onSite(file.url));
   const came = new Set(
-    files.filter((file) => !extras.includes(file) || signed.has(file.name)).map((file) => file.name),
+    files.filter((file) => !extras.includes(file) || signed.includes(file)).map((file) => file.name),
   );
   const unsigned = modelFiles
     .filter((file) => isMakeronlineExtra(file.name, withProfiles) && !came.has(file.name))
     .map((file) => file.name);
   return [
-    ...[...signed].map(([name, url]) => ({ name, url })),
+    ...signed.map(({ name, url }) => ({ name, url })),
     ...[...new Set(unsigned)].map((name) => ({ name, url: UNSIGNED })),
   ];
 }

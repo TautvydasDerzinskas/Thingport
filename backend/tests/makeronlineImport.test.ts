@@ -253,6 +253,27 @@ describe("MakerOnline's extras (Q11)", () => {
     expect(await unsigned([offered[1]], { signal: new AbortController().signal })).toEqual(new Map());
   });
 
+  it("offers two extras of one name both, in order, for the session to keep the first and list the other", async () => {
+    page.modelFiles = listing("guide.pdf", "guide.pdf");
+    const { kit, offerFiles } = stubKit({ "profile-77.3mf": ["cable-box.3mf"] });
+    const twice = [
+      { name: "guide.pdf", profile_id: null, extra: true, url: "https://www.makeronline.com/dl/a/guide.pdf" },
+      { name: "guide.pdf", profile_id: null, extra: true, url: "https://www.makeronline.com/dl/b/guide.pdf" },
+    ];
+
+    await makeronlineImport.importModel(
+      "user-1",
+      SOURCE,
+      signed([{ name: "profile-77.3mf", profile_id: "77" }, ...twice] as never) as never,
+      kit,
+    );
+
+    expect(offerFiles.mock.calls[0][0]).toEqual([
+      { name: "guide.pdf", url: "https://www.makeronline.com/dl/a/guide.pdf" },
+      { name: "guide.pdf", url: "https://www.makeronline.com/dl/b/guide.pdf" },
+    ]);
+  });
+
   it("leaves a model's own files to the kit, as an older Grab signs every one of them", async () => {
     page.modelFiles = listing("cable-box.stl", "guide.pdf");
     const { kit, createPrint, offerFiles } = stubKit({ "cable-box.stl": ["cable-box.stl"] });
