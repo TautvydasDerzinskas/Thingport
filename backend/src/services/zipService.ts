@@ -9,7 +9,13 @@ import { kindOfStored, type Kind } from "../files/kinds";
 export { normalizeZipEntryPath };
 import { IMPORT_MAX_BYTES } from "../config";
 import { listZipEntries as listRawZipEntries } from "../utils/zipReader";
-import { extractArchiveEntryToFile, isOpenedArchiveName, listArchiveEntries } from "../utils/archiveReader";
+import {
+  extractArchiveEntriesToFiles,
+  extractArchiveEntryToFile,
+  isOpenedArchiveName,
+  listArchiveEntries,
+} from "../utils/archiveReader";
+import { OperationUnsettledError } from "../modelFiles/journal";
 import { WRAPPED_DEPTH } from "../intake/archive";
 import { validateParentCategory } from "./categoryService";
 import { attachImportedPreviewImages } from "./importService";
@@ -182,6 +188,7 @@ export async function extractZipEntriesToPrints(
   for (const [n, model] of plan.models.entries()) {
     const staged: UploadedFile[] = [];
     try {
+      const wanted: { name: string; destPath: string; maxBytes: number }[] = [];
       for (const entryName of model.files) {
         const info = entryMap.get(entryName);
         if (!info || info.isDirectory) throw new Error(`No file ${entryName} in the zip`);
@@ -193,9 +200,11 @@ export async function extractZipEntriesToPrints(
           mimetype: guessMimeFromPath(filename),
           folder: folderInModel(entryName, model),
         });
-        if ((await extractArchiveEntryToFile(zipPath, info.rawName, tempPath, IMPORT_MAX_BYTES)) === null) {
-          throw new Error("Extracted file exceeds size limit or could not be read");
-        }
+        wanted.push({ name: info.rawName, destPath: tempPath, maxBytes: IMPORT_MAX_BYTES });
+      }
+      // One pass over a tar for the model's files, not one each.
+      if ((await extractArchiveEntriesToFiles(zipPath, wanted)).includes(null)) {
+        throw new Error("Extracted file exceeds size limit or could not be read");
       }
       const targetCategoryId = await resolveZipCategoryId(
         userId,
@@ -231,7 +240,9 @@ export async function extractZipEntriesToPrints(
         prisma.previewImage.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } }),
       ]);
       prints.push({ ...print, plates, previewImages });
-    } catch {
+    } catch (error) {
+      // A save whose outcome is unknown is settled, never guessed: the job's retry finds the model by its key.
+      if (error instanceof OperationUnsettledError) throw error;
       failed.push(...model.files);
     } finally {
       await Promise.all(staged.map((file) => fs.rm(file.path, { force: true }).catch(() => undefined)));
