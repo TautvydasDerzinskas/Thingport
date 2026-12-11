@@ -40,7 +40,14 @@ export type UploadedFile = {
   /** A plate that is a print profile (Plate.sourceInstanceId), with what's known of it (Plate.profile): Studio's
    *  saves. */
   profile?: { id: string; stored: Prisma.JsonObject };
+  /** Where it sat in the folder or archive it came from (PrintFile.folder); untrusted, normalized by createPrint. */
+  folder?: string | null;
 };
+
+/** How a model of one's own files is made: `clientKey` keys its create (Journal 6), `nameHint` names it without a
+ *  title (a folder's or a zip's name; else its first plate's, script's or CAD file's), and `record` false leaves out the
+ *  upload's activity and audit lines, for a way in that keeps its own (a zip import's job). */
+export type OwnModelOptions = { clientKey?: string; nameHint?: string; record?: boolean };
 
 /** By the name as it will be kept, so "part.STL " is an STL. */
 function isRenderable(file: UploadedFile): boolean {
@@ -82,10 +89,11 @@ export async function createUploadedModel(
   userId: string,
   meta: PrintMetaInput,
   uploaded: UploadedFile[],
+  options: OwnModelOptions = {},
 ): Promise<Print> {
   const { files, glbs } = await withGltfPacked(uploaded);
   try {
-    return await createModelFrom(userId, meta, files);
+    return await createModelFrom(userId, meta, files, options);
   } finally {
     // Moved into storage when the model was made; still here when it wasn't.
     await removeAll(glbs);
@@ -113,7 +121,12 @@ export async function sortUpload(
   return { plates, photos, supporting: rest.filter((f) => !photos.includes(f)) };
 }
 
-async function createModelFrom(userId: string, meta: PrintMetaInput, files: UploadedFile[]): Promise<Print> {
+async function createModelFrom(
+  userId: string,
+  meta: PrintMetaInput,
+  files: UploadedFile[],
+  { clientKey, nameHint: named, record = true }: OwnModelOptions,
+): Promise<Print> {
   const { plates: plateFiles, photos, supporting } = await sortUpload(files);
 
   const plateInputs: NewPlateInput[] = plateFiles.map((f) => {
@@ -124,6 +137,7 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
       tempFilePath: f.path,
       sourceInstanceId: f.profile?.id,
       profile: f.profile?.stored,
+      folder: f.folder,
     };
   });
   // Named after its first plate, or with none the script, then the CAD file, it stands on.
@@ -132,10 +146,16 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
     .map((f) => ({ ...f, kind: kindOfStored(f.filename) }))
     .filter((f) => standAloneOf(f.kind) === "p0")
     .toSorted((a, b) => (a.kind === b.kind ? byFolderAndName(a, b) : a.kind === "script" ? -1 : 1));
-  const nameHint = path.parse(plateInputs[0]?.filename ?? standing[0].filename).name;
+  const nameHint = named ?? path.parse(plateInputs[0]?.filename ?? standing[0].filename).name;
   // The rest saved in the same create: the first sliced file is the prepared print, any others supporting (D4-J).
   const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
-    files: supporting.map((f) => ({ tempFilePath: f.path, filename: f.originalname, mime: f.mimetype })),
+    files: supporting.map((f) => ({
+      tempFilePath: f.path,
+      filename: f.originalname,
+      mime: f.mimetype,
+      folder: f.folder,
+    })),
+    clientKey,
   });
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
   // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.
@@ -154,16 +174,20 @@ async function createModelFrom(userId: string, meta: PrintMetaInput, files: Uplo
     }
     for (const [at, f] of photos.entries()) {
       if (shown[at]) continue;
-      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype).catch((error: unknown) => {
-        // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
-        if (error instanceof OperationUnsettledError) throw error;
-        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
-      });
+      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, { folder: f.folder }).catch(
+        (error: unknown) => {
+          // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
+          if (error instanceof OperationUnsettledError) throw error;
+          log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
+        },
+      );
     }
   }
 
-  void recordActivity(userId, "upload", print.id, print.name);
-  void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
+  if (record) {
+    void recordActivity(userId, "upload", print.id, print.name);
+    void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
+  }
   return print;
 }
 

@@ -65,6 +65,9 @@ import {
 } from "../services/licenseService";
 import { readableCollection, readablePrintOutById, readablePrintWhere, withOwners } from "../services/socialService";
 import { resetPrintSource } from "../services/printFileService";
+import { couldSplit, defaultMode, type IntakePlan, PLAN_MODES, planIntake, standsAlone } from "../intake/plan";
+import { normalizeZipEntryPath } from "../files/names";
+import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH } from "../utils/archiveReader";
 
 const router = Router();
 router.use(requireAuth);
@@ -219,6 +222,36 @@ router.post(
       { names: body.failed },
     );
     res.json({ ok: true });
+  }),
+);
+
+// A dry run of how files become models (intake/plan.ts), by their paths alone: what each mode would make of them, the
+// mode a zip's shape proposes (D4-C), and whether they could split into more than one model, the only time an upload
+// asks how (D4-D). Nothing is stored.
+const uploadPlanSchema = z.object({
+  paths: z.array(z.string().max(ARCHIVE_MAX_PATH)).min(1).max(ARCHIVE_MAX_ENTRIES),
+});
+const planOut = ({ models, skipped }: IntakePlan) => ({
+  models: models.map((model) => ({ name: model.name, category: model.category, files: model.files })),
+  skipped,
+  counts: {
+    models: models.length,
+    // The files beside what each model stands on: documents, pictures and the like.
+    supporting: models.flatMap((model) => model.files).filter((file) => !standsAlone(file)).length,
+    skipped: skipped.length,
+  },
+});
+router.post(
+  "/upload/plan",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(uploadPlanSchema, req.body);
+    const paths = body.paths.flatMap((raw) => normalizeZipEntryPath(raw) ?? []);
+    if (!paths.length) throw new HttpError(400, "No files to plan");
+    res.json({
+      default_mode: defaultMode(paths),
+      asks: couldSplit(paths),
+      plans: Object.fromEntries(PLAN_MODES.map((mode) => [mode, planOut(planIntake(paths, mode))])),
+    });
   }),
 );
 

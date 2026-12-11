@@ -181,7 +181,10 @@ export function createImportSubmit({
         onImportAsZip: () => submittingFromPrompt(() => queue.submitLink(payload)),
         loadEntries: () => notingSignOut(async () => (await importsApi.listZipEntries(payload)).entries),
         onImportSelected: (entries) =>
-          submittingFromPrompt(() => queue.submitZip({ ...payload, entries, filename: inspect.filename })),
+          // A model of each picked entry, as the prompt has always made, until it offers the planner's modes.
+          submittingFromPrompt(() =>
+            queue.submitZip({ ...payload, entries, filename: inspect.filename, mode: "files" }),
+          ),
       });
     } catch (err) {
       reportFailure(err, url, profileScope);

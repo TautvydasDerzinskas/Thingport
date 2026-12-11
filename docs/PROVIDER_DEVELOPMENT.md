@@ -587,6 +587,10 @@ Clients in the wild, older Grab versions from the stores among them, depend on t
 - The built-in Grab sites (MakerWorld, Printables, Thingiverse). The `buildManifest` snapshot test fails on any change
   to their matches.
 - `CategoryOut`'s `<id>_cat_ids` fields.
+- `POST /import/zip` without `mode`, as every Grab's "Choose files" sends it, makes one model of the ticked entries
+  (D4-F), filed where the panel says. It made a model of each before: this is the one written exception to the rule
+  that a field or route Grab reads keeps its meaning, agreed on 21 Nov. A job stored before then still makes a model of
+  each entry. `backend/tests/upgradeCompat.test.ts` replays an older Grab's request, junk and a PDF ticked with it.
 - The import routes for a client that doesn't ask for the line with `?queue=1`, which
   `backend/tests/importQueueRoutes.test.ts` guards:
   - `POST /import` (`?async=1` too), `/import/links`, `/import/zip`, `/import/<provider>/list`,

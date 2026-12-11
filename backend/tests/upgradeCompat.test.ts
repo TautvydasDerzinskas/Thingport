@@ -577,6 +577,7 @@ describe("upgrading to the import queue", () => {
     for (const account of [alice, bob, admin]) await setUserMakerworldCookie(account.id, "token=saved");
     const zip = new JSZip();
     zip.file("hull.stl", "solid hull endsolid");
+    zip.file("guide.pdf", "%PDF-1.4");
     // What macOS puts in a zip it makes, which older Grab ticks with the rest in Choose files.
     zip.file("__MACOSX/._hull.stl", "fork");
     zip.file(".DS_Store", "settings");
@@ -751,6 +752,21 @@ describe("upgrading to the import queue", () => {
       const onlyJunk = await post(alice, "/import/zip", { url: ZIP_URL, entries: entries.slice(1) });
       expect(onlyJunk.status).toBe(400);
       expect(onlyJunk.body.detail).toBe("No files to import");
+      expectKnownStatuses(answers);
+    });
+
+    it("makes one model, filed where the panel says, of a model file and a PDF ticked with junk (D4-F)", async () => {
+      const collection = await newCollection(alice.id, "Ticked");
+      const entries = ["hull.stl", "guide.pdf", "__MACOSX/._hull.stl", ".DS_Store"];
+      const print = await importSingle(api(), { url: `${ZIP_URL}?pdf`, entries, collectionId: collection.id });
+      expect(print?.id).toEqual(expect.any(String));
+      const [plates, files] = await Promise.all([
+        prisma.plate.findMany({ where: { printId: print!.id }, select: { filename: true } }),
+        prisma.printFile.findMany({ where: { printId: print!.id }, select: { filename: true, role: true } }),
+      ]);
+      expect(plates.map((plate) => plate.filename)).toEqual(["hull.stl"]);
+      expect(files).toEqual([{ filename: "guide.pdf", role: "SUPPORTING" }]);
+      expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: print!.id } })).toBe(1);
       expectKnownStatuses(answers);
     });
 

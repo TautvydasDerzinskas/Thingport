@@ -47,6 +47,8 @@ import { MakerworldAuthError } from "../providers/makerworld/api";
 import { downloadImportToTemp, importPrintFromUrl, type ImportRequestBody } from "./importService";
 import { upsertAuthorFromImport } from "./authorService";
 import { extractZipEntriesToPrints } from "./zipService";
+import type { PlanMode } from "../intake/plan";
+import { withoutArchiveExtension } from "../utils/archiveReader";
 import { createLog } from "./auditLog";
 import { CLOUDFLARE_BLOCKED_CODE } from "./flaresolverr";
 import { PROVIDER_DISABLED_CODE } from "./providerSettingsService";
@@ -59,7 +61,8 @@ import { isJunk } from "../files/names";
 const log = createLogger("import");
 const syncLog = createLogger("sync");
 
-type ZipImportJobBody = ImportRequestBody & { entries: string[] };
+/** `mode` absent: a job stored before modes, which made a model of each entry, and still does (D4-F). */
+type ZipImportJobBody = ImportRequestBody & { entries: string[]; mode?: PlanMode };
 export type ProfilesImportJobBody = ImportRequestBody & { scope: Exclude<ProfileScope, "url"> };
 
 // Why a design failed, so a batch reads as one clear cause instead of "N failed". Once a CAPTCHA
@@ -445,11 +448,12 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     // A job stored before requests dropped junk can still list it.
     const entries = body.entries.filter((entry) => !isJunk(entry));
 
-    await updateJob(jobId, { sourceLabel: filename, total: entries.length });
+    await updateJob(jobId, { sourceLabel: filename });
     log.info("zip job started", { job: jobId, file: filename, entries: entries.length });
 
     const author = await upsertAuthorFromImport(meta.author);
     const progress = jobProgress(jobId);
+    let planned = 0;
     const { prints, failed } = await extractZipEntriesToPrints(
       userId,
       tempPath,
@@ -464,8 +468,11 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
         previewImageUrl: meta.previewImageUrl,
         galleryImages: meta.galleryImages,
         jobId,
+        mode: body.mode,
+        zipName: withoutArchiveExtension(filename),
       },
       (processed, total, imported, failedSoFar) => {
+        planned = total;
         progress.write({ processed, total, imported, failedCount: failedSoFar });
       },
     );
@@ -475,7 +482,7 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     await updateJob(jobId, {
       status: "DONE",
       errorMessage: null,
-      processed: entries.length,
+      processed: planned,
       imported: prints.length,
       failedCount: failed.length,
       resultPrintId: prints.length === 1 ? prints[0].id : null,
@@ -487,11 +494,11 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     });
 
     const bodyParts: string[] = [];
-    if (failed.length) bodyParts.push(`${failed.length} failed`);
+    if (failed.length) bodyParts.push(`${failed.length} ${failed.length === 1 ? "file" : "files"} not imported`);
     await noteFailureSummary(jobId, bodyParts);
     await createNotification(userId, {
       type: "import",
-      title: `Imported ${prints.length} of ${entries.length} models from ${filename}`,
+      title: `Imported ${prints.length} of ${planned} models from ${filename}`,
       body: bodyParts.length ? `${bodyParts.join(", ")}.` : null,
       externalUrl: body.url,
       internalPath: null,

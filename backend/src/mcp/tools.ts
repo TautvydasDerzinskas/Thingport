@@ -584,7 +584,9 @@ const importModel: McpToolDefinition = {
     `Import a model into the library from its page on a supported site (${providerNames(() => true)}), as + Add > ` +
     "Import does. A model already in the library isn't imported twice. A link straight to one file works too: a " +
     "model, laser or sliced file becomes its plate, a script or CAD file a model with no plates kept beside them, " +
-    "and a document or picture on its own is refused. " +
+    "and a document or picture on its own is refused. A link to a zip or tar makes one model of the files in it, " +
+    "sorted as upload_model sorts them, each in its folder there; one holding nothing but another archive is " +
+    "opened down to it. " +
     "Usually finishes in the call; a long import returns a task_id to check with get_import_status. " +
     "skipped_files lists the site's other files it left out (instructions, documents, pictures beside the model " +
     "files) by name, with why: kind (not kept from sites), off (the admin's limit is Off, or " +

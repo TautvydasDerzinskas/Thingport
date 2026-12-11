@@ -1579,6 +1579,7 @@ describe("the line from outside", () => {
         await join(ann, "/import/zip?queue=1", {
           url: ZIP_URL,
           entries: ["hull.stl", "mast.stl"],
+          mode: "files",
           notes: "Keep it dry",
           tags: ["boat"],
           category_id: category.id,
@@ -1593,6 +1594,17 @@ describe("the line from outside", () => {
         expect(print).toMatchObject({ notes: "Keep it dry", tags: ["Boat"], categoryId: category.id });
       }
       expect(prints.map((print) => print.name).toSorted()).toEqual(["hull", "mast"]);
+    });
+
+    it("runs a zip sent without a mode as one model of the files picked (D4-F)", async () => {
+      const id = await asIfRestarted(
+        await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "mast.stl"] }),
+      );
+      await runLine();
+      expect(await reload(id)).toMatchObject({ status: "DONE", imported: 1, total: 1, failedCount: 0 });
+      const [print] = await printsOf(ann);
+      const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["hull.stl", "mast.stl"]);
     });
 
     it("runs a list: just the models picked, into their collection", async () => {
@@ -1656,7 +1668,11 @@ describe("the line from outside", () => {
 
     it("stays a zip's final counts, however late its progress lands", async () => {
       const landed = slowFirstStep();
-      const id = await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "lost.stl"] });
+      const id = await join(ann, "/import/zip?queue=1", {
+        url: ZIP_URL,
+        entries: ["hull.stl", "lost.stl"],
+        mode: "files",
+      });
       await runLine();
       await landed();
       expect(await reload(id)).toMatchObject({ status: "DONE", processed: 2, imported: 1, failedCount: 1 });
@@ -1957,7 +1973,11 @@ describe("the line from outside", () => {
     });
 
     it("never reruns a zip, whichever way it ended, and leaves it as it was", async () => {
-      const held = await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "lost.stl"] });
+      const held = await join(ann, "/import/zip?queue=1", {
+        url: ZIP_URL,
+        entries: ["hull.stl", "lost.stl"],
+        mode: "files",
+      });
       await post(ann, `/import/queue/jobs/${held}/pause`).expect(200);
       await retry(ann, held).expect(400);
       expect((await reload(held)).status).toBe("PAUSED");

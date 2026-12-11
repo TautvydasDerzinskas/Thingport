@@ -213,3 +213,15 @@ export function isJunk(entryPath: string): boolean {
   const name = levels.at(-1) ?? "";
   return levels.some((level) => level === "__MACOSX" || level.startsWith(".")) || SYSTEM_FILES.has(name.toLowerCase());
 }
+
+/** Normalizes a raw zip entry name: backslashes -> slashes, strips leading slash, rejects
+ * empty/directory/".."-containing paths. Returns null if the entry should be ignored. */
+export function normalizeZipEntryPath(name: string): string | null {
+  const cleaned = (name || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!cleaned || cleaned.endsWith("/")) return null;
+  const parts = cleaned.split("/").filter((p) => p.length > 0);
+  if (!parts.length || parts.some((p) => p === "..")) return null;
+  const filtered = parts.filter((p) => p !== ".");
+  if (!filtered.length) return null;
+  return filtered.join("/");
+}

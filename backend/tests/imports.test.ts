@@ -377,8 +377,12 @@ describe("zip import", () => {
     const zipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "thingport-test-")), "dotted.zip");
     fs.writeFileSync(zipPath, await zip.generateAsync({ type: "nodebuffer" }));
 
-    const entries = (await listZipEntries(zipPath)).map((entry) => entry.path);
-    expect(entries).toEqual(["Dotted/Parts/mast.stl", "Dotted/hull.stl"]);
+    const listed = await listZipEntries(zipPath);
+    expect(listed.map((entry) => [entry.path, entry.kind])).toEqual([
+      ["Dotted/Parts/mast.stl", "mesh"],
+      ["Dotted/hull.stl", "mesh"],
+    ]);
+    const entries = listed.map((entry) => entry.path);
 
     const { prints, failed } = await extractZipEntriesToPrints(userId, zipPath, entries, {});
     expect(failed).toEqual([]);
@@ -388,6 +392,87 @@ describe("zip import", () => {
       ["mast", "Parts"],
       ["hull", "Dotted"],
     ]);
+  });
+
+  const zipOf = async (paths: string[]) => {
+    const zip = new JSZip();
+    for (const entry of paths) zip.file(entry, entry.endsWith(".stl") ? "solid x endsolid" : "text");
+    const zipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "thingport-test-")), "pack.zip");
+    fs.writeFileSync(zipPath, await zip.generateAsync({ type: "nodebuffer" }));
+    return zipPath;
+  };
+  const filesOf = async (printId: string) => {
+    const [plates, files, photos] = await Promise.all([
+      prisma.plate.findMany({ where: { printId }, orderBy: { position: "asc" } }),
+      prisma.printFile.findMany({ where: { printId }, orderBy: { filename: "asc" } }),
+      prisma.previewImage.count({ where: { printId } }),
+    ]);
+    return {
+      plates: plates.map((plate) => plate.filename),
+      files: files.map((file) => [file.folder, file.filename]),
+      photos,
+    };
+  };
+
+  it("makes a model of each folder that holds a model file, the folders inside it with none joining it", async () => {
+    const entries = ["Frog/frog.stl", "Frog/docs/guide.pdf", "Vase/vase.stl", "Loose/notes.txt"];
+    const { prints, failed } = await extractZipEntriesToPrints(userId, await zipOf(entries), entries, {
+      mode: "folder",
+    });
+    expect(prints.map((p) => p.name)).toEqual(["Frog", "Vase"]);
+    expect(failed).toEqual(["Loose/notes.txt"]);
+    expect(await filesOf(prints[0].id)).toMatchObject({ plates: ["frog.stl"], files: [["docs", "guide.pdf"]] });
+  });
+
+  it("makes a model of each file that stands alone per file, and names the rest", async () => {
+    const entries = ["Toad.stl", "Assembly.pdf", "box.scad"];
+    const { prints, failed } = await extractZipEntriesToPrints(userId, await zipOf(entries), entries, {
+      mode: "files",
+    });
+    expect(prints.map((p) => p.name)).toEqual(["Toad", "box"]);
+    expect(failed).toEqual(["Assembly.pdf"]);
+    expect(await filesOf(prints[1].id)).toMatchObject({ plates: [], files: [[null, "box.scad"]] });
+  });
+
+  it("makes one model, named after the zip, of entries a request sent without a mode", async () => {
+    const entries = ["Frog.stl", "docs/Assembly.pdf"];
+    const { prints } = await extractZipEntriesToPrints(userId, await zipOf(entries), entries, {
+      mode: "one",
+      zipName: "pack",
+    });
+    expect(prints.map((p) => p.name)).toEqual(["pack"]);
+    expect(await filesOf(prints[0].id)).toMatchObject({ plates: ["Frog.stl"], files: [["docs", "Assembly.pdf"]] });
+  });
+});
+
+describe("the upload plan", () => {
+  it("counts what each mode makes, proposes one by the files' shape, and says whether to ask", async () => {
+    const paths = ["Frog/frog.stl", "Frog/docs/guide.pdf", "Vase/vase.stl", "Loose/notes.txt", "__MACOSX/._x"];
+    const res = await request(app).post("/api/upload/plan").set(auth()).send({ paths });
+    expect(res.status).toBe(200);
+    expect(res.body.default_mode).toBe("folder");
+    expect(res.body.asks).toBe(true);
+    expect(res.body.plans.one.counts).toEqual({ models: 1, supporting: 2, skipped: 0 });
+    expect(res.body.plans.folder.counts).toEqual({ models: 2, supporting: 1, skipped: 1 });
+    expect(res.body.plans.files.counts).toEqual({ models: 2, supporting: 0, skipped: 2 });
+    expect(res.body.plans.folder.models[0]).toEqual({
+      name: "Frog",
+      category: [],
+      files: ["Frog/frog.stl", "Frog/docs/guide.pdf"],
+    });
+  });
+
+  it("never asks for one model file beside documents, and refuses nothing to plan", async () => {
+    const one = await request(app)
+      .post("/api/upload/plan")
+      .set(auth())
+      .send({ paths: ["Benchy.stl", "a.pdf"] });
+    expect([one.body.default_mode, one.body.asks]).toEqual(["one", false]);
+    const none = await request(app)
+      .post("/api/upload/plan")
+      .set(auth())
+      .send({ paths: ["../", "/"] });
+    expect(none.status).toBe(400);
   });
 });
 

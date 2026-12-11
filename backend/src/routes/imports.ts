@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type Request, type Response, Router } from "express";
 import { z, type ZodType, type ZodTypeDef } from "zod";
+import { PLAN_MODES } from "../intake/plan";
 import { requireAuth } from "../auth";
 import { HttpError } from "../utils/fileUtils";
 import { isJunk } from "../files/names";
@@ -377,9 +378,11 @@ async function assertNoActiveJob(userId: string): Promise<void> {
 }
 
 // What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for.
-// What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for.
+// What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for. A
+// request that doesn't say how its entries become models makes one model of them (D4-F).
 const zipExtractRequestSchema = importRequestSchema.extend({
   entries: z.array(z.string()).transform((entries) => entries.filter((entry) => !isJunk(entry))),
+  mode: z.enum(PLAN_MODES).default("one"),
 });
 
 router.post(

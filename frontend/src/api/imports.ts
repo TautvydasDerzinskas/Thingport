@@ -13,6 +13,8 @@ export type ImportInspectInfo = {
 export type ZipEntryInfo = {
   path: string;
   size: number;
+  /** What the file is (the server's kind table): "mesh", "script", "document"… Absent from an older instance. */
+  kind?: string;
 };
 
 export type ImportCollectionEntry = {
@@ -232,7 +234,8 @@ export const importQueueApi = {
   submitLinks: (payload: Omit<ImportLinkPayload, "url"> & { urls: string[]; scope?: MakerworldProfileScope }) =>
     submitToQueue("/import/links", payload, "Import failed"),
 
-  submitZip: (payload: ImportLinkPayload & { entries: string[] }) =>
+  /** `mode`: how the entries become models (the server's planner); left out, they make one model. */
+  submitZip: (payload: ImportLinkPayload & { entries: string[]; mode?: "one" | "folder" | "files" }) =>
     submitToQueue("/import/zip", payload, "Zip import failed"),
 
   /** `collection_title` is what the job is called while it waits, before anything has read the list. */

@@ -76,7 +76,10 @@ test("each file becomes a model and each directory a folder, leaving the folder 
   await expect(page).toHaveURL(/\/models$/);
 });
 
-test("in folder mode, set from the admin settings, each folder of model files is one model", async ({ page, api }) => {
+test("in folder mode, set from the admin settings, each folder of model files is one model, with the folders inside it", async ({
+  page,
+  api,
+}) => {
   await page.goto("/admin-storage");
   await expect(page.getByText("Watching /app/consume.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Each folder is a model" }).click();
@@ -90,6 +93,9 @@ test("in folder mode, set from the admin settings, each folder of model files is
     "Cons Lib/Cons Robot/robot arm.3mf": threeMf(),
     "Cons Lib/Cons Robot/front.png": png(),
     "Cons Lib/Cons Robot/notes.txt": text("print at 0.2mm"),
+    // Folders inside a model's with no model of their own join it (intake/plan.ts).
+    "Cons Lib/Cons Robot/docs/guide.pdf": text("assembly"),
+    "Cons Lib/Cons Robot/photos/side.png": png(),
     "Cons Lib/Cons Vase/vase.stl": stl(),
   });
 
@@ -99,8 +105,12 @@ test("in folder mode, set from the admin settings, each folder of model files is
   expect(robot).toMatchObject({ title: "Cons Robot", category_id: lib!.id });
   expect(robot.plates.map((p) => p.filename)).toEqual(["robot arm.3mf", "robot body.stl"]);
   expect(robot.plates[0].thumb_url).toBeTruthy();
-  expect(robot.preview_images).toHaveLength(1);
-  expect((await api.files(robot.id)).map((f) => f.filename)).toEqual(["notes.txt"]);
+  expect(robot.preview_images).toHaveLength(2);
+  const files = (await api.files(robot.id)) as { filename: string; folder: string | null }[];
+  expect(files.map((f) => [f.folder, f.filename]).toSorted()).toEqual([
+    [null, "notes.txt"],
+    ["docs", "guide.pdf"],
+  ]);
   expect(vase.plates.map((p) => p.filename)).toEqual(["vase.stl"]);
   expect(vase.preview_images).toEqual([]);
 
@@ -108,8 +118,8 @@ test("in folder mode, set from the admin settings, each folder of model files is
   expect(after.model_count).toBe(before.model_count + 2);
   expect(after.category_count).toBe(before.category_count + 1);
   const note = await notification(api, "Imported 2 models from the consume folder");
-  // Two plates, one preview and one attachment, plus the vase.
-  expect(note.body).toBe("5 files moved into the library.");
+  // Two plates, two previews and two attachments, plus the vase.
+  expect(note.body).toBe("7 files moved into the library.");
 });
 
 test("a zip unpacks as a folder named after it, without doubling a folder it already has", async ({ api }) => {

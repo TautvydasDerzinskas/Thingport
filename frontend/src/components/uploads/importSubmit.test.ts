@@ -273,6 +273,7 @@ describe("a link that may be a zip", () => {
       category_id: "cat1",
       entries: ["a"],
       filename: "files.zip",
+      mode: "files",
       ...CAPTCHA,
     });
     expect(deps.queue.submitZip.mock.calls[0][0]).not.toHaveProperty("makerworld_cookie");
