@@ -20,7 +20,8 @@ you.
 - **Other files.** The documents its designer added (manuals, drawings), and what a profile's zip or the model's
   files hold beside the model -- a README, instructions, another model file -- come in as
   [supporting files](../features/supporting-files.md), up to the
-  [limit on a site's files](../features/storage.md#site-files-kept-per-model), for a profile added later too. A model
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); a profile added later keeps what its
+  zip holds too, the designer's documents having come with the model. A model
   without profiles whose files hold no mesh or laser file stands on its G-code, CAD files or scripts instead. A lost
   one comes back from the model's page, which downloads the model and its profiles again.
 - Your likes and bookmarks, from your profile's **Interactions** tab, to import or keep in sync.

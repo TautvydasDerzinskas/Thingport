@@ -224,9 +224,10 @@ describe("QIDI Maker specifics", () => {
     const res = await ctx.importUrl("https://www.qidimaker.com/en/models/detail/2105158803743387649");
     expectStatus(res, 200);
     const [print] = await ctx.prints();
+    // Named after the model, and found again by the name the zip gives it, which no other file there can take.
     const guide = "QIDI Plus5 Poop Chute - Clears Power, Switch & Eth.pdf";
     expect(await keptSiteFiles(print.id)).toEqual([
-      { filename: guide, folder: null, role: "SUPPORTING", importedFrom: guide },
+      { filename: guide, folder: null, role: "SUPPORTING", importedFrom: "2026-09-29_5d1e7a3b9c2f40.pdf" },
       { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
     ]);
     expect(res.body.skipped_files).toEqual([]);

@@ -35,7 +35,8 @@ export type RestoreOutcome = {
   left: SkippedFile[];
   /** The site turned a request away for coming too often, or challenged it, so the files after it weren't asked for. */
   blocked?: boolean;
-  /** What the site's signer threw otherwise, as a sign-in it turned down, so no links came for the files. */
+  /** What the site's signer threw otherwise, as a sign-in it turned down, so no links came for the files; or what it
+   *  said to one of the model's profiles asked for after the first, which ended the asking. */
   refused?: unknown;
 };
 

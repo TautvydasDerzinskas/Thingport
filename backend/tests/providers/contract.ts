@@ -265,6 +265,33 @@ export function describeProfileExtras(ctx: ContractContext): void {
       ]);
     });
 
+    it("leaves out one from a place on the site the model keeps a file from, renamed since", async () => {
+      const print = await addProfile();
+      // Kept by an earlier profile and renamed: the place it came from is what a restore finds it by.
+      await prisma.printFile.create({
+        data: {
+          printId: print.id,
+          role: "SUPPORTING",
+          filename: "assembly.pdf",
+          mime: "application/pdf",
+          storagePath: `contract-${print.id}/assembly.pdf`,
+          size: 1,
+          importedFrom: "docs/guide.pdf",
+        },
+      });
+      const res = await ctx.importUrl(profile.url, profile.body?.());
+      expectStatus(res, 200);
+      expect(res.body.import_outcome).toBe("profile_added");
+      expect((await keptSiteFiles(print.id)).map((row) => [row.filename, row.importedFrom])).toEqual([
+        ["LICENSE (original).txt", "LICENSE.txt"],
+        ["README.md", "README.md"],
+        ["assembly.pdf", "docs/guide.pdf"],
+      ]);
+      expect(res.body.skipped_files.map((file: { name: string; reason: string }) => [file.name, file.reason])).toEqual([
+        ["docs/guide.pdf", "same-name"],
+      ]);
+    });
+
     it("reads the model again before keeping them, and keeps none another import filled its limit with meanwhile", async () => {
       const print = await addProfile();
       const limit = siteFilesLimitBytes(await getSiteFilesLimit());

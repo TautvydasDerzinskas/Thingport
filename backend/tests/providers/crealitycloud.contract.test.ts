@@ -1,8 +1,13 @@
+import fs from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { getCrealitycloudConnection, setUserCrealitycloudSession } from "../../src/providers/crealitycloud/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { checkImportStatus } from "../../src/services/importService";
+import { restoreMissingSiteFiles } from "../../src/services/siteFilesRestore";
+import { HttpError } from "../../src/utils/fileUtils";
 import {
   describeProfileExtras,
   describeProviderContract,
@@ -102,7 +107,10 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
         return json(loadFixture("crealitycloud", variant.profiles === "none" ? "no-profiles" : "profiles"));
       case "/v3/model/3mfDownload": {
         assertThat(signedIn, "a profile's file is signed for the signed-in user");
-        if (scenario === "rejected") return json(loadFixture("crealitycloud", "invalid-token"));
+        // "other-refused": the site turns the other profile's download down alone.
+        if (scenario === "rejected" || (scenario === "other-refused" && body.id === OTHER_PROFILE)) {
+          return json(loadFixture("crealitycloud", "invalid-token"));
+        }
         const signed = JSON.stringify(loadFixture("crealitycloud", "profile-download")).replace("{id}", body.id);
         const ext = body.id === OTHER_PROFILE ? PROFILE_EXT[scenario] : undefined;
         return json(JSON.parse(ext ? signed.replace(".3mf", ext) : signed));
@@ -227,6 +235,40 @@ describe("Creality Cloud specifics", () => {
     const [print] = await ctx.prints();
     expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
     expect((await keptSiteFiles(print.id)).map((row) => row.filename)).toEqual(["Fine.gcode"]);
+  });
+
+  it("keeps a profile's other files when a plate the model had untagged was its plate, and is tagged with it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-extras");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [print] = await ctx.prints();
+    // The profile's plate as an upload of the same file would be, untagged, and none of its other files kept.
+    await prisma.plate.updateMany({ where: { printId: print.id }, data: { sourceInstanceId: null } });
+    for (const row of await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } })) {
+      fs.rmSync(join(STORAGE, row.storagePath));
+      await prisma.printFile.delete({ where: { id: row.id } });
+    }
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+  });
+
+  it("stops a restore at a later profile the site turns down, keeping what the site said for a run of many", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-extras");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    expect(kept).toHaveLength(SITE_EXTRAS_KEPT.length);
+    for (const row of kept) fs.rmSync(join(STORAGE, row.storagePath));
+    ctx.stub("other-refused");
+    const outcome = await restoreMissingSiteFiles(ctx.userId, print.id);
+    expect(outcome.restored).toEqual([]);
+    expect(outcome.left.map((file) => [file.name, file.reason]).toSorted()).toEqual(
+      SITE_EXTRAS_KEPT.map((file) => [file.importedFrom, "fetch"]).toSorted(),
+    );
+    expect(outcome.refused).toBeInstanceOf(HttpError);
   });
 
   it("turns down a profile with nothing to print in it", async () => {

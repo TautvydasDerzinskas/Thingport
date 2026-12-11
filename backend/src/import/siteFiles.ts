@@ -78,6 +78,9 @@ export type OfferedFile = {
 export type ZipEntryOffer = Omit<OfferedFile, "url"> & {
   /** Its name as the zip stores it. */
   entry: string;
+  /** The name it's kept under where the provider names it apart from the zip (QIDI Maker's, after the model): `name`
+   *  stays where it was on the site, which a restore finds it by. */
+  keptAs?: string;
 };
 
 type Offer = OfferedFile | (ZipEntryOffer & { zip: string });
@@ -183,7 +186,7 @@ export function planSiteFiles(
     // A listed file goes where the model's files went, losing the folders they lost as far as it sits in them; a zip's
     // entries are placed so already (importService's otherZipEntries). Where it was on the site stays as it was.
     const folder = "zip" in file ? normalizeFolder(file.folder) : withoutLost(file.folder, lost);
-    const filename = keptFileName(normalizeFileName(file.name), folder);
+    const filename = keptFileName(normalizeFileName(("zip" in file && file.keptAs) || file.name), folder);
     const kind = file.holds ?? kindOfStored(filename);
     const skip = (reason: SkipReason) => skipped.push({ name: fromOf(file), reason, size: file.size ?? null });
     const key = `${folder ?? ""}/${filename}`.toLowerCase();
@@ -384,11 +387,13 @@ export class SiteFilesSession {
     return true;
   }
 
-  /** For a restore (`only`), whether every place it asks for is on offer already, so no more need be downloaded. */
+  /** For a restore (`only`), whether every place it asks for is on offer already, each at that very place, so no more
+   *  need be downloaded. One near it only (placesAsked) may be another's, which a later download could hold exactly. */
   get offersAll(): boolean {
     const { only } = this.options;
     if (!only) return false;
-    return new Set(placesAsked(only, this.offered.map(fromOf)).values()).size >= only.size;
+    const places = new Set(this.offered.map(fromOf));
+    return [...only].every((want) => places.has(want));
   }
 
   /** What the provider lists beside the model's files; the import decides what of it to keep. */

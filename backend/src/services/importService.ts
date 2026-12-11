@@ -20,7 +20,13 @@ import { parseMakerworldModelUrl } from "../providers/makerworld/api";
 import { openSourceGaps, type SourceGap } from "./sourceGaps";
 import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
 import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing, siteFilesAskable } from "./missingFilesService";
-import { placeStagedFileIn, stageSupportingFile, type StagedFile } from "./printFileService";
+import {
+  placeStagedFileIn,
+  printFileThere,
+  refillFileRowIn,
+  stageSupportingFile,
+  type StagedFile,
+} from "./printFileService";
 import { createLogger } from "../logger";
 import {
   disposeSiteFiles,
@@ -85,6 +91,7 @@ import {
 } from "./printCreation";
 import { availablePlateFilename, managedPlatePath, relocatePrintIn, saveThumbFromBytes } from "./printService";
 import { withModel } from "../modelFiles/lane";
+import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { fileState, type FileState } from "../modelFiles/storageFs";
 import { removePreviewImage } from "./previewImageService";
 
@@ -293,13 +300,21 @@ export async function applyProfileCovers(
   }
 }
 
+/** A profile brought to a model it's on: `profileAdded` when it came as another plate, `profileTagged` when a plate the
+ *  model had, untagged, was the profile's file byte for byte, and is now its plate. Neither when it was there already. */
+type ProfilePlateResult = ExistingImportedPrint & {
+  alreadyImported: boolean;
+  profileAdded?: boolean;
+  profileTagged?: boolean;
+};
+
 /** addProfilePlate, with the new profile told apart from the others by its name and picture. */
 async function addProfilePlateWithDetails(
   existing: ExistingImportedPrint,
   file: NewPlateInput,
   instanceId: string,
   details: ProfileDetails,
-): Promise<ExistingImportedPrint & { alreadyImported: boolean; profileAdded?: boolean }> {
+): Promise<ProfilePlateResult> {
   const naming = profilePlateNaming(existing.plates, file.filename, instanceId, details.titles);
   // The earlier profiles first, so the new file is placed under its own name once and never moved while its preview
   // renders. Only profiles' own plates are renamed, so the content match addProfilePlate makes on untagged ones holds.
@@ -493,12 +508,12 @@ async function addMakerworldProfileToPrint(
 }
 
 /** Adds a downloaded profile's file to an imported print as another plate, or, when an untagged plate has the same
- *  content, tags that one with the profile instead. Removes the temp file either way. */
+ *  content, tags that one with the profile instead (`profileTagged`). Removes the temp file either way. */
 async function addProfilePlate(
   existing: ExistingImportedPrint,
   file: NewPlateInput,
   instanceId: string,
-): Promise<ExistingImportedPrint & { alreadyImported: boolean; profileAdded?: boolean }> {
+): Promise<ProfilePlateResult> {
   const alreadyImported = { ...existing, alreadyImported: true };
   const tempPath = file.tempFilePath!;
   const printId = existing.print.id;
@@ -528,7 +543,7 @@ async function addProfilePlate(
       return "added";
     });
     if (outcome === "there") return alreadyImported;
-    if (outcome === "tagged") return { ...alreadyImported, plates: await platesOf(printId) };
+    if (outcome === "tagged") return { ...alreadyImported, plates: await platesOf(printId), profileTagged: true };
     return { ...existing, plates: await platesOf(printId), alreadyImported: false, profileAdded: true };
   } finally {
     if (fsSync.existsSync(tempPath)) await fs.rm(tempPath, { force: true }).catch(() => undefined);
@@ -753,18 +768,23 @@ async function siteZipFiles(
   let files = [...plates, ...sources];
   // A sliced 3MF is a plate but not a mesh (K3): a zip of those alone has none either.
   const meshed = plates.some((input) => ["mesh", "laser"].includes(kindOfStored(input.filename)));
-  if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
+  if (!meshed && noMesh && !profile) files = await noMeshZipFiles(zipPath, files, opened, origins);
   // A profile's zip: its first plate; the rest are offered with its other entries, its scripts too, as a provider
   // takes only the plate. Without a session to offer them, the scripts come with the plate, the model's. One with no
   // plate brings nothing, and its scripts with it.
   let kept: Set<string> | undefined;
   if (profile) {
-    // The zip's first plate, a sliced 3MF too, ahead of a G-code: the read again for CAD and sliced files reorders them.
-    const entryOf = (input: NewPlateInput) => origins.get(input.tempFilePath!);
-    const first = plates.find(profilePlate);
-    const plate =
-      (first && files.find((input) => entryOf(input) === entryOf(first) && profilePlate(input))) ??
-      files.find(profilePlate);
+    // The zip's first plate, a sliced 3MF too, else its first G-code, read for alone: never its CAD files, which come
+    // only as the site's other files, within the limit.
+    if (!plates.length) {
+      files.push(
+        ...(await filesFromZip(zipPath, SLICED_EXTS, 0, undefined, opened, origins).catch((err: unknown) => {
+          log.warn("couldn't read a profile's zip for its sliced files", { err });
+          return [];
+        })),
+      );
+    }
+    const plate = files.find(profilePlate);
     const scripts = session ? [] : files.filter((input) => isGeneratorScript(input.filename));
     const keep = plate ? [plate, ...scripts] : [];
     await remove(files.filter((input) => !keep.includes(input)));
@@ -798,10 +818,15 @@ async function siteZipFiles(
     return [];
   });
   if (!others.length) return { files, held: false };
+  // Kept under the names the provider gives, found again by the zip's own.
   const named = names(others.map((offer) => offer.name));
   session.offerZip(
     zipPath,
-    others.map((offer, at) => ({ ...offer, name: named[at] ?? offer.name, folder: joinFolders(folder, offer.folder) })),
+    others.map((offer, at) => ({
+      ...offer,
+      keptAs: named[at] ?? offer.name,
+      folder: joinFolders(folder, offer.folder),
+    })),
   );
   return { files, held: true };
 }
@@ -941,6 +966,9 @@ const readTwice = (filename: string) =>
 
 /** Of those, the ones a model stands on that aren't scripts. */
 const CAD_AND_SLICED_EXTS: ReadonlySet<string> = new Set([...extensionsOf("cad"), ...extensionsOf("sliced")]);
+
+/** A print profile's plate where its zip holds no mesh: a G-code. */
+const SLICED_EXTS: ReadonlySet<string> = new Set(extensionsOf("sliced"));
 
 /** The files a read of `exts` works its folders out over: a plate's and a script's always, so either read of one zip
  *  gives the same folders, and those it asks for. */
@@ -1177,6 +1205,35 @@ function cadBeside({ tempFilePath, filename, mime, folder, importedFrom }: NewPl
   };
 }
 
+/**
+ * CAD files a download brought, each stored into the missing entry it was kept as (cadBeside's place), whose id, name
+ * and folder stay. `whileBroken`: only while the model still needs its files, null when it doesn't (they came back
+ * another way while these were fetched). Answers how many went back. The caller removes the temp files.
+ */
+async function refillCadEntries(
+  userId: string,
+  printId: string,
+  cad: readonly NewPlateInput[],
+  { whileBroken = false } = {},
+): Promise<number | null> {
+  if (!cad.length) return 0;
+  return withModel(printId, "repair", async (lane) => {
+    if (whileBroken && !(await modelStillBroken(lane, userId, printId))) return null;
+    const rows = await prisma.printFile.findMany({
+      where: { printId, role: "SUPPORTING", importedFrom: { not: null } },
+    });
+    const filled = new Set<string>();
+    for (const input of cad) {
+      const at = cadBeside(input).importedFrom;
+      const row = rows.find((one) => one.importedFrom === at && !filled.has(one.id));
+      if (!row || row.storagePath === PENDING_STORAGE_PATH || (await printFileThere(row, "missing.look"))) continue;
+      await refillFileRowIn(lane, userId, printId, row, input.tempFilePath!, input.mime);
+      filled.add(row.id);
+    }
+    return filled.size;
+  });
+}
+
 /** A new print from a provider model whose files are downloaded: its metadata, author, category and gallery. Removes
  *  the temp files either way. */
 async function createSourcedPrint(
@@ -1311,19 +1368,35 @@ const IMPORT_KIT: PipelineKit = {
       ),
     ),
   async replaceFiles(existing, given, resolved, details) {
-    // A CAD file is never a plate: one a design with no mesh brought comes back with a restore, as for a sourced repair.
+    // A CAD file is never a plate: one a design with no mesh brought goes back into its entry beside the model, as a
+    // restore would put it, these sites' files coming only with Grab.
     const cad = given.filter((input) => kindOfStored(input.filename) === "cad");
-    await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
     const inputs = given.filter((input) => !cad.includes(input));
-    const replaced = await replaceModelFiles(existing.print.userId, existing.print.id, {
-      inputs: nameInputsApart(inputs, details.titles),
-      coverImageUrl: resolved?.meta.previewImageUrl ?? null,
-      galleryImages: resolved?.galleryImages ?? [],
-      profiles: details,
-    });
-    // Its files came back while these were being fetched, so there was nothing to put right.
-    if (!replaced) return { ...existing, alreadyImported: true };
-    return { ...replaced, author: existing.author, alreadyImported: false };
+    const { userId, id: printId } = existing.print;
+    try {
+      // A model with no plates stood on them alone.
+      if (!inputs.length && cad.length && !existing.plates.length) {
+        const refilled = await refillCadEntries(userId, printId, cad, { whileBroken: true });
+        if (refilled === null) return { ...existing, alreadyImported: true };
+        if (!refilled) throw new HttpError(400, "The source gave nothing to print");
+        return { ...existing, alreadyImported: false };
+      }
+      const replaced = await replaceModelFiles(userId, printId, {
+        inputs: nameInputsApart(inputs, details.titles),
+        coverImageUrl: resolved?.meta.previewImageUrl ?? null,
+        galleryImages: resolved?.galleryImages ?? [],
+        profiles: details,
+      });
+      // Its files came back while these were being fetched, so there was nothing to put right.
+      if (!replaced) return { ...existing, alreadyImported: true };
+      // Its plates or scripts are back, and the CAD files beside them with them. One that won't go back stays missing.
+      await refillCadEntries(userId, printId, cad).catch((error: unknown) =>
+        log.warn("couldn't put a repaired model's CAD files back", { print: printId, error }),
+      );
+      return { ...replaced, author: existing.author, alreadyImported: false };
+    } finally {
+      await Promise.all(cad.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+    }
   },
 };
 
@@ -1447,8 +1520,9 @@ async function addSourcedProfile(
     // Without its details the profile still comes in, only not named or pictured apart.
     model ??= await impl.resolveModel(externalId, auth).catch(() => null);
     const details = model ? profileDetailsOf(model.profiles ?? [], { names: profiles.namedAlike }) : {};
-    const result = await addProfilePlateWithDetails(existing, profile, wanted, details);
-    if (!result.profileAdded) return result;
+    const { profileTagged, ...result } = await addProfilePlateWithDetails(existing, profile, wanted, details);
+    // A profile new to the model brings its other files, a plate of its own tagged with it too.
+    if (!result.profileAdded && !profileTagged) return result;
     const skipped = await keepProfileSiteFiles(userId, printId, siteFiles, limit, model?.galleryImages ?? []);
     return skipped.length ? { ...result, skippedFiles: skipped } : result;
   } finally {
@@ -1514,7 +1588,13 @@ async function keepProfileSiteFiles(
       const now = siteFilesAskable(print.files, print.plates, new Set(), limitBytes);
       let room = Math.max(0, now.left);
       let count = now.count;
+      // A place on the site stands for the first file kept from it, renamed since or not: a restore finds a file by it.
+      const places = new Set(print.files.flatMap((row) => row.importedFrom ?? []));
       for (const [file, ready] of staged) {
+        if (places.has(file.importedFrom)) {
+          left.push({ name: file.importedFrom, reason: "same-name", size: file.size });
+          continue;
+        }
         if (count >= SITE_FILES_MAX_COUNT || ready.size > room) {
           left.push({ name: file.importedFrom, reason: "limit", size: file.size });
           continue;
@@ -1525,6 +1605,7 @@ async function keepProfileSiteFiles(
           importedFrom: file.importedFrom,
         });
         saved.add(file);
+        places.add(file.importedFrom);
         room -= ready.size;
         count++;
       }
@@ -1832,8 +1913,8 @@ export async function downloadLinkedModelFiles(
  * them the zip is downloaded again, which a site may count against the day's downloads, and the model files it brings
  * are let go, but for the wanted CAD files: a zip with no mesh brings those as model files. Each wanted file that isn't
  * kept is in `skipped`, "fetch" when the site no longer has it, and `blocked` says the site turned a request away for
- * coming too often, or challenged it, and `refused` what its signer threw otherwise. The caller removes the kept files'
- * temp files.
+ * coming too often, or challenged it, and `refused` what its signer threw otherwise, or the site said to one of the
+ * model's profiles asked for after the first. The caller removes the kept files' temp files.
  */
 export async function fetchSiteFilesAgain(
   userId: string,
@@ -1853,6 +1934,8 @@ export async function fetchSiteFilesAgain(
   let tempPath: string | null = null;
   const files: KeptSiteFile[] = [];
   const outside: SkippedFile[] = [];
+  // What the site said to a profile asked for after the first, which stopped the asking.
+  let profileRefused: unknown;
   try {
     if (impl) {
       const auth = await impl.requireAuth(userId, model.externalId);
@@ -1884,16 +1967,20 @@ export async function fetchSiteFilesAgain(
           throw await impl.mapError(userId, err, auth);
         }
         // Each other profile the model has, where its profiles bring files, until every file asked for is on offer.
-        // One that won't come ends the asking: what the others brought is restored, the rest left missing.
+        // One that won't come ends the asking: what the others brought is restored, the rest left missing, and what
+        // the site said stops a run of many models as a refusal of one of its files does. One it no longer lists is
+        // passed over, as a later one may still hold what's asked.
         const profileFiles = SITE_FILES_FROM_PROFILES.has(model.provider) ? impl.profiles : undefined;
         for (const profileId of profileFiles ? profiles.slice(1) : []) {
           if (session.offersAll || !profileFiles) break;
-          const more = await profileFiles.download(target, resolved, profileId, auth, kit).catch((err: unknown) => {
+          try {
+            const more = await profileFiles.download(target, resolved, profileId, auth, kit);
+            if (more) downloaded.push(more);
+          } catch (err) {
             log.warn("couldn't download a profile again for its files", { provider: model.provider, err });
-            return undefined;
-          });
-          if (more === undefined) break;
-          if (more) downloaded.push(more);
+            profileRefused = await impl.mapError(userId, err, auth).catch(() => err);
+            break;
+          }
         }
       }
       // As the import placed them, so a CAD file is found where it was.
@@ -1942,7 +2029,7 @@ export async function fetchSiteFilesAgain(
       files,
       skipped: [...skipped, ...gone.map((name) => ({ name, reason: "fetch" as const }))],
       blocked: kept.blocked,
-      refused: kept.refused,
+      refused: kept.refused ?? profileRefused,
     };
   } catch (err) {
     await disposeSiteFiles(files);
