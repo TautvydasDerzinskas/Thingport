@@ -1,7 +1,25 @@
-import { vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { prisma } from "../../src/db";
 import { getSnapmakerConnection, setUserSnapmakerToken } from "../../src/providers/snapmaker/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { binary, json, loadFixture, threeMf, stl, type FetchHandler } from "./support";
+import {
+  describeProfileExtras,
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
+import {
+  binary,
+  expectStatus,
+  json,
+  loadFixture,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
+  threeMf,
+  stl,
+  zip,
+  type FetchHandler,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -31,14 +49,57 @@ function token() {
   };
 }
 
+const DOCS = "https://cdn-model.snapmaker.com/snapmaker/model-doc/20261130/183998";
+
+/** The model's details: "documents" adds two its designer added, "bare-extras" takes its profiles away. */
+function detailFor(scenario: string): Record<string, unknown> {
+  const detail = loadFixture("snapmaker", "model-detail");
+  if (scenario === "documents") {
+    detail.data.documents = [
+      { name: "Assembly guide.pdf", url: `${DOCS}/e237c60c3dabd1eb.pdf` },
+      { name: "step 2.png", url: `${DOCS}/a2f122bcd921f5ac.png` },
+    ];
+  }
+  if (scenario === "bare-extras") detail.data.printProfiles = [];
+  return detail;
+}
+
+/** Its downloads: "profile-extras" signs profile 502's as a zip of its 3MF and SITE_EXTRAS, "bare-extras" the model's
+ *  own file as a zip of it and them. */
+function downloadsFor(scenario: string): Record<string, unknown> {
+  const downloads = loadFixture("snapmaker", "model-download");
+  if (scenario === "profile-extras") {
+    const [, remix] = downloads.data.printProfiles;
+    remix.fileName = "502.zip";
+    remix.downloadUrl = remix.downloadUrl.replace("remix.3mf", "remix.zip");
+  }
+  if (scenario === "bare-extras") {
+    const [own] = downloads.data.modelFiles;
+    own.fileName = "princess.zip";
+    own.downloadUrl = own.downloadUrl.replace("princess.stl", "princess.zip");
+  }
+  return downloads;
+}
+
 function handlerFor(scenario: string): FetchHandler {
   return async ({ url }) => {
     const full = `${url.origin}${url.pathname}`;
     if (full === `${API}/model/detail/${MODEL_ID}`) {
-      return json(loadFixture("snapmaker", scenario === "missing" ? "model-missing" : "model-detail"));
+      return json(scenario === "missing" ? loadFixture("snapmaker", "model-missing") : detailFor(scenario));
     }
     if (full === `${API}/model/download/${MODEL_ID}`) {
-      return json(loadFixture("snapmaker", scenario === "rejected" ? "unauthorized" : "model-download"));
+      return json(scenario === "rejected" ? loadFixture("snapmaker", "unauthorized") : downloadsFor(scenario));
+    }
+    if (url.hostname === "cdn-model.snapmaker.com" && url.pathname.includes("/model-doc/")) {
+      return url.pathname.endsWith(".pdf")
+        ? binary(Buffer.from("%PDF-1.4\n% assembly guide\n"), "application/pdf")
+        : binary(Buffer.from("not quite a png, step 2"), "image/png");
+    }
+    if (url.hostname === "models.snapmaker.com" && url.pathname.endsWith(".zip")) {
+      const own = url.pathname.endsWith("princess.zip")
+        ? { "princess.stl": stl("princess") }
+        : { "502.3mf": await threeMf(url.pathname) };
+      return binary(await zip(`snapmaker:${url.pathname}`, { ...own, ...SITE_EXTRAS }));
     }
     if (full === `${API}/model/like/my`) return json(loadFixture("snapmaker", "likes"));
     if (url.hostname === "models.snapmaker.com") {
@@ -100,4 +161,34 @@ const spec: ProviderContractSpec = {
   },
 };
 
-describeProviderContract(spec);
+const ctx = describeProviderContract(spec);
+
+describeProfileExtras(ctx);
+
+describe("Snapmaker Space specifics", () => {
+  it("keeps the documents its designer added, whichever way it's imported, and gives them back", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("documents");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: "Assembly guide.pdf", folder: null, role: "SUPPORTING", importedFrom: "Assembly guide.pdf" },
+      { filename: "step 2.png", folder: null, role: "SUPPORTING", importedFrom: "step 2.png" },
+    ]);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("keeps what a model without profiles zips beside its files, and gives it back", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("bare-extras");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+    expect(plates.map((plate) => [plate.filename, plate.sourceInstanceId])).toEqual([["princess.stl", null]]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+});

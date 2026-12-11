@@ -362,10 +362,16 @@ export class SiteFilesSession {
 
   /** `only`: where on the site the files to keep were (PrintFile.importedFrom), for a restore of a model's missing ones;
    *  any other file offered is passed over without a word. `own`: which of those are the model's own (OfferedFile.own),
-   *  whichever way the site offers them. */
+   *  whichever way the site offers them. `keeping`: what the model keeps of its site's files already, for one that's
+   *  there (a profile added to it), taken from the limit and the count it keeps. */
   constructor(
     readonly limitBytes: number,
-    private readonly options: { catalogue?: boolean; only?: ReadonlySet<string>; own?: ReadonlySet<string> } = {},
+    private readonly options: {
+      catalogue?: boolean;
+      only?: ReadonlySet<string>;
+      own?: ReadonlySet<string>;
+      keeping?: { bytes: number; count: number };
+    } = {},
   ) {}
 
   /** Takes `bytes` from the limit for a site file kept some other way (a restore's CAD file that came out of the zip
@@ -376,6 +382,13 @@ export class SiteFilesSession {
     this.reserved += bytes;
     this.reservedCount++;
     return true;
+  }
+
+  /** For a restore (`only`), whether every place it asks for is on offer already, so no more need be downloaded. */
+  get offersAll(): boolean {
+    const { only } = this.options;
+    if (!only) return false;
+    return new Set(placesAsked(only, this.offered.map(fromOf)).values()).size >= only.size;
   }
 
   /** What the provider lists beside the model's files; the import decides what of it to keep. */
@@ -411,7 +424,10 @@ export class SiteFilesSession {
     gallery?: readonly { url: string; filename: string }[];
     lost?: readonly string[];
   } = {}): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean; refused?: unknown }> {
-    const budget = new SiteFilesBudget(Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved));
+    const keeping = this.options.keeping ?? { bytes: 0, count: 0 };
+    const budget = new SiteFilesBudget(
+      Math.max(0, Math.min(this.limitBytes, IMPORT_MAX_BYTES) - this.reserved - keeping.bytes),
+    );
     let downloadLeft = budget.limit * SITE_FILES_DOWNLOAD_FACTOR;
     const takenNames = new Set(
       taken.map((file) => `${normalizeFolder(file.folder) ?? ""}/${normalizeFileName(file.filename)}`.toLowerCase()),
@@ -432,8 +448,8 @@ export class SiteFilesSession {
     const off = this.limitBytes <= 0;
     const { fetch, skipped } = planSiteFiles(offered, budget, { catalogue, taken: takenNames, lost, off });
     const files: KeptSiteFile[] = [];
-    // The site's files kept, those kept some other way among them: the model's own aren't counted.
-    let counted = this.reservedCount;
+    // The site's files kept, those kept some other way and those the model has among them: its own aren't counted.
+    let counted = this.reservedCount + keeping.count;
     const deadline = Date.now() + IMPORT_EXTRAS_TOTAL_MS;
     let galleryHashes: Promise<{ hashes: Set<string>; blocked: boolean }> | null = null;
     // Once the site turns a request away for coming too often, or challenges it, nothing more is asked of it.

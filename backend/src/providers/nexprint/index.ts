@@ -16,7 +16,6 @@ import {
   fetchNexprintProfileFile,
   isNexprintFileHost,
   NexprintAuthError,
-  type NexprintFile,
   type NexprintModelResolution,
   nexprintModelUrl,
   parseNexprintModelUrl,
@@ -33,10 +32,7 @@ import { detailsOf } from "../details";
 const SESSION_CODE = MANIFESTS.nexprint.errorCodes.session;
 const BLOCKED =
   "NexPrint blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
-
-function downloadFile(file: NexprintFile, kit: ImportKit): Promise<NewPlateInput[] | null> {
-  return kit.downloadSignedFile(file, isNexprintFileHost, BLOCKED);
-}
+const FILE_FAILED = "NexPrint didn't hand over one of this model's files. Try the import again in a while.";
 
 /** Downloads one print profile's 3MF, tagged with the profile; null when the model has no such profile. */
 async function downloadProfile(
@@ -48,9 +44,10 @@ async function downloadProfile(
   const profile = resolved.profiles.find((p) => p.id === profileId);
   const file = profile ? await fetchNexprintProfileFile(profile, token) : null;
   if (!file) return null;
-  const inputs = await downloadFile(file, kit);
+  // The rest of what it unpacks to is offered as the model's other files.
+  const inputs = await kit.downloadSignedFile(file, isNexprintFileHost, BLOCKED, { others: true, profile: true });
   if (!inputs?.length) throw new HttpError(400, "Couldn't download this print profile from NexPrint. Try again later.");
-  // A profile is one 3MF; anything else it unpacked to is dropped.
+  // A profile brings its one plate: a script beside it isn't the profile's.
   await Promise.all(inputs.slice(1).map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
   return { ...inputs[0], sourceInstanceId: profileId };
 }
@@ -84,9 +81,10 @@ export const nexprintImport: SourcedImport<string, NexprintModelResolution> = {
         if (profile) downloaded.push(profile);
       }
       if (!downloaded.length) {
-        for (const file of await fetchNexprintModelFiles(resolved, token)) {
-          downloaded.push(...((await downloadFile(file, kit)) ?? []));
-        }
+        const files = await fetchNexprintModelFiles(resolved, token);
+        downloaded.push(
+          ...(await kit.downloadListedFiles(files, isNexprintFileHost, { blocked: BLOCKED, failed: FILE_FAILED })),
+        );
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));

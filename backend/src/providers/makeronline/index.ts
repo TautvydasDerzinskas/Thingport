@@ -41,50 +41,38 @@ const NEEDS_GRAB =
   "MakerOnline only gives its files to its own pages: import it with Thingport Grab on makeronline.com.";
 const BLOCKED =
   "MakerOnline blocked the file download (rate limit). This usually clears after a while -- wait, then try again.";
+const RAN_OUT =
+  "Couldn't download this model's files from MakerOnline: the signed links may have run out. Try again from its page.";
 
-/** MakerOnline's files as Grab signed them: a profile's 3MF tagged with the profile, a model's own files untagged.
- *  Throws once nothing came down, since the signed links run out quickly. */
+/** MakerOnline's files as Grab signed them: a profile's plate, a G-code one too, tagged with the profile, with the
+ *  scripts beside it untagged, so they go to the model rather than being taken for another of its plates; a model's own
+ *  files as the kit takes a site's listed files (K3: CAD and sliced files where no mesh came). One that doesn't come
+ *  fails the import, since the signed links run out quickly. */
 async function downloadFiles(
   files: NonNullable<ImportRequestBody["resolved_files"]>,
   kit: ImportKit,
 ): Promise<NewPlateInput[]> {
   const downloaded: NewPlateInput[] = [];
+  const own = files.filter((file) => !file.profile_id);
   try {
+    // In the order they came, the model's own taken together where the first of them is.
     for (const file of files) {
-      const inputs = (await kit.downloadSignedFile(file, isMakeronlineFileHost, BLOCKED)) ?? [];
       if (!file.profile_id) {
-        downloaded.push(...inputs);
+        if (file !== own[0]) continue;
+        downloaded.push(
+          ...(await kit.downloadListedFiles(own, isMakeronlineFileHost, { blocked: BLOCKED, failed: RAN_OUT })),
+        );
         continue;
       }
-      // A profile is one model file; the rest of what it unpacked to is dropped, bar the script the model was
-      // generated from, which the pipeline keeps beside the model as a supporting file. Picked by what it is
-      // rather than by coming first: a zip of nothing but generator scripts would otherwise put a .scad in as
-      // the plate, and a script holds no shape to print.
-      const plate = inputs.find((input) => kit.isModelFile(input.filename));
-      // Worth downloading but never a plate: the script is the only file the pipeline describes that way.
-      const scripts = inputs.filter(
-        (input) => kit.isImportableFile(input.filename) && !kit.isModelFile(input.filename),
-      );
-      const kept = new Set<NewPlateInput>(plate ? [plate, ...scripts] : scripts);
-      await Promise.all(
-        inputs
-          .filter((input) => !kept.has(input))
-          .map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)),
-      );
-      if (plate) downloaded.push({ ...plate, sourceInstanceId: file.profile_id });
-      // Untagged, so it goes to the model rather than being taken for another of this profile's plates.
-      downloaded.push(...scripts);
+      const [plate, ...scripts] =
+        (await kit.downloadSignedFile(file, isMakeronlineFileHost, BLOCKED, { profile: true })) ?? [];
+      if (plate) downloaded.push({ ...plate, sourceInstanceId: file.profile_id }, ...scripts);
     }
   } catch (err) {
     await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
     throw err;
   }
-  if (!downloaded.length) {
-    throw new HttpError(
-      400,
-      "Couldn't download this model's files from MakerOnline: the signed links may have run out. Try again from its page.",
-    );
-  }
+  if (!downloaded.length) throw new HttpError(400, RAN_OUT);
   return downloaded;
 }
 

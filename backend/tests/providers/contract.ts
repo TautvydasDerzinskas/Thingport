@@ -2,7 +2,9 @@
    the tests are generated from a provider's spec, so which assertions run, skip or differ is the spec's, by design. */
 import fs from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { SiteFilesSession } from "../../src/import/siteFiles";
+import { withModel } from "../../src/modelFiles/lane";
 import request from "supertest";
 import { createApp } from "../../src/app";
 import { STORAGE } from "../../src/config";
@@ -10,7 +12,8 @@ import { prisma } from "../../src/db";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { currentModelRepairRun, modelRepairRunSettled } from "../../src/services/modelRepairService";
 import { setProviderEnabled } from "../../src/services/providerSettingsService";
-import { expectStatus, type FetchHandler, type FetchStub, installFetch } from "./support";
+import { getSiteFilesLimit, siteFilesLimitBytes } from "../../src/services/settingsService";
+import { expectStatus, type FetchHandler, type FetchStub, installFetch, SITE_EXTRAS_KEPT } from "./support";
 
 // The provider contract suite (docs/PROVIDER_DEVELOPMENT.md). `describeProviderContract(spec)` pins what an
 // import from one provider does, end to end through the HTTP routes, with the provider's answers stubbed from the
@@ -202,6 +205,102 @@ export async function expectSiteFilesRestored(ctx: ContractContext, printId: str
     expect([now.filename, now.folder, fs.readFileSync(at(now))]).toEqual([row.filename, row.folder, bytes.get(row.id)]);
   }
   expect(res.body.print.supporting_files.filter((file: { missing?: boolean }) => file.missing)).toEqual([]);
+}
+
+/**
+ * For a site whose print profiles keep what their zip holds beside the plate: its "profile-extras" scenario serves the
+ * profile its re-import names (`spec.reimport.profile`) as a zip of that profile's plate and SITE_EXTRAS, and every
+ * other file as in "ok". Pins that a profile added to a model keeps them as supporting files and gives them back on a
+ * restore, which asks the model's first profile, then the one that brought them; and that one added to a model already
+ * keeping the admin's limit of its site's files keeps none.
+ */
+export function describeProfileExtras(ctx: ContractContext): void {
+  const { spec } = ctx;
+  const profile = spec.reimport.profile!;
+  const addProfile = async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-extras");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    return print;
+  };
+
+  describe(`${spec.name}: a profile's other files`, () => {
+    it("keeps what a profile added to a model holds beside its plate, and gives it back", async () => {
+      const print = await addProfile();
+      const res = await ctx.importUrl(profile.url, profile.body?.());
+      expectStatus(res, 200);
+      expect(res.body.import_outcome).toBe("profile_added");
+      expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+      await expectSiteFilesRestored(ctx, print.id);
+    });
+
+    it("keeps none of them on a model that keeps the limit's worth of its site's files", async () => {
+      const print = await addProfile();
+      // As much as the limit allows, kept from the site before.
+      await prisma.printFile.create({
+        data: {
+          printId: print.id,
+          role: "SUPPORTING",
+          filename: "kept.bin",
+          mime: "application/octet-stream",
+          storagePath: `contract-${print.id}/kept.bin`,
+          size: siteFilesLimitBytes(await getSiteFilesLimit()),
+          importedFrom: "kept.bin",
+        },
+      });
+      const res = await ctx.importUrl(profile.url, profile.body?.());
+      expectStatus(res, 200);
+      expect(res.body.import_outcome).toBe("profile_added");
+      expect((await keptSiteFiles(print.id)).map((row) => row.filename)).toEqual(["kept.bin"]);
+      expect(res.body.skipped_files.map((file: { reason: string }) => file.reason)).toEqual([
+        "limit",
+        "limit",
+        "limit",
+      ]);
+    });
+
+    it("reads the model again before keeping them, and keeps none another import filled its limit with meanwhile", async () => {
+      const print = await addProfile();
+      const limit = siteFilesLimitBytes(await getSiteFilesLimit());
+      // Another import keeps the limit's worth of the site's files while this one fetched the profile's.
+      const collect = SiteFilesSession.prototype.collect;
+      const spy = vi.spyOn(SiteFilesSession.prototype, "collect").mockImplementation(async function (
+        this: SiteFilesSession,
+        ...args: Parameters<SiteFilesSession["collect"]>
+      ) {
+        const kept = await collect.apply(this, args);
+        // In the model's turn, as the other import's would be.
+        await withModel(print.id, "test-meanwhile", () =>
+          prisma.printFile.create({
+            data: {
+              printId: print.id,
+              role: "SUPPORTING",
+              filename: "meanwhile.bin",
+              mime: "application/octet-stream",
+              storagePath: `contract-${print.id}/meanwhile.bin`,
+              size: limit,
+              importedFrom: "meanwhile.bin",
+            },
+          }),
+        );
+        return kept;
+      });
+      try {
+        const res = await ctx.importUrl(profile.url, profile.body?.());
+        expectStatus(res, 200);
+        expect(res.body.import_outcome).toBe("profile_added");
+        expect((await keptSiteFiles(print.id)).map((row) => row.filename)).toEqual(["meanwhile.bin"]);
+        expect(res.body.skipped_files.map((file: { reason: string }) => file.reason)).toEqual([
+          "limit",
+          "limit",
+          "limit",
+        ]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
 }
 
 export function describeProviderContract(spec: ProviderContractSpec): ContractContext {

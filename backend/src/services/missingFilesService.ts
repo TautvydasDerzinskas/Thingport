@@ -131,24 +131,24 @@ type SiteFileRow = Pick<PrintFile, "id" | "filename" | "role" | "importedFrom" |
 /**
  * Which of a model's missing site files a restore asks for (siteFilesRestore.ts): the CAD files a design with no mesh or
  * laser plate brought, its `own`, whatever the limit (K3); the rest only while the model keeps less of its site's files
- * than the admin's limit (`fits`), with `left` of it to fill.
+ * than the admin's limit (`fits`), with `left` of it to fill; `count`, how many of them it keeps.
  */
 export function siteFilesAskable(
   files: readonly SiteFileRow[],
   plates: readonly { filename: string }[],
   missing: ReadonlySet<string>,
   limitBytes: number,
-): { own: Set<string>; fits: boolean; left: number } {
+): { own: Set<string>; fits: boolean; left: number; count: number } {
   const meshPlate = plates.some((plate) => ["mesh", "laser"].includes(kindOfStored(plate.filename)));
   const own = new Set(
     meshPlate ? [] : files.filter((row) => kindOfStored(row.filename) === "cad").map((row) => row.id),
   );
   // What the model keeps of its site's files counts against the limit, as it did when it was imported.
-  const keeping = files
-    .filter((row) => row.role === "SUPPORTING" && row.importedFrom !== null && !missing.has(row.id) && !own.has(row.id))
-    .reduce((sum, row) => sum + row.size, 0);
-  const left = limitBytes - keeping;
-  return { own, fits: limitBytes > 0 && left > 0, left };
+  const kept = files.filter(
+    (row) => row.role === "SUPPORTING" && row.importedFrom !== null && !missing.has(row.id) && !own.has(row.id),
+  );
+  const left = limitBytes - kept.reduce((sum, row) => sum + row.size, 0);
+  return { own, fits: limitBytes > 0 && left > 0, left, count: kept.length };
 }
 
 type LookedAt = Pick<PrintFile, "id" | "role" | "storagePath">;

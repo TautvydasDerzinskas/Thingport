@@ -3,8 +3,26 @@ import { prisma } from "../../src/db";
 import { getCrealitycloudConnection, setUserCrealitycloudSession } from "../../src/providers/crealitycloud/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { checkImportStatus } from "../../src/services/importService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { binary, json, loadFixture, stl, threeMf, type FetchHandler, expectStatus, assertThat } from "./support";
+import {
+  describeProfileExtras,
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
+import {
+  binary,
+  json,
+  loadFixture,
+  stl,
+  threeMf,
+  type FetchHandler,
+  expectStatus,
+  assertThat,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
+  zip,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -34,6 +52,12 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname.endsWith(".aliyuncs.com")) {
       const name = url.pathname.split("/").pop()!;
+      // "profile-extras" signs the other profile's file as a zip, and "bare-extras" the model's first file, each of it
+      // and SITE_EXTRAS.
+      if (name.endsWith(".zip")) {
+        const own = name === "fidget.zip" ? { "fidget.stl": stl(name) } : { "Fine.3mf": await threeMf(name) };
+        return binary(await zip(`crealitycloud:${name}`, { ...own, ...SITE_EXTRAS }));
+      }
       return binary(name.endsWith(".stl") ? stl(name) : await threeMf(name));
     }
     if (!url.pathname.startsWith(API)) return undefined;
@@ -52,14 +76,25 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
       case "/v3/model/3mfDownload": {
         assertThat(signedIn, "a profile's file is signed for the signed-in user");
         if (scenario === "rejected") return json(loadFixture("crealitycloud", "invalid-token"));
+        const signed = JSON.stringify(loadFixture("crealitycloud", "profile-download")).replace("{id}", body.id);
         return json(
-          JSON.parse(JSON.stringify(loadFixture("crealitycloud", "profile-download")).replace("{id}", body.id)),
+          JSON.parse(
+            scenario === "profile-extras" && body.id === OTHER_PROFILE ? signed.replace(".3mf", ".zip") : signed,
+          ),
         );
       }
       case "/v3/model/memberDownload":
         assertThat(signedIn, "the model's files are signed for the signed-in user");
         if (scenario === "rejected") return json(loadFixture("crealitycloud", "invalid-token"));
-        return json(loadFixture("crealitycloud", variant.files === "missing" ? "model-missing" : "model-files"));
+        if (variant.files === "missing") return json(loadFixture("crealitycloud", "model-missing"));
+        return json(
+          JSON.parse(
+            JSON.stringify(loadFixture("crealitycloud", "model-files")).replace(
+              "models/fidget.stl",
+              scenario === "bare-extras" ? "models/fidget.zip" : "models/fidget.stl",
+            ),
+          ),
+        );
       case "/v2/thematic/detail":
         return json(loadFixture("crealitycloud", scenario === "gone" ? "model-missing" : "collection-info"));
       case "/v3/collection/listCollFolderModel":
@@ -120,7 +155,22 @@ const spec: ProviderContractSpec = {
 
 const ctx = describeProviderContract(spec);
 
+describeProfileExtras(ctx);
+
 describe("Creality Cloud specifics", () => {
+  it("keeps what a model without profiles zips beside its files, and gives it back", async () => {
+    await spec.connect(ctx.userId);
+    ctx.install(handlerFor("bare-extras", { profiles: "none" }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["fidget.stl", "fidget base.stl"]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
   // importService.ts importCrealitycloudModel: "A link by id is kept under the model's alias, the id the site's own links
   // have."
   describe("alias re-key", () => {

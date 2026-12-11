@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { isProviderId, MANIFESTS, manifestOf, parseModelUrl, type ProviderId } from "../providers/index.generated";
 import { identifySourceModel } from "../sources/sourceUrls";
 import { PROFILE_PROVIDERS, PROVIDERS, withLinkAuth } from "../providers/registry";
-import type { PipelineKit, ResolvedModel, SourcedImport } from "../providers/types";
+import type { ImportKit, ListedSiteFile, PipelineKit, ResolvedModel, SourcedImport } from "../providers/types";
 import fsSync from "node:fs";
 import path from "node:path";
 import { PARAMETRIC_SOURCE_EXTS, IMPORT_MAX_BYTES } from "../config";
@@ -19,11 +19,13 @@ import { type MakerworldProfileRef } from "../providers/makerworld/pageData";
 import { parseMakerworldModelUrl } from "../providers/makerworld/api";
 import { openSourceGaps, type SourceGap } from "./sourceGaps";
 import { modelStillBroken, replaceModelPlates } from "./modelFilesReplace";
-import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing } from "./missingFilesService";
+import { filesStoodOn, KEPT_FILE_SELECT, modelFilesMissing, siteFilesAskable } from "./missingFilesService";
+import { saveFileFromTempIn } from "./printFileService";
 import { createLogger } from "../logger";
 import {
   disposeSiteFiles,
   placesAsked,
+  SITE_FILES_MAX_COUNT,
   SiteFilesSession,
   type KeptSiteFile,
   type OfferedFile,
@@ -64,6 +66,8 @@ import {
   sharedTopLevels,
   withoutSharedTop,
   withoutTopLevels,
+  firstAtEachPlace,
+  siteFilePlace,
 } from "../utils/fileFolder";
 import { enqueueAiDescription } from "./aiDescriptionService";
 import { importedLicenseData } from "./licenseService";
@@ -709,8 +713,17 @@ async function platesAndSourcesFromZip(
 
 /** Where a provider puts what a zip gives it: in `folder`, under the names `names` gives the ones the zip has. `noMesh`:
  *  a zip with no mesh or laser file in it brings its CAD and sliced files as the model's own (SITE_FILES_COVERAGE says
- *  which providers ask), and its scripts the folders that gives them. */
-type SiteZipPlacing = { folder?: string | null; names?: (names: string[]) => string[]; noMesh?: boolean };
+ *  which providers ask), and its scripts the folders that gives them. `profile`: it's a print profile's, whose first
+ *  plate, a G-code one too, is the profile and comes with the zip's scripts; everything else is the site's other files. */
+type SiteZipPlacing = {
+  folder?: string | null;
+  names?: (names: string[]) => string[];
+  noMesh?: boolean;
+  profile?: boolean;
+};
+
+/** A profile's plate: a model, laser or sliced file, never a script or a CAD file. */
+const profilePlate = (input: NewPlateInput) => ["mesh", "laser", "sliced"].includes(kindOfStored(input.filename));
 
 /**
  * A site's zip, opened (the import's zip path): its plates and scripts as the model's files. With `noMesh`, a zip with
@@ -722,7 +735,12 @@ type SiteZipPlacing = { folder?: string | null; names?: (names: string[]) => str
 async function siteZipFiles(
   zipPath: string,
   session?: SiteFilesSession,
-  { folder = null, names = (each) => each, noMesh = session !== undefined }: SiteZipPlacing = {},
+  {
+    folder = null,
+    names = (each) => each,
+    profile = false,
+    noMesh = session !== undefined || profile,
+  }: SiteZipPlacing = {},
 ): Promise<{ files: NewPlateInput[]; held: boolean }> {
   // The zips inside it that gave up files: the design's, never offered again as files of their own.
   const opened = new Set<string>();
@@ -735,7 +753,18 @@ async function siteZipFiles(
   // A sliced 3MF is a plate but not a mesh (K3): a zip of those alone has none either.
   const meshed = plates.some((input) => ["mesh", "laser"].includes(kindOfStored(input.filename)));
   if (!meshed && noMesh) files = await noMeshZipFiles(zipPath, files, opened, origins);
-  if (!session) {
+  // A profile's zip: its first plate and the scripts, which belong to the model; the rest are offered with its other
+  // entries. One with no plate brings nothing, and its scripts with it.
+  let kept: Set<string> | undefined;
+  if (profile) {
+    const plate = files.find(profilePlate);
+    const keep = plate ? [plate, ...files.filter((input) => isGeneratorScript(input.filename))] : [];
+    await remove(files.filter((input) => !keep.includes(input)));
+    files = keep;
+    kept = new Set(keep.map((input) => origins.get(input.tempFilePath!) ?? ""));
+  }
+  // A profile's are what it keeps already.
+  if (!session && !profile) {
     // A repair stores scripts into their rows and plates in place of the old; its other sliced files aren't asked of
     // it here. Plates by what they are, as a zip of sliced 3MFs alone reads them again over its CAD files' folders, as
     // its import did. A no-mesh zip's CAD files go with them, so a caller that places what came over all of it
@@ -750,9 +779,9 @@ async function siteZipFiles(
     return { files: taken, held: false };
   }
   // A zip that gave up nothing is the caller's to judge, and a zip that can't be listed again offers nothing more.
-  if (!files.length) return { files, held: false };
+  if (!session || !files.length) return { files, held: false };
   const own = meshed ? ZIP_FOLDER_EXTS : foldersOver(NO_MESH_ZIP_EXTS);
-  const others = await otherZipEntries(zipPath, own, opened).catch((err: unknown) => {
+  const others = await otherZipEntries(zipPath, own, opened, kept).catch((err: unknown) => {
     log.warn("couldn't list a site zip's other files", { err });
     return [];
   });
@@ -819,13 +848,15 @@ async function noMeshZipFiles(
 
 /**
  * A zip's entries that aren't the model's own (`own`, by extension, or one of the zips inside it the model's files came
- * out of, `opened`), offered as the site's other files. Each loses as many of the top levels the model's own files all
+ * out of, `opened`), offered as the site's other files. Given `kept`, the entries a profile's zip keeps, only those of
+ * an `own` extension are the model's: its other plates are offered too, though `own` still places them. Each loses as many of the top levels the model's own files all
  * lost as it sits in: "Benchy/README.md" beside "Benchy/STL/a.stl" is "README.md".
  */
 async function otherZipEntries(
   zipPath: string,
   own: ReadonlySet<string>,
   opened: ReadonlySet<string>,
+  kept?: ReadonlySet<string>,
 ): Promise<ZipEntryOffer[]> {
   const partsOf = (name: string) => name.replace(/\\/g, "/").split("/").filter(Boolean);
   const entries = (await listArchiveEntries(zipPath)).filter((entry) => !entry.isDirectory && !isJunk(entry.name));
@@ -840,7 +871,8 @@ async function otherZipEntries(
   const offers: ZipEntryOffer[] = [];
   for (const entry of entries) {
     const parts = partsOf(entry.name);
-    if (!parts.length || own.has(entryExtension(parts.at(-1)!)) || opened.has(entry.name)) continue;
+    if (!parts.length || opened.has(entry.name)) continue;
+    if (own.has(entryExtension(parts.at(-1)!)) && (!kept || kept.has(entry.name))) continue;
     // As kept, so a folder named with two spaces in a row matches the one the model's files lost.
     const levels = parts.slice(0, -1).flatMap((level) => folderLevels(normalizeFolder(level)));
     let lost = 0;
@@ -1029,8 +1061,80 @@ async function downloadSignedFile(
   // A site that lists a model's files one by one -- Thingiverse's customizable models, Printables' sources --
   // offers the script as a file of its own rather than inside a zip.
   if (MULTI_FILE_PLATE_EXTS.has(ext) || PARAMETRIC_SOURCE_EXTS.has(ext)) return [result.input];
+  // A profile of a G-code alone: that's its plate (K3).
+  if (options.profile && kindOfStored(result.input.filename) === "sliced") return [result.input];
   await fs.rm(result.input.tempFilePath!, { force: true }).catch(() => undefined);
   return [];
+}
+
+/** A model's own files as its site lists them, by links signed for them (ImportKit.downloadListedFiles). One on another
+ *  host than the site's is passed over; with `session`, the rest of what's listed and what its zips hold is offered. */
+async function downloadListedFiles(
+  files: readonly ListedSiteFile[],
+  isFileHost: (hostname: string) => boolean,
+  { blocked, failed }: { blocked: string; failed: string },
+  session?: SiteFilesSession,
+): Promise<NewPlateInput[]> {
+  const onHost = (file: ListedSiteFile) => {
+    try {
+      return isFileHost(new URL(file.url).hostname);
+    } catch {
+      return false;
+    }
+  };
+  const listed = files.filter((file) => !isJunk(normalizeFileName(file.name)) && onHost(file));
+  const isZip = (file: ListedSiteFile) => isOpenedArchiveName(normalizeFileName(file.name));
+  const design = listed.filter((file) => IMPORT_KIT.isImportableFile(file.name) || isZip(file));
+  const downloaded: NewPlateInput[] = [];
+  try {
+    for (const file of design) {
+      const got = await downloadSignedFile(file, isFileHost, blocked, session, { folder: file.folder });
+      // One that doesn't come fails the import, rather than leave the model in the library without it, looking whole.
+      if (got === null) throw new HttpError(502, failed);
+      for (const input of got) downloaded.push({ ...input, folder: joinFolders(file.folder, input.folder) });
+    }
+    // With no mesh or laser file of its design, a zip's included, the model stands on its CAD and sliced files (K3).
+    const meshed = downloaded.some((input) => IMPORT_KIT.isMeshFile(input.filename));
+    const standing = meshed
+      ? []
+      : firstAtEachPlace(
+          listed.filter((file) => !design.includes(file) && IMPORT_KIT.isOwnWithoutMesh(file.name)),
+          siteFilePlace,
+        );
+    for (const file of standing) {
+      const got = await downloadPlainFileToTemp(file.url, normalizeFileName(file.name));
+      if (got && "rateLimited" in got) throw new HttpError(429, blocked);
+      if (!got) throw new HttpError(502, failed);
+      downloaded.push({ ...got.input, folder: normalizeFolder(file.folder), importedFrom: siteFilePlace(file) });
+    }
+    const own = new Set([...design, ...standing]);
+    session?.offer(
+      listed
+        .filter((file) => !own.has(file))
+        .map((file) => ({ name: file.name, url: file.url, folder: file.folder ?? null, size: file.size ?? null })),
+    );
+  } catch (err) {
+    await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
+    throw err;
+  }
+  return downloaded;
+}
+
+/** A zip the provider downloaded itself, opened by the zip path as downloadSignedFile opens one; removed once read,
+ *  unless `session` holds it for its other files. */
+async function openSiteZip(
+  zipPath: string,
+  session: SiteFilesSession | undefined,
+  options: SiteZipPlacing,
+): Promise<NewPlateInput[]> {
+  let held = false;
+  try {
+    const opened = await siteZipFiles(zipPath, session, options);
+    held = opened.held;
+    return opened.files;
+  } finally {
+    if (!held) await fs.rm(zipPath, { force: true }).catch(() => undefined);
+  }
 }
 
 /** A CAD file a zip with no mesh brought, as the model's own file kept beside its plates: it stands on it (K3), and
@@ -1127,7 +1231,12 @@ async function createSourcedPrint(
 const IMPORT_KIT: PipelineKit = {
   // Without a session, as for a repair: the plates and scripts only, read as the provider's import reads them.
   downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
-    downloadSignedFile(file, isFileHost, blockedMessage, undefined, { noMesh: options?.others }),
+    downloadSignedFile(file, isFileHost, blockedMessage, undefined, {
+      noMesh: options?.others,
+      profile: options?.profile,
+    }),
+  downloadListedFiles: (files, isFileHost, messages) => downloadListedFiles(files, isFileHost, messages),
+  openZip: (zipPath, options) => openSiteZip(zipPath, undefined, { ...options, noMesh: options?.others }),
   downloadFile: downloadPlainFileToTemp,
   // By the name as it will be kept, so "part.STL " is an STL.
   isModelFile: (name) => MULTI_FILE_PLATE_EXTS.has(path.extname(normalizeFileName(name)).toLowerCase()),
@@ -1191,6 +1300,19 @@ const IMPORT_KIT: PipelineKit = {
 /** A new print from a provider on the shared pipeline: its sign-in, the model, the profile the link names (or the
  *  provider's pick) or else the model's files, then the print. A model kept under another id than its link's goes
  *  onto the print already there under that one. */
+/** The kit, lending `session` what the provider offers: a zip's other files where it asks (`others`), and the files
+ *  it lists. */
+function kitWith(session: SiteFilesSession): ImportKit {
+  return {
+    ...IMPORT_KIT,
+    downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
+      downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? session : undefined, options),
+    downloadListedFiles: (files, isFileHost, messages) => downloadListedFiles(files, isFileHost, messages, session),
+    openZip: (zipPath, options) => openSiteZip(zipPath, options?.others ? session : undefined, options ?? {}),
+    offerFiles: session.offer,
+  };
+}
+
 async function importSourced(
   userId: string,
   linked: { provider: string; externalId: string },
@@ -1221,10 +1343,7 @@ async function importSourced(
   try {
     try {
       downloaded = await impl.downloadModel({ userId, externalId: source.externalId }, resolved, auth, requested, {
-        ...IMPORT_KIT,
-        downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
-          downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? siteFiles : undefined, options),
-        offerFiles: siteFiles.offer,
+        ...kitWith(siteFiles),
       });
     } catch (err) {
       throw await impl.mapError(userId, err, auth);
@@ -1273,23 +1392,117 @@ async function addSourcedProfile(
   }
   const userId = existing.print.userId;
   const externalId = existing.print.sourceExternalId!;
+  const printId = existing.print.id;
   const auth = await impl.requireAuth(userId, externalId);
-  let profile: NewPlateInput | null;
-  let model: ResolvedModel | null = resolved;
+  // What else the profile brings is kept beside the model, within what's left of the limit beside the site's files
+  // it keeps already.
+  const limit = siteFilesLimitBytes(await getSiteFilesLimit());
+  const siteFiles = new SiteFilesSession(limit, {
+    catalogue: SITE_FILES_CATALOGUE.has(existing.print.sourceProvider!),
+    keeping: await siteFilesKeptBy(printId, limit),
+  });
   try {
-    if (!profiles.downloadsWithoutModel) {
-      model ??= await impl.resolveModel(externalId, auth);
-      if (!model) throw new HttpError(404, impl.missingMessage);
+    let profile: NewPlateInput | null;
+    let model: ResolvedModel | null = resolved;
+    try {
+      if (!profiles.downloadsWithoutModel) {
+        model ??= await impl.resolveModel(externalId, auth);
+        if (!model) throw new HttpError(404, impl.missingMessage);
+      }
+      profile = await profiles.download({ userId, externalId }, model, wanted, auth, kitWith(siteFiles));
+    } catch (err) {
+      throw await impl.mapError(userId, err, auth);
     }
-    profile = await profiles.download({ userId, externalId }, model, wanted, auth, IMPORT_KIT);
-  } catch (err) {
-    throw await impl.mapError(userId, err, auth);
+    if (!profile) throw new HttpError(404, profiles.missingMessage);
+    // Without its details the profile still comes in, only not named or pictured apart.
+    model ??= await impl.resolveModel(externalId, auth).catch(() => null);
+    const details = model ? profileDetailsOf(model.profiles ?? [], { names: profiles.namedAlike }) : {};
+    const result = await addProfilePlateWithDetails(existing, profile, wanted, details);
+    if (!result.profileAdded) return result;
+    const skipped = await keepProfileSiteFiles(userId, printId, siteFiles, limit, model?.galleryImages ?? []);
+    return skipped.length ? { ...result, skippedFiles: skipped } : result;
+  } finally {
+    await siteFiles.dispose();
   }
-  if (!profile) throw new HttpError(404, profiles.missingMessage);
-  // Without its details the profile still comes in, only not named or pictured apart.
-  model ??= await impl.resolveModel(externalId, auth).catch(() => null);
-  const details = model ? profileDetailsOf(model.profiles ?? [], { names: profiles.namedAlike }) : {};
-  return addProfilePlateWithDetails(existing, profile, wanted, details);
+}
+
+/** What a model keeps of its site's files, for a profile added to it: what the admin's limit is held to. */
+async function siteFilesKeptBy(printId: string, limitBytes: number): Promise<{ bytes: number; count: number }> {
+  const print = await prisma.print.findUnique({
+    where: { id: printId },
+    select: { files: { select: SITE_ROW_SELECT }, plates: { select: { filename: true } } },
+  });
+  if (!print) return { bytes: 0, count: 0 };
+  const { left, count } = siteFilesAskable(print.files, print.plates, new Set(), limitBytes);
+  return { bytes: Math.max(0, limitBytes - left), count };
+}
+
+const SITE_ROW_SELECT = { id: true, filename: true, role: true, importedFrom: true, size: true } as const;
+
+/**
+ * A profile's other files, kept on the model it was just added to: those that still fit the limit beside the site's
+ * files the model keeps once it's read again in the model's turn, as another import may have kept some since the
+ * session was planned. Answers what was left out; never fails the profile, which is in already.
+ */
+async function keepProfileSiteFiles(
+  userId: string,
+  printId: string,
+  session: SiteFilesSession,
+  limitBytes: number,
+  gallery: readonly { url: string; filename: string }[],
+): Promise<SkippedFile[]> {
+  let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
+  const left: SkippedFile[] = [];
+  const saved = new Set<KeptSiteFile>();
+  try {
+    const taken = await prisma.print.findUnique({
+      where: { id: printId },
+      select: {
+        files: { select: { filename: true, folder: true } },
+        plates: { select: { filename: true, folder: true } },
+      },
+    });
+    if (!taken) return [];
+    kept = await session.collect({ taken: [...taken.plates, ...taken.files], gallery });
+    if (!kept.files.length) return kept.skipped;
+    await withModel(printId, "add-profile-site-files", async (lane) => {
+      const print = await prisma.print.findUnique({
+        where: { id: printId },
+        select: { files: { select: SITE_ROW_SELECT }, plates: { select: { filename: true } } },
+      });
+      if (!print) throw new HttpError(404, "Print not found");
+      const now = siteFilesAskable(print.files, print.plates, new Set(), limitBytes);
+      let room = Math.max(0, now.left);
+      let count = now.count;
+      for (const file of kept.files) {
+        if (count >= SITE_FILES_MAX_COUNT || file.size > room) {
+          left.push({ name: file.importedFrom, reason: "limit", size: file.size });
+          continue;
+        }
+        await saveFileFromTempIn(lane, userId, printId, file.tempFilePath, file.filename, file.mime, {
+          role: "SUPPORTING",
+          folder: file.folder,
+          importedFrom: file.importedFrom,
+        });
+        saved.add(file);
+        room -= file.size;
+        count++;
+      }
+    });
+    return [...kept.skipped, ...left];
+  } catch (err) {
+    log.warn("couldn't keep a profile's other files", { print: printId, err });
+    // Those it didn't get to are left out as not come: the profile is in, and stays.
+    const judged = new Set(left.map((file) => file.name));
+    const unsaved = kept.files.filter((file) => !saved.has(file) && !judged.has(file.importedFrom));
+    return [
+      ...kept.skipped,
+      ...left,
+      ...unsaved.map((file) => ({ name: file.importedFrom, reason: "fetch" as const, size: file.size })),
+    ];
+  } finally {
+    await disposeSiteFiles(kept.files);
+  }
 }
 
 export type ImportResult = {
@@ -1586,6 +1799,7 @@ export async function fetchSiteFilesAgain(
   wanted: ReadonlySet<string>,
   limitBytes: number,
   own: ReadonlySet<string> = new Set(),
+  profiles: readonly string[] = [],
 ): Promise<{ files: KeptSiteFile[]; skipped: SkippedFile[]; blocked: boolean; refused?: unknown }> {
   const session = new SiteFilesSession(limitBytes, {
     only: wanted,
@@ -1619,13 +1833,17 @@ export async function fetchSiteFilesAgain(
         session.offer(listed);
       } else {
         try {
-          downloaded = await impl.downloadModel({ userId, externalId: model.externalId }, resolved, auth, null, {
-            ...IMPORT_KIT,
-            downloadSignedFile: (file, isFileHost, blockedMessage, options) =>
-              downloadSignedFile(file, isFileHost, blockedMessage, options?.others ? session : undefined, options),
-            // What it offers outside a zip (MyMiniFactory's library files) as well.
-            offerFiles: session.offer,
-          });
+          // What it offers outside a zip (MyMiniFactory's library files) as well; the model's first profile, which
+          // brings its own.
+          const kit = kitWith(session);
+          const target = { userId, externalId: model.externalId };
+          downloaded = await impl.downloadModel(target, resolved, auth, profiles[0] ?? null, kit);
+          // Each other profile the model has, until every file asked for is on offer.
+          for (const profileId of profiles.slice(1)) {
+            if (session.offersAll || !impl.profiles) break;
+            const more = await impl.profiles.download(target, resolved, profileId, auth, kit);
+            if (more) downloaded.push(more);
+          }
         } catch (err) {
           throw await impl.mapError(userId, err, auth);
         }

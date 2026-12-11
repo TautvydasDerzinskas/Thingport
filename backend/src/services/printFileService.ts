@@ -142,6 +142,8 @@ export type SaveFileOptions = {
   /** The upload ID the same request would have saved it under as a plate: refused once that store has it, so one key
    *  never names a plate and a supporting file. */
   plateKey?: string;
+  /** Where an import found it on the model's site (PrintFile.importedFrom), so a restore can fetch it again. */
+  importedFrom?: string | null;
 };
 
 /** A shared supporting file is checked against its hash after its turn, as the check reads the whole file (Lane 4), and
@@ -266,7 +268,7 @@ async function saveStagedFileIn(
   printId: string,
   staged: StagedFile,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder, clientKey, plateKey }: SaveFileOptions,
+  { role: givenRole, folder: givenFolder, clientKey, plateKey, importedFrom = null }: SaveFileOptions,
 ): Promise<PrintFile> {
   const print = await ownPrint(userId, printId);
   const plateKeyed =
@@ -338,6 +340,7 @@ async function saveStagedFileIn(
           size: staged.size,
           contentSha256: staged.contentSha256,
           metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+          importedFrom,
         },
       });
       // The print before it, if any, stays as a supporting file.

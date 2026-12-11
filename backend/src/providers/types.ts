@@ -29,19 +29,42 @@ export type ResolvedModel = {
   profiles?: { id: string; title: string; coverUrl?: string | null }[];
 };
 
+/** A file a site lists among a model's own, by a link signed for it: its name, and the folder and size the site gives. */
+export type ListedSiteFile = { name: string; url: string; folder?: string | null; size?: number | null };
+
 /** What the pipeline lends a provider to fetch files with. */
 export type ImportKit = {
   /** A signed file link on one of the provider's own hosts, downloaded; a zip unpacked into its model files. Null
    *  when it didn't download; a block is thrown as a 429 with `blockedMessage`. `others`: the rest of a zip's files are
    *  offered as the site's other files (offerFiles), and a zip with no mesh in it brings its CAD and sliced files as
    *  the model's own (SITE_FILES_COVERAGE says which providers ask); `folder` and `names` place those offered files
-   *  as the provider places the files it gets back: in a folder, under the names it gives the zip's. */
+   *  as the provider places the files it gets back: in a folder, under the names it gives the zip's. `profile`: it's
+   *  a print profile's file, which gives back its one plate, a G-code one too, and the scripts beside it; with
+   *  `others`, the rest of its zip is offered. */
   downloadSignedFile(
     file: { url: string; name: string },
     isFileHost: (hostname: string) => boolean,
     blockedMessage: string,
-    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[] },
+    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[]; profile?: boolean },
   ): Promise<NewPlateInput[] | null>;
+  /**
+   * A model's own files as its site lists them, each by a link signed for it on one of the site's hosts (`isFileHost`;
+   * one on another host is passed over), with the folder and size the site gives: its design, model files, scripts
+   * and zips of them, first, each zip's other files offered; with no mesh or laser file of it, its CAD and sliced files
+   * as they are, which the model stands on (K3); the rest offered as the site's other files. One of the design or of
+   * what it stands on that doesn't come fails the import: a 502 with `failed`, or a 429 with `blocked` for a block.
+   */
+  downloadListedFiles(
+    files: readonly ListedSiteFile[],
+    isFileHost: (hostname: string) => boolean,
+    messages: { blocked: string; failed: string },
+  ): Promise<NewPlateInput[]>;
+  /** A zip the provider downloaded itself (QIDI Maker's, once mended), opened as downloadSignedFile opens one, with the
+   *  same options; the kit takes the zip, removing it once it's done with it. */
+  openZip(
+    zipPath: string,
+    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[] },
+  ): Promise<NewPlateInput[]>;
   /** A plain file link, downloaded as it is; a block is retried once, then reported. Null when it didn't download. */
   downloadFile(url: string, name: string): Promise<PlainDownloadResult>;
   /** Whether a file is one a plate takes (a zip is unpacked instead). */

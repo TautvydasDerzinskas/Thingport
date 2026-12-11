@@ -54,7 +54,12 @@ export async function restoreMissingSiteFiles(
 ): Promise<RestoreOutcome> {
   const print = await prisma.print.findFirst({
     where: { id: printId, userId },
-    select: { sourceProvider: true, sourceExternalId: true, files: true, plates: { select: { filename: true } } },
+    select: {
+      sourceProvider: true,
+      sourceExternalId: true,
+      files: true,
+      plates: { select: { filename: true, sourceInstanceId: true }, orderBy: { position: "asc" } },
+    },
   });
   if (!print) throw new HttpError(404, "Print not found");
   const restore = siteFilesRestoreOf(print.sourceProvider);
@@ -111,7 +116,7 @@ async function restoreWanted(
     sourceExternalId: string;
     url: string;
     files: PrintFile[];
-    plates: { filename: string }[];
+    plates: { filename: string; sourceInstanceId: string | null }[];
   },
   missing: ReadonlySet<string>,
   wanted: readonly PrintFile[],
@@ -136,6 +141,8 @@ async function restoreWanted(
     new Set(asking.map((row) => row.importedFrom!)),
     Math.max(left, 0),
     new Set(asking.filter((row) => own.has(row.id)).map((row) => row.importedFrom!)),
+    // Its profiles, in its plates' order: each brought its own other files.
+    [...new Set(print.plates.flatMap((plate) => plate.sourceInstanceId ?? []))],
   );
   const restored: string[] = [];
   try {

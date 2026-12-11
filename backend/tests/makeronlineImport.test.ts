@@ -18,6 +18,7 @@ import { MULTI_FILE_PLATE_EXTS } from "../src/services/importService";
 import { PARAMETRIC_SOURCE_EXTS } from "../src/config";
 import type { ImportResult, PipelineKit } from "../src/providers/types";
 import type { NewPlateInput } from "../src/services/printCreation";
+import { kindOfStored } from "../src/files/kinds";
 
 const SOURCE = { provider: "makeronline", externalId: "38684" };
 const extOf = (name: string) => path.extname(name).toLowerCase();
@@ -31,9 +32,27 @@ function stubKit(unpacked: Record<string, string[]>, { filesMissing = false } = 
   const createPrint = vi.fn<PipelineKit["createPrint"]>(async () => ({}) as ImportResult);
   const addProfiles = vi.fn<PipelineKit["addProfiles"]>(async () => ({}) as ImportResult);
   const replaceFiles = vi.fn<PipelineKit["replaceFiles"]>(async () => ({}) as ImportResult);
+  const downloadSignedFile = async (
+    file: { url: string; name: string },
+    _isFileHost?: unknown,
+    _blocked?: unknown,
+    options?: { profile?: boolean },
+  ): Promise<NewPlateInput[]> => {
+    const names = unpacked[file.name] ?? [];
+    // As the kit reads a profile's zip (siteZipFiles): its first plate, a G-code one too, and the scripts beside it.
+    const plate = names.find((name) => ["mesh", "laser", "sliced"].includes(kindOfStored(name)));
+    const kept = !options?.profile
+      ? names
+      : plate
+        ? [plate, ...names.filter((name) => kindOfStored(name) === "script")]
+        : [];
+    return kept.map((filename) => ({ filename, tempFilePath: `/tmp/absent-${filename}` }));
+  };
   const kit = {
-    downloadSignedFile: async (file: { url: string; name: string }): Promise<NewPlateInput[]> =>
-      (unpacked[file.name] ?? []).map((filename) => ({ filename, tempFilePath: `/tmp/absent-${filename}` })),
+    downloadSignedFile,
+    // Each listed file as the kit takes the design's: its zips unpacked.
+    downloadListedFiles: async (files: { url: string; name: string }[]) =>
+      (await Promise.all(files.map((file) => downloadSignedFile(file)))).flat(),
     isModelFile: (name: string) => MULTI_FILE_PLATE_EXTS.has(extOf(name)),
     isImportableFile: (name: string) =>
       MULTI_FILE_PLATE_EXTS.has(extOf(name)) || PARAMETRIC_SOURCE_EXTS.has(extOf(name)),
@@ -73,6 +92,15 @@ describe("MakerOnline's signed files", () => {
       ["cable-box.3mf", "77"],
       ["cable-box.scad", null],
     ]);
+  });
+
+  it("imports a profile of a G-code alone, tagged with it", async () => {
+    // K3: a profile's sliced file is its plate, where it has no other.
+    const downloaded = await downloadedBy({ "profile-77.gcode": ["cable-box.gcode"] }, [
+      { name: "profile-77.gcode", profile_id: "77" },
+    ]);
+
+    expect(downloaded).toEqual([["cable-box.gcode", "77"]]);
   });
 
   it("still drops everything else a profile's zip came with", async () => {
