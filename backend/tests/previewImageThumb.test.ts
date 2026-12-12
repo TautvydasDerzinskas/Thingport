@@ -468,6 +468,21 @@ describe("recoverable preview uploads", () => {
     expect(pictures).toEqual(imageId ? [path.basename(previewImagePath(imageId, home))] : []);
   });
 
+  it("answers with the picture whose publication committed though its answer was lost", async () => {
+    const { print, uploadId, where } = await uploadStorage();
+    const lost = disputeTransactions({ caller: "addPreviewImageForUpload", outcome: "commit unanswered" });
+    let imageId: string | null;
+    try {
+      imageId = await addPreviewImageForUpload(print.id, uploadId, await png(200));
+      expect(lost.unconsumed()).toEqual([]);
+    } finally {
+      lost.mockRestore();
+    }
+    expect(imageId).toEqual(expect.any(String));
+    expect((await prisma.previewImageUpload.findUnique({ where }))?.imageId).toBe(imageId);
+    expect(await prisma.previewImage.count({ where: { id: imageId! } })).toBe(1);
+  });
+
   // A folder that isn't there holds none; any other failure to read it fails the test.
   const jpegs = async (folder: string) => {
     try {

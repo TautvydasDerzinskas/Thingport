@@ -726,8 +726,8 @@ export async function createPrint(
       }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
     );
-    // Whether the key had made it before: what a caller adds after the create may be there already.
-    return { ...snapshot, replayed: prior !== null };
+    // Whether the key's model was there already: what a caller adds after the create may be too.
+    return { ...snapshot, replayed: made.replayed === true };
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();
@@ -764,15 +764,20 @@ async function createModelIn(
   plan: NewModelPlan,
   clientKey: string | undefined,
   sources: string[] | undefined,
-): Promise<{ print: Print; plates: Plate[]; follow?: true }> {
+): Promise<{ print: Print; plates: Plate[]; follow?: true; replayed?: true }> {
   const { id, userId, meta } = plan;
   assertLane(lane, id);
   let begun = await beginOp(lane, "create", { printId: id, userId, clientKey });
   if ("replay" in begun) {
     const printId = (begun.replay as { printId?: string } | null)?.printId;
     const made = printId ? await createdModel(printId) : null;
-    if (made) return made;
-    // Deleted since: made again, as a new import of it would be.
+    if (made) return { ...made, replayed: true };
+    // Deleted since: made again, as a new import of it would be, so what was added to the old one under keys of the
+    // create's own ("<key>:...") is forgotten, and the new one's additions aren't taken for the old one's.
+    await prisma.modelOperation.updateMany({
+      where: { printId: id, clientKey: { startsWith: `${clientKey}:` } },
+      data: { clientKey: null },
+    });
     begun = await beginOp(lane, "create", { printId: id, userId });
     if ("replay" in begun) throw new Error("A create without a key has nothing to replay");
   }

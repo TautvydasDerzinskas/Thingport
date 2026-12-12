@@ -398,6 +398,8 @@ export async function addPreviewImageForUpload(
           if (owner === null) await discard();
           // Unread, the file waits for the gallery's next locked read: kept with its row, removed without one.
           else if (owner === undefined) leaveUnsettled(printId, home, [id]);
+          // Committed after all: the picture is in the gallery.
+          else return id;
         }
         throw error;
       }

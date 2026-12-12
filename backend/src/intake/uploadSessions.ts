@@ -109,6 +109,11 @@ async function listed(archive: string, depth = 0): Promise<{ archive: string; en
         await remove(archive);
         return read;
       } catch (err) {
+        // One past the unpack limit is refused, as it would be on its own.
+        if (err instanceof HttpError && err.status === 413) {
+          await remove(inner);
+          throw err;
+        }
         // One that can't be read past its signature (a damaged tar) is listed as the file it is, as above.
         log.warn("couldn't read an archive inside an upload", { error: err });
       }

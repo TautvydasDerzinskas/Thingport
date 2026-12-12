@@ -161,6 +161,16 @@ describe("an uploaded archive", () => {
     expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.zip"]);
   });
 
+  it("refuses an inner archive past the unpack limit, as it would be on its own", async () => {
+    const owner = await kit.user();
+    // Its directory says its one file unpacks to 3.75 GB.
+    const inner = Buffer.from(await zip(`bomb:${kit.nonce()}`, { "part.stl": Buffer.alloc(4096) }));
+    const central = inner.indexOf(Buffer.from("PK\x01\x02", "latin1"));
+    inner.writeUInt32LE(0xf0000000, central + 24);
+    const res = await stage(owner, "wrap.zip", await zip(`wrap:${kit.nonce()}`, { "inner.zip": inner }));
+    expect([res.status, res.body.code]).toEqual([413, "archive_too_large"]);
+  });
+
   it("refuses a file that isn't an archive, and one with no files in it", async () => {
     const owner = await kit.user();
     const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));
