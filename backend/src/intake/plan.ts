@@ -59,7 +59,10 @@ const isScene = (file: string) => path.posix.extname(file).toLowerCase() === ".g
 function sceneCompanions(files: readonly string[], standing: ReadonlySet<string>): Map<string, string[]> {
   const scenesIn = new Map<string, string[]>();
   for (const scene of [...standing].filter(isScene)) {
-    scenesIn.set(folderOf(scene), [...(scenesIn.get(folderOf(scene)) ?? []), scene]);
+    const folder = folderOf(scene);
+    const held = scenesIn.get(folder);
+    if (held) held.push(scene);
+    else scenesIn.set(folder, [scene]);
   }
   const companions = new Map<string, string[]>();
   if (!scenesIn.size) return companions;
@@ -69,7 +72,11 @@ function sceneCompanions(files: readonly string[], standing: ReadonlySet<string>
     for (let folder = folderOf(part); ; folder = folderOf(folder)) {
       const scenes = scenesIn.get(folder);
       if (scenes) {
-        if (scenes.length === 1) companions.set(scenes[0], [...(companions.get(scenes[0]) ?? []), part]);
+        if (scenes.length === 1) {
+          const taken = companions.get(scenes[0]);
+          if (taken) taken.push(part);
+          else companions.set(scenes[0], [part]);
+        }
         break;
       }
       if (!folder) break;
