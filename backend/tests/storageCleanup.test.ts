@@ -120,7 +120,7 @@ function refuseToRemove(stuck: string) {
 }
 
 async function runCleanup(keys: Parameters<typeof startStorageCleanup>[1], keep: 1 | 2 | 3 | null) {
-  expect(startStorageCleanup(null, keys, keep)).not.toBeNull();
+  expect(startStorageCleanup(null, keys, { keepPhotos: keep })).not.toBeNull();
   await waitForCleanup();
   return currentStorageCleanup()!;
 }
@@ -315,8 +315,8 @@ describe("Free up space", () => {
     expect(member.status).toBe(403);
 
     // It looks over storage before anything else, so the first is still running when the second asks.
-    expect(startStorageCleanup(null, ["old"], null)).not.toBeNull();
-    expect(startStorageCleanup(null, ["slicer"], null)).toBeNull();
+    expect(startStorageCleanup(null, ["old"], {})).not.toBeNull();
+    expect(startStorageCleanup(null, ["slicer"], {})).toBeNull();
     await waitForCleanup();
   });
 
@@ -458,7 +458,7 @@ describe("Free up space", () => {
       await new Promise<void>((resolve) => (commit = resolve));
     });
     await holding;
-    expect(startStorageCleanup(null, ["photos"], 1)).not.toBeNull();
+    expect(startStorageCleanup(null, ["photos"], { keepPhotos: 1 })).not.toBeNull();
     let waiting = false;
     for (let i = 0; i < 200 && !waiting; i++) {
       const [{ count }] = await prisma.$queryRaw<{ count: bigint }[]>`

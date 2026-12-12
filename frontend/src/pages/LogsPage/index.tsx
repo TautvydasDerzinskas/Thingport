@@ -111,6 +111,12 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   migration_export_read: "warning",
 };
 
+/** The kinds a "Supporting files" clean-up was given, from its log entry's details. */
+function supportingKinds(details: unknown): string[] {
+  const kinds = (details as { kinds?: unknown } | null)?.kinds;
+  return Array.isArray(kinds) ? kinds.filter((kind): kind is string => typeof kind === "string") : [];
+}
+
 function isoDateOnly(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -211,7 +217,13 @@ export default function LogsPage({ onUnauthorized }: Props) {
               .map((task) =>
                 task === "photos" && typeof d.keep_photos === "number"
                   ? t("adminSettings.logs.photosTrimmed", { count: d.keep_photos })
-                  : t(`adminSettings.freeSpace.tasks.${task}.title`),
+                  : task === "supporting" && supportingKinds(d.supporting).length
+                    ? t("adminSettings.logs.supportingFiles", {
+                        kinds: supportingKinds(d.supporting)
+                          .map((kind) => t(`adminSettings.freeSpace.supporting.kinds.${kind}`, { defaultValue: kind }))
+                          .join(", "),
+                      })
+                    : t(`adminSettings.freeSpace.tasks.${task}.title`),
               )
               .join(" · ")
           : "";

@@ -603,7 +603,10 @@
         "achievementsCredited_one": "Hasta ahora has ganado {{count}} logro",
         "achievementsCredited_many": "Hasta ahora has ganado {{count}} logros",
         "achievementsCredited_other": "Hasta ahora has ganado {{count}} logros",
-        "storageFreed": "Se liberaron {{size}} de almacenamiento"
+        "storageFreed": "Se liberaron {{size}} de almacenamiento",
+        "supportingFilesRemoved_one": "Un administrador borró {{count}} archivo adjunto ({{size}}) de tus modelos",
+        "supportingFilesRemoved_other": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos",
+        "supportingFilesRemoved_many": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos"
       },
       "minutesAgo_many": "hace {{count}} minutos",
       "hoursAgo_many": "hace {{count}} horas",
@@ -1635,6 +1638,11 @@
             "title": "Fotos de más",
             "detail": "Conservar solo las primeras fotos de cada modelo",
             "help": "Borra las fotos de cada modelo a partir de las primeras, conservando siempre la portada. Después, las importaciones y resincronizaciones guardan las mismas (Fotos por modelo)."
+          },
+          "supporting": {
+            "title": "Archivos adjuntos",
+            "detail": "Guías, CAD, imágenes y archivos comprimidos junto a los modelos",
+            "help": "Archivos guardados junto a las placas de los modelos: guías, fuentes CAD, imágenes, archivos comprimidos y similares. Elige los tipos y formatos que se borran. Las placas y las impresiones preparadas nunca se tocan, un modelo sin placas conserva su último script o archivo CAD, y a cada dueño se le avisa de lo que se borró."
           }
         },
         "cantUndo": "No se puede deshacer",
@@ -1664,7 +1672,60 @@
         "refused": {
           "running": "Ya se está liberando espacio",
           "moving": "Se están moviendo los archivos de los modelos; inténtalo de nuevo cuando termine",
-          "checking": "Se están comprobando los archivos idénticos; inténtalo de nuevo cuando termine"
+          "checking": "Se están comprobando los archivos idénticos; inténtalo de nuevo cuando termine",
+          "supportingChanged": "Los archivos adjuntos cambiaron; revisa de nuevo lo que se borrará"
+        },
+        "confirmSupportingTitle_one": "¿Borrar {{files}} archivo adjunto?",
+        "confirmSupportingTitle_other": "¿Borrar {{files}} archivos adjuntos?",
+        "confirmSupportingTitle_many": "¿Borrar {{files}} archivos adjuntos?",
+        "confirmSupportingMessage_one": "{{size}} de {{models}} modelo, borrados para siempre. Se avisa a su dueño de lo que se borró.",
+        "confirmSupportingMessage_other": "{{size}} de {{models}} modelos, borrados para siempre. Se avisa a sus dueños de lo que se borró.",
+        "confirmSupportingMessage_many": "{{size}} de {{models}} modelos, borrados para siempre. Se avisa a sus dueños de lo que se borró.",
+        "confirmSupportingAction": "Borrar archivos",
+        "supporting": {
+          "kind": "Tipo",
+          "format": "Formato",
+          "none": "No hay archivos adjuntos",
+          "noExtension": "Sin extensión",
+          "importedOnly": "Solo los guardados al importar",
+          "importedOnlyHelp": "Activado, solo se borran los archivos que una importación guardó del sitio de un modelo. Desactivado, también los que añadió alguien.",
+          "addedStay": "Los archivos que añadió alguien se quedan",
+          "addedGo": "También se borran los archivos que añadió alguien",
+          "pick": "Elige los tipos que se borran",
+          "loadFailed": "No se pudieron leer los archivos adjuntos",
+          "untouched": "Las placas y los archivos que añadió alguien nunca se tocan.",
+          "untouchedAll": "Las placas y las impresiones preparadas nunca se tocan.",
+          "dryRun_one": "Se borraría {{files}} archivo, {{size}},",
+          "dryRun_other": "Se borrarían {{files}} archivos, {{size}},",
+          "dryRun_many": "Se borrarían {{files}} archivos, {{size}},",
+          "fromModels_one": "de {{models}} modelo.",
+          "fromModels_other": "de {{models}} modelos.",
+          "fromModels_many": "de {{models}} modelos.",
+          "kept_one": "{{files}} archivo se queda: un modelo sin placas conserva su último script o archivo CAD.",
+          "kept_other": "{{files}} archivos se quedan: un modelo sin placas conserva su último script o archivo CAD.",
+          "kept_many": "{{files}} archivos se quedan: un modelo sin placas conserva su último script o archivo CAD.",
+          "personFiles_one": "{{files}} archivo · {{size}}",
+          "personFiles_other": "{{files}} archivos · {{size}}",
+          "personFiles_many": "{{files}} archivos · {{size}}",
+          "morePeople_one": "{{count}} persona más",
+          "morePeople_other": "{{count}} personas más",
+          "morePeople_many": "{{count}} personas más",
+          "kinds": {
+            "mesh": "Archivos de modelo",
+            "laser": "Archivos láser",
+            "sliced": "Archivos laminados",
+            "cad": "Fuentes CAD",
+            "script": "Scripts",
+            "picture": "Imágenes",
+            "document": "Documentos",
+            "licence": "Licencias",
+            "archive": "Archivos comprimidos",
+            "scene-part": "Partes de escena",
+            "cg-scene": "Escenas de animación y CG",
+            "program": "Programas",
+            "junk": "Archivos del sistema",
+            "other": "Otros archivos"
+          }
         }
       },
       "website": {
@@ -2459,7 +2520,8 @@
         "photosKept_one": "{{count}} foto por modelo",
         "photosKept_other": "{{count}} fotos por modelo",
         "photosKept_many": "{{count}} fotos por modelo",
-        "photosKeptAll": "Todas las fotos"
+        "photosKeptAll": "Todas las fotos",
+        "supportingFiles": "Archivos adjuntos ({{kinds}})"
       },
       "rendering": {
         "heading": "Renderizado",

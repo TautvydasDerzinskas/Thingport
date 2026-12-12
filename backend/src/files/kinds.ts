@@ -83,6 +83,11 @@ export function kindOfStored(name: string): Kind {
   return kindOf(normalizeFileName(name));
 }
 
+/** A stored file's extension as the kind table reads it: lower case, a compound one whole, "" for none. */
+export function formatOfStored(name: string): string {
+  return splitName(normalizeFileName(name)).ext.toLowerCase();
+}
+
 /** A kind's extensions. */
 export function extensionsOf(kind: Kind): readonly string[] {
   return KINDS.find((row) => row.kind === kind)?.extensions ?? [];
