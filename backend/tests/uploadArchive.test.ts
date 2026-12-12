@@ -211,6 +211,20 @@ describe("an uploaded archive", () => {
     expect(await whole(owner)).toEqual([]);
   });
 
+  it("says it can't read an encrypted zip, before any of its files is offered", async () => {
+    const owner = await kit.user();
+    const zipped = new JSZip();
+    zipped.file("part.stl", `solid part\n${kit.nonce()}\nendsolid part\n`);
+    const bytes = await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    // Marked encrypted (general purpose flag bit 0) in its local header and its directory entry.
+    bytes.writeUInt16LE(bytes.readUInt16LE(6) | 1, 6);
+    const central = bytes.indexOf(Buffer.from("PK\x01\x02", "latin1"));
+    bytes.writeUInt16LE(bytes.readUInt16LE(central + 8) | 1, central + 8);
+    const staged = await stage(owner, "locked.zip", bytes);
+    expect([staged.status, staged.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
   it("is its owner's alone, takes only its own entries, and goes once dropped or left too long", async () => {
     const owner = await kit.user();
     const other = await kit.user();

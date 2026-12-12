@@ -123,7 +123,9 @@ export async function listArchiveEntries(
     if (entries.length > ARCHIVE_MAX_ENTRIES) throw new ArchiveTooLargeError();
     const inside = entries.filter((entry) => staysInside(entry.name));
     holdZipTo(inside, limit);
-    return inside;
+    // Its files can't be read, so none is offered: refused as unreadable (archiveRefusal).
+    if (inside.some((entry) => entry.encrypted)) throw new Error("The zip is encrypted");
+    return inside.map(({ encrypted: _encrypted, ...entry }) => entry);
   }
   if (kind !== "tar") throw new Error("Not an archive Thingport opens");
   const entries: ArchiveEntryInfo[] = [];

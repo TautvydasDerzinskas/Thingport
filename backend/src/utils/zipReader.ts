@@ -4,7 +4,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 
-export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean };
+/** `encrypted` is there only for a member stored encrypted, which is never read. */
+export type ZipEntryInfo = { name: string; size: number; isDirectory: boolean; encrypted?: true };
 
 const S_IFMT = 0o170000;
 const S_IFLNK = 0o120000;
@@ -32,7 +33,10 @@ export async function listZipEntries(filePath: string): Promise<ZipEntryInfo[]> 
     zipfile.on("entry", (entry) => {
       const isDirectory = entry.fileName.endsWith("/");
       // A link is never read, so it isn't listed either: a caller reading all it lists would fail on it.
-      if (!isLinkEntry(entry)) entries.push({ name: entry.fileName, size: entry.uncompressedSize, isDirectory });
+      if (!isLinkEntry(entry)) {
+        const info: ZipEntryInfo = { name: entry.fileName, size: entry.uncompressedSize, isDirectory };
+        entries.push(entry.isEncrypted() ? { ...info, encrypted: true } : info);
+      }
       zipfile.readEntry();
     });
     zipfile.on("end", () => {
