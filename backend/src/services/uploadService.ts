@@ -6,7 +6,14 @@ import { prisma } from "../db";
 import { RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
-import { addPlatesIn, createPrint, removePlateIn, type NewPlateInput, type PrintMetaInput } from "./printCreation";
+import {
+  addPlatesIn,
+  createPrint,
+  currentImportKey,
+  removePlateIn,
+  type NewPlateInput,
+  type PrintMetaInput,
+} from "./printCreation";
 import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
 import { withModel, type Lane } from "../modelFiles/lane";
 import { OperationUnsettledError } from "../modelFiles/journal";
@@ -168,13 +175,16 @@ async function createModelFrom(
     clientKey,
     describe,
   });
-  // A repeat of a create that went through (its answer lost, or a step after it failed and was retried) finds the photos
-  // it added there, and doesn't add them again.
-  const photosIn =
-    replayed && (await prisma.previewImage.count({ where: { printId: print.id, generated: false } })) > 0;
+  if (record && !replayed) {
+    void recordActivity(userId, "upload", print.id, print.name);
+    void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
+  }
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
-  // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.
-  if (photos.length && !photosIn) {
+  // the gallery can't show, or never reached, is kept beside the model as a file instead, as before. A keyed create
+  // adds each one once however often it's asked (its answer lost, or a step after it failed and was retried): a repeat
+  // finds those that went in, and adds the rest.
+  if (photos.length) {
+    const key = clientKey ?? currentImportKey();
     const shown: boolean[] = [];
     try {
       await addUploadedPreviewImages(
@@ -182,27 +192,29 @@ async function createModelFrom(
         (async function* () {
           for (const f of photos) yield await fs.readFile(f.path);
         })(),
-        { onImageResult: (imageId) => shown.push(imageId !== null) },
+        {
+          uploadIds: key ? photos.map((_, at) => `${key}:photo:${at}`) : undefined,
+          onImageResult: (imageId) => shown.push(imageId !== null),
+        },
       );
     } catch (error) {
       log.warn("couldn't add an upload's photos to its model", { printId: print.id, error });
     }
     for (const [at, f] of photos.entries()) {
       if (shown[at]) continue;
-      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, { folder: f.folder }).catch(
-        (error: unknown) => {
-          // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
-          if (error instanceof OperationUnsettledError) throw error;
-          log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
-        },
-      );
+      // Under a key of its own, so a repeat answers with the file the first one kept.
+      const fileKey = key ? `${key}:photo-file:${at}` : undefined;
+      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, {
+        folder: f.folder,
+        clientKey: fileKey,
+      }).catch((error: unknown) => {
+        // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
+        if (error instanceof OperationUnsettledError) throw error;
+        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
+      });
     }
   }
 
-  if (record && !replayed) {
-    void recordActivity(userId, "upload", print.id, print.name);
-    void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
-  }
   return print;
 }
 

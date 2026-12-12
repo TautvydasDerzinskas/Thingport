@@ -36,9 +36,10 @@ export class ArchiveTooLargeError extends Error {
  *  zip that's damaged or encrypted among them. The disk's own failures, and refusals already said, stay as they are. */
 export function archiveRefusal(err: unknown): unknown {
   if (err instanceof ArchiveTooLargeError) return new HttpError(413, err.message, "archive_too_large");
-  if (err instanceof HttpError || !(err instanceof Error) || typeof (err as NodeJS.ErrnoException).code === "string") {
-    return err;
-  }
+  const code = (err as NodeJS.ErrnoException).code;
+  // zlib's own codes (Z_DATA_ERROR, Z_BUF_ERROR) say the archive's data is damaged, not the disk.
+  const disk = typeof code === "string" && !code.startsWith("Z_");
+  if (err instanceof HttpError || !(err instanceof Error) || disk) return err;
   return new HttpError(
     400,
     "The archive can't be read: it's damaged, encrypted, or not a zip or tar",

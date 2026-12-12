@@ -1035,6 +1035,9 @@ export function withImportKey<T>(key: string, fn: () => Promise<T>): Promise<T> 
   return importKeys.run(key, fn);
 }
 
+/** The import key the create running now saves under, if an import job set one. */
+export const currentImportKey = (): string | null => importKeys.getStore() ?? null;
+
 /** The sources of models saved under keys starting `prefix` (a consume run's) that are still in the library, each with
  *  its model, for a run to leave alone: a model deleted since gives its sources back, to be imported again. */
 export async function savedSources(prefix: string): Promise<Map<string, string>> {

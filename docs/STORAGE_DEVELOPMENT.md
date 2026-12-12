@@ -403,7 +403,9 @@ below, in the same pull request, with the test that pins it.
   `file_changed`) when the original's change time moved as it was read, as a writer that puts its bytes and modified
   time back still moves it (`tests/modelFiles/journalMoves.test.ts`).
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
-  committed, 409 while it's still under way here, and runs again after an abort.
+  committed, 409 while it's still under way here, and runs again after an abort. What a keyed create of one's own files
+  adds after it (`createUploadedModel`'s photos, in the gallery or kept as files) goes under keys of its own, so a
+  repeat adds what the first didn't, and nothing twice (`tests/modelFiles/journalCreate.test.ts`).
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
   without a key is deleted once it's finished, a keyed one after 7 days.
 - **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations (what

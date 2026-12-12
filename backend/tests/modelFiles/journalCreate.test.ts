@@ -176,20 +176,27 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
-  it("adds a keyed upload's photos once, when its create is asked again after it went through", async () => {
+  it("adds each of a keyed upload's photos once, when its create is asked again after it went through", async () => {
     const owner = await kit.user();
-    const title = `Keyed photo ${kit.nonce()}`;
+    const title = `Keyed photos ${kit.nonce()}`;
     const clientKey = `test:${kit.nonce()}`;
-    const upload = async () => [
-      { path: temp("Part.stl", `${SOLID}${kit.nonce()}`), originalname: "Part.stl", mimetype: "model/stl" },
-      { path: temp("photo.png", await uniqueImage()), originalname: "photo.png", mimetype: "image/png" },
+    const part = `${SOLID}${kit.nonce()}`;
+    const [front, back] = [await uniqueImage(), await uniqueImage()];
+    const upload = (...photos: Buffer[]) => [
+      { path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" },
+      ...photos.map((bytes, n) => ({
+        path: temp(`photo-${n}.png`, bytes),
+        originalname: `photo-${n}.png`,
+        mimetype: "image/png",
+      })),
     ];
-    const first = await createUploadedModel(owner.id, { title }, await upload(), { clientKey });
-    const again = await createUploadedModel(owner.id, { title }, await upload(), { clientKey });
+    // The first go stopped after its first photo; the repeat brings both.
+    const first = await createUploadedModel(owner.id, { title }, upload(front), { clientKey });
+    const again = await createUploadedModel(owner.id, { title }, upload(front, back), { clientKey });
 
     expect(again.id).toBe(first.id);
-    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(1);
-    // Nor kept beside it as a file instead.
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(2);
+    // Neither kept beside it as a file instead.
     expect(await prisma.printFile.count({ where: { printId: first.id } })).toBe(0);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });

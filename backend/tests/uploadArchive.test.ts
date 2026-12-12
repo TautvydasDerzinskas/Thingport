@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { gzipSync } from "node:zlib";
+import JSZip from "jszip";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
@@ -179,6 +180,23 @@ describe("an uploaded archive", () => {
       .set(auth(owner))
       .field("mode", "multiplate")
       .attach("files", damaged, "broken.zip");
+    expect([uploaded.status, uploaded.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
+  it("says it can't read a zip whose directory is whole but whose data is damaged", async () => {
+    const owner = await kit.user();
+    const zipped = new JSZip();
+    zipped.file("part.stl", `solid part\n${"facet normal 0 0 1\n".repeat(200)}endsolid part\n`);
+    const bytes = await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    // The compressed data starts after the local header (30 bytes) and its name.
+    const data = 30 + "part.stl".length;
+    bytes.fill(0xff, data, data + 24);
+    const uploaded = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .attach("files", bytes, "damaged.zip");
     expect([uploaded.status, uploaded.body.code]).toEqual([400, "archive_unreadable"]);
     expect(await whole(owner)).toEqual([]);
   });
