@@ -281,6 +281,7 @@ describe("Free up space's supporting files", () => {
     expect(personOf(again, owner)).toMatchObject({ files: 2 });
     await run(body);
     expect(await namesOf(later.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 
   it("reads each model again in its turn, so a file its owner deleted meanwhile is neither done nor failed", async () => {
