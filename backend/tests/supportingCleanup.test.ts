@@ -8,8 +8,13 @@ import { prisma } from "../src/db";
 import { withModel } from "../src/modelFiles/lane";
 import { createPrint } from "../src/services/printCreation";
 import { deleteSupportingFilesIn } from "../src/services/printFileService";
-import { currentStorageCleanup } from "../src/services/storageCleanup";
-import { pickFromModel, type SupportingFilter } from "../src/services/supportingCleanup";
+import { currentStorageCleanup, storageCleanupSettled } from "../src/services/storageCleanup";
+import {
+  carryOutSupportingCleanup,
+  pickFromModel,
+  planSupportingCleanup,
+  type SupportingFilter,
+} from "../src/services/supportingCleanup";
 import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
 
 // Free up space's "Supporting files" (PR 37, mock 6A): what's kept beside models, deleted by kind and format. Formats
@@ -51,8 +56,7 @@ const preview = async (body: Body) => {
 };
 
 async function waitForCleanup(): Promise<void> {
-  const until = Date.now() + 50_000;
-  while (currentStorageCleanup()?.running && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  await storageCleanupSettled();
   expect(currentStorageCleanup()?.running).toBe(false);
 }
 
@@ -227,14 +231,13 @@ describe("Free up space's supporting files", () => {
     ]);
     const adminTold = await prisma.notification.findMany({ where: { userId: admin.id, createdAt: { gte: since } } });
     expect(adminTold.map((each) => (each.message as { key: string } | null)?.key)).toEqual(["storageFreed"]);
-    await vi.waitFor(async () => {
-      const logged = await prisma.log.findFirst({
-        where: { userId: admin.id, action: "storage_cleanup_started", createdAt: { gte: since } },
-      });
-      expect(logged?.details).toMatchObject({
-        tasks: ["supporting"],
-        supporting: { kinds: ["cad"], formats: [".f3z"], imported_only: true, files: expect.any(Number) },
-      });
+    // Written before the start answered.
+    const logged = await prisma.log.findFirst({
+      where: { userId: admin.id, action: "storage_cleanup_started", createdAt: { gte: since } },
+    });
+    expect(logged?.details).toMatchObject({
+      tasks: ["supporting"],
+      supporting: { kinds: ["cad"], formats: [".f3z"], imported_only: true, files: expect.any(Number) },
     });
   });
 
@@ -258,27 +261,15 @@ describe("Free up space's supporting files", () => {
     const printId = model.print.id;
     await imported(printId, "Gone.odt", "Goes.odt");
     const gone = (await rowsOf(printId)).find((row) => row.filename === "Gone.odt")!;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    // The model's lane, held while the run plans, then its owner deletes one of the planned files.
-    const turn = kit.start(() =>
-      withModel(printId, "hold", async (lane) => {
-        await held;
-        await deleteSupportingFilesIn(lane, printId, [gone.id]);
-      }),
-    );
-    const res = await request(app)
-      .post("/api/admin/storage/cleanup")
-      .set(admin.auth)
-      .send({ tasks: ["supporting"], supporting: { kinds: ["document"], formats: [".odt"], imported_only: true } });
-    expect(res.status).toBe(200);
-    await vi.waitFor(() => expect(currentStorageCleanup()!.tasks[0].total).toBeGreaterThanOrEqual(2));
-    release();
-    await turn;
-    await waitForCleanup();
-    const task = currentStorageCleanup()!.tasks[0];
-    expect(task).toMatchObject({ status: "done", failed: 0 });
-    expect(task.done).toBe(task.total);
+    const filter: SupportingFilter = { kinds: ["document"], formats: [".odt"], importedOnly: true };
+    const plan = await planSupportingCleanup(filter);
+    const planned = plan.models.find((each) => each.printId === printId)!;
+    expect(planned.going.map((row) => row.filename).toSorted()).toEqual(["Goes.odt", "Gone.odt"]);
+    // Its owner deletes one of the planned files before the run reaches the model.
+    await withModel(printId, "owner-delete", (lane) => deleteSupportingFilesIn(lane, printId, [gone.id]));
+    const task = { key: "supporting" as const, status: "running" as const, done: 0, total: 0, failed: 0, freed: 0 };
+    await carryOutSupportingCleanup(task, { models: [planned], kept: 0 }, filter, admin.id);
+    expect(task).toMatchObject({ total: 1, done: 1, failed: 0 });
     expect(await namesOf(printId)).toEqual([]);
     expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });

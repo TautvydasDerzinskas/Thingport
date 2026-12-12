@@ -94,7 +94,7 @@ export function pickFromModel(
   return { going: taken.filter((row) => row.id !== spare), kept: taken.filter((row) => row.id === spare) };
 }
 
-type Plan = {
+export type SupportingPlan = {
   models: { printId: string; userId: string; going: Row[] }[];
   kept: number;
 };
@@ -120,8 +120,8 @@ async function readModels(): Promise<{ printId: string; userId: string; hasPlate
   return [...byModel.values()].map((model) => ({ ...model, hasPlates: plated.has(model.printId) }));
 }
 
-function planOf(models: Awaited<ReturnType<typeof readModels>>, filter: SupportingFilter): Plan {
-  const plan: Plan = { models: [], kept: 0 };
+function planOf(models: Awaited<ReturnType<typeof readModels>>, filter: SupportingFilter): SupportingPlan {
+  const plan: SupportingPlan = { models: [], kept: 0 };
   for (const model of models) {
     const { going, kept } = pickFromModel(model.files, model.hasPlates, filter);
     plan.kept += kept.length;
@@ -202,7 +202,21 @@ export async function removeSupportingFiles(
   filter: SupportingFilter,
   adminId: string | null,
 ): Promise<void> {
-  const plan = planOf(await readModels(), filter);
+  await carryOutSupportingCleanup(task, await planSupportingCleanup(filter), filter, adminId);
+}
+
+/** What the filter takes now, by model: the run's plan, the dry run's too. */
+export async function planSupportingCleanup(filter: SupportingFilter): Promise<SupportingPlan> {
+  return planOf(await readModels(), filter);
+}
+
+/** Carries out a plan made earlier, each model read again in its turn. */
+export async function carryOutSupportingCleanup(
+  task: CleanupTask,
+  plan: SupportingPlan,
+  filter: SupportingFilter,
+  adminId: string | null,
+): Promise<void> {
   task.total = plan.models.reduce((sum, model) => sum + model.going.length, 0);
   const removed = new Map<string, { files: number; bytes: number }>();
   for (const model of plan.models) {

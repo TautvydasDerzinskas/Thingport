@@ -238,7 +238,8 @@ router.post(
     }
     const keepPhotos = (body.keep_photos as PhotoKeep | null | undefined) ?? null;
     startStorageCleanup(req.userId!, body.tasks, { keepPhotos, supporting }, forgetStorageUsage);
-    void createLog({
+    // Written before the answer, so what the admin started is in the log by then; it never throws.
+    await createLog({
       userId: req.userId!,
       action: "storage_cleanup_started",
       details: {

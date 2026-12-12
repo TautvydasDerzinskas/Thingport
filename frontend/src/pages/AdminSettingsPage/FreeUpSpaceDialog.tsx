@@ -213,6 +213,8 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
           const task = run?.tasks.find((candidate) => candidate.key === key);
           // Supporting files not picked show all there is of them.
           const amount = key === "supporting" && !selected.supporting ? supporting.total : frees(key);
+          // Supporting files that couldn't be read at all: said on the row, as there's no panel to say it in.
+          const unread = key === "supporting" && !run && supporting.failed && !supporting.overview;
           return (
             <Box key={key}>
               {index > 0 && <Divider />}
@@ -237,8 +239,16 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
                       />
                     )}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {task ? taskSummary(task, t) : t(`adminSettings.freeSpace.tasks.${key}.detail`)}
+                  <Typography
+                    variant="body2"
+                    color={unread ? "error" : "text.secondary"}
+                    role={unread ? "alert" : undefined}
+                  >
+                    {task
+                      ? taskSummary(task, t)
+                      : unread
+                        ? t("adminSettings.freeSpace.supporting.loadFailed")
+                        : t(`adminSettings.freeSpace.tasks.${key}.detail`)}
                   </Typography>
                   {key === "photos" && !run && selected.photos && (
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
@@ -268,7 +278,9 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
                     <Typography variant="body2" color="text.secondary" sx={{ minWidth: 72, textAlign: "right" }}>
                       {amount > 0
                         ? t("adminSettings.freeSpace.about", { size: formatFileSize(amount) })
-                        : t("adminSettings.freeSpace.nothing")}
+                        : unread
+                          ? ""
+                          : t("adminSettings.freeSpace.nothing")}
                     </Typography>
                     <Switch
                       checked={selected[key] && available(key)}

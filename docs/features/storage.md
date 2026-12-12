@@ -77,7 +77,7 @@ prints, slicer copies, and everything else (Studio designs, tag pictures, icons 
   one. With **Only kept from imports** on, the default, files people added stay. Before it runs it shows how many files
   and how much space would go, from how many models, and whose they are. Plates and prepared prints are never touched,
   and a model with no plates keeps its last script or CAD file. This can't be undone, so it's never ticked for you and
-  asks first; each owner is told how many of their files went.
+  asks first; each owner other than the admin who ran it is told how many of their files went.
 
 The first three are ticked when there's anything to free. The clean-ups run in the background one after another, each
 with its progress, and closing the dialog doesn't stop them; a notification says how much was freed. They can't run

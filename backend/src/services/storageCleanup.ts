@@ -43,6 +43,8 @@ export type StorageCleanupRun = {
 };
 
 let current: StorageCleanupRun | null = null;
+// The last run's end, for whoever must wait for it.
+let settling: Promise<void> = Promise.resolve();
 
 export function currentStorageCleanup(): StorageCleanupRun | null {
   return current;
@@ -71,8 +73,16 @@ export function startStorageCleanup(
     supporting,
   };
   current = run;
-  void execute(run, userId).finally(() => onDone?.());
+  settling = execute(run, userId).finally(() => onDone?.());
   return run;
+}
+
+/** Resolves once the run started last is over, whatever happened; at once when none is going. */
+export function storageCleanupSettled(): Promise<void> {
+  return settling.then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 async function execute(run: StorageCleanupRun, userId: string | null): Promise<void> {

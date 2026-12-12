@@ -159,6 +159,7 @@ export default function SupportingFilesPanel({
               opacity: state.current ? 1 : 0.6,
               transition: "opacity 150ms",
               ...appear,
+              "@media (prefers-reduced-motion: reduce)": { animation: "none", transition: "none" },
             }}
           >
             <Typography variant="body2">
