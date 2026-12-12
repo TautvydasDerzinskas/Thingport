@@ -43,9 +43,10 @@ below, in the same pull request, with the test that pins it.
   entries, and what it unpacks to in all (`ARCHIVE_MAX_UNPACKED`, or 32 times its own size where that's more; a tar
   counted as it's read, a zip by the sizes its entries declare). Only plain files and folders whose paths stay inside
   it are listed or read: a link, a device, an absolute path or `..` never is. A 7z or a rar isn't opened; it's kept as
-  a file. An upload's or a link's archive it turns away is refused saying why: past the caps (413), or damaged or
-  encrypted (400). Pinned by `tests/archiveReader.test.ts`, `tests/uploadArchive.test.ts` and
-  `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
+  a file. An upload's or a link's archive it turns away is refused saying why, its list to pick from included: past
+  the caps (413), or damaged or encrypted (400). Pinned by `tests/archiveReader.test.ts`,
+  `tests/uploadArchive.test.ts`, `tests/intakeArchive.test.ts` and `tests/providers/thingiverse.contract.test.ts`
+  ("opens a .tgz Thing File").
 - **One planner (D4).** How one's own files become models is planned by `intake/plan.ts`, on their paths alone: one
   model, a model per folder (a folder holding a file that stands alone, the folders inside it with none joining it,
   the folders above it its category path, folders side by side never joined) or a model per file. Each model is then

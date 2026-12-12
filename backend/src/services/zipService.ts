@@ -8,8 +8,8 @@ import { kindOfStored, type Kind } from "../files/kinds";
 
 export { normalizeZipEntryPath };
 import { IMPORT_MAX_BYTES } from "../config";
-import { listZipEntries as listRawZipEntries } from "../utils/zipReader";
 import {
+  archiveRefusal,
   extractArchiveEntriesToFiles,
   extractArchiveEntryToFile,
   isOpenedArchiveName,
@@ -35,9 +35,12 @@ function sanitizeCategoryName(name: string): string {
   return cleaned || "category";
 }
 
-/** Lists every real (non-directory) entry in a zip archive, path-normalized and sorted. */
+/** Lists every real (non-directory) entry in a zip archive, path-normalized and sorted. Refuses one past the caps the
+ *  import holds it to (413), or that can't be read (400), before any of it is picked. */
 export async function listZipEntries(zipPath: string): Promise<ZipEntrySummary[]> {
-  const raw = await listRawZipEntries(zipPath);
+  const raw = await listArchiveEntries(zipPath).catch((err: unknown) => {
+    throw archiveRefusal(err);
+  });
   const entries: ZipEntrySummary[] = [];
   for (const entry of raw) {
     if (entry.isDirectory) continue;
