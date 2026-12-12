@@ -4,8 +4,8 @@ How Thingport keeps a model's files: its plates, its supporting files and prepar
 pictures, and how they get there through uploads, imports, the consume folder, copies and repairs. This page is for
 working on that code. What people see is in [features/supporting-files.md](features/supporting-files.md).
 
-This code is being rebuilt in small pull requests (the supporting-files rebuild). The page says what the code follows
-**now**, not what's planned: each pull request that puts a rule in force adds it below, in the same pull request.
+The page says what the code follows **now**, not what's planned: a pull request that puts a new rule in force adds it
+below, in the same pull request, with the test that pins it.
 
 ## Rules in force
 
@@ -555,10 +555,10 @@ Each review round goes in this order, with one push for the whole round:
 
 1. Push every fix.
 2. Reply on every thread, declined ones too, naming the commit or the reason, then resolve it. Past 100 threads, page
-   through them. CodeRabbit doesn't answer thread replies (`chat.auto_reply` is off), so none of this starts a review.
+   through them.
 3. Post one pull-request comment answering the findings that are only in the review's body.
-4. Comment `@coderabbitai review`. Pushes aren't reviewed on their own (`auto_incremental_review` is off), and rounds are
-   at least 30 minutes apart, since CodeRabbit allows 2 reviews an hour.
+4. CodeRabbit reviews the push on its own. The retry bot asks again for one its rate limit refused (2 reviews an hour),
+   and for a `full review` when a review had nothing to say.
 
 The review checks each fix in the new diff, so a case a fix missed comes back as an ordinary finding of that round.
 Mention `@coderabbitai` only to ask it something.

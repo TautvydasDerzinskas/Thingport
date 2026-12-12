@@ -249,7 +249,7 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 
 ## Features
 
-- **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
+- **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, [everything to print them](docs/features/supporting-files.md), print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
 - **[Imports from 25 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 21 more, with [synced collections](docs/guides/synced-collections.md)
 - **[Opens in your slicer as if it were made there](docs/features/adapted-3mf.md)**: a 3MF from any site, adapted to your slicer and the printer you print on
 - **[AI that tidies up](docs/guides/ai.md)**: better descriptions and categories, on a local model or Claude

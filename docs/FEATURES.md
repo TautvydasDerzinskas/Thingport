@@ -7,6 +7,7 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Import bookmarklet](guides/bookmarklet.md)**
 - **[Synced collections](guides/synced-collections.md)**
 - **[Bring your existing library](guides/existing-library.md)**
+- **[Upload files, folders and zips, and pick how they become models](guides/upload-files.md)**
 - **[Consume folder](guides/consume-folder.md)**
 - **[Move from another Thingport instance, any release since 1.0.0](guides/migrate.md)**
 - **[Move from Manyfold](guides/migrate-manyfold.md)**
@@ -30,11 +31,12 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Printed or not: print records, and "Did you print it?" after a download](guides/tools.md#record-a-completed-print)**
 - **[Print profiles on the model page, with their print time, filament and plates](features/importing.md#what-comes-with-a-model)**
 - **[Everything to print it: instructions and parts lists, opened on the model page, and added to your own models](features/supporting-files.md)**
+- **[A site's other files kept with each import, and brought back when they go missing](features/supporting-files.md#when-a-file-is-missing)**
 - **[Licences: what each model lets you do, filters by it, and LICENSE.txt beside the files](features/licenses.md)**
 - **[Customize models that came with their OpenSCAD script](features/supporting-files.md#models-you-can-generate-again)**
 - **[Download as ZIP](features/downloads.md)**
 - **[Plain files on your disk](features/storage.md)**
-- **[See what takes the disk, and free up space](features/storage.md#disk-space)**
+- **[See what takes the disk, browse and search it, and free up space](features/storage.md#disk-space)**
 - **[Repair models whose files are gone](features/storage.md#when-the-files-are-gone)**
 - **[Multi-user](features/multi-user.md)**
 - **[Social: collections shared with the people you pick or with everyone, public models, Explore, profiles and chats](features/social.md)**
