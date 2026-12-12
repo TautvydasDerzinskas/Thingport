@@ -6,6 +6,7 @@ import {
   folderInModel,
   folderState,
   lastMode,
+  mixedState,
   modesFor,
   rememberMode,
   startingMode,
@@ -97,6 +98,15 @@ describe("what the list shows", () => {
     expect(folderState(files, all)).toBe("all");
     expect(all.has("readme.txt")).toBe(true);
     expect(folderState(files, toggleFolder(files, all))).toBe("none");
+  });
+
+  it("marks a partly ticked folder's input as mixed, for assistive technology", () => {
+    const input = { indeterminate: false } as HTMLInputElement;
+    mixedState(true)(input);
+    expect(input.indeterminate).toBe(true);
+    mixedState(false)(input);
+    expect(input.indeterminate).toBe(false);
+    expect(() => mixedState(true)(null)).not.toThrow();
   });
 
   it("tags each file by its extension", () => {

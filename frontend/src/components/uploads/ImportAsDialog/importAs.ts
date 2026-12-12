@@ -56,6 +56,14 @@ export function countParts(counts: ShownCounts): { key: CountKey; count: number 
   return order.filter((key) => key === "models" || counts[key] > 0).map((key) => ({ key, count: counts[key] }));
 }
 
+/** A checkbox input's ref that sets its native mixed state, which assistive technology reads as "partly checked":
+ *  MUI's `indeterminate` only draws it. */
+export function mixedState(mixed: boolean) {
+  return (input: HTMLInputElement | null) => {
+    if (input) input.indeterminate = mixed;
+  };
+}
+
 /** A file's folder in its model: its path under the model's root, without its name; null at the model's top. */
 export function folderInModel(file: string, root: string): string | null {
   const inside = root && file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file;

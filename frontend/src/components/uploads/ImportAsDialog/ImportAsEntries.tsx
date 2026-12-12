@@ -6,7 +6,7 @@ import Typography from "@mui/material/Typography";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import { alpha } from "@mui/material/styles";
 import { formatFileSize } from "../../../utils/fileSize";
-import { extensionTag, folderState, treeRows, type ImportAsEntry } from "./importAs";
+import { extensionTag, folderState, mixedState, treeRows, type ImportAsEntry } from "./importAs";
 
 type Props = {
   entries: readonly ImportAsEntry[];
@@ -60,6 +60,7 @@ export default function ImportAsEntries({
               size="small"
               checked={state === "all"}
               indeterminate={state === "some"}
+              inputRef={mixedState(state === "some")}
               disabled={disabled}
               onChange={() => (row.type === "folder" ? onToggleFolder(row.files) : onToggleFile(row.path))}
               sx={{ p: 0.75 }}

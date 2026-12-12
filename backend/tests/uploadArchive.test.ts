@@ -6,7 +6,7 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { resetArchiveSessionsForTest, sweepArchiveSessionsForTest } from "../src/intake/uploadSessions";
 import { bootStaging } from "../src/modelFiles/staging";
-import { useStorageKit, type KitUser } from "./harness";
+import { checkLibraryInvariants, useStorageKit, type KitUser } from "./harness";
 import { tar } from "./helpers/tar";
 import { zip } from "./providers/support";
 import { contentOf, zipOf, type FileTree } from "./intake/files";
@@ -22,6 +22,8 @@ afterEach(async () => {
 });
 
 const auth = (user: KitUser) => ({ Authorization: `Bearer ${user.token}` });
+// What an import left in storage: every model's rows and files agree.
+const whole = (user: KitUser) => checkLibraryInvariants({ userIds: [user.id] });
 
 async function stage(user: KitUser, name: string, bytes: Buffer) {
   return request(app).post("/api/upload/archive").set(auth(user)).attach("file", bytes, name);
@@ -78,6 +80,7 @@ describe("an uploaded archive", () => {
     expect(done.body.prints.map((print: { name: string }) => print.name).toSorted()).toEqual(["Dragon", "Stand"]);
     const notice = await prisma.notification.findFirst({ where: { userId: owner.id }, orderBy: { createdAt: "desc" } });
     expect(notice).not.toBeNull();
+    expect(await whole(owner)).toEqual([]);
     const again = await request(app)
       .post(`/api/upload/archive/${staged.body.id}/import`)
       .set(auth(owner))
@@ -176,6 +179,7 @@ describe("an upload request", () => {
     expect(print.name).toBe("Dragon");
     const files = await prisma.printFile.findMany({ where: { printId: print.id } });
     expect(files.map((file) => [file.folder, file.filename])).toEqual([["docs", "guide.pdf"]]);
+    expect(await whole(owner)).toEqual([]);
   });
 
   it("refuses folders that don't match the files, or climb out of the model", async () => {
@@ -209,5 +213,6 @@ describe("an upload request", () => {
     expect(res.status).toBe(200);
     const plates = await prisma.plate.findMany({ where: { printId: res.body.prints[0].id } });
     expect(plates.map((plate) => plate.filename)).toEqual(["body.stl"]);
+    expect(await whole(owner)).toEqual([]);
   });
 });
