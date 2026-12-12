@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
+import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { alpha } from "@mui/material/styles";
+import type { SupportingFilter } from "../../api/admin";
 import HelpTip from "../../components/HelpTip";
 import { formatFileSize } from "../../utils/fileSize";
 import type { SupportingCleanupState } from "./useSupportingCleanup";
@@ -43,11 +45,14 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 /** Under Free up space's "Supporting files" (mock 6A): kind chips, the picked kinds' format chips, "only kept from
  *  imports", and the dry run, by person. */
 export default function SupportingFilesPanel({
+  onShowFiles,
   state,
   disabled,
 }: {
   state: SupportingCleanupState;
   disabled: boolean;
+  /** Lists the files the dry run would delete, in the storage browser. */
+  onShowFiles?: (filter: SupportingFilter) => void;
 }) {
   const { t, i18n } = useTranslation("app");
   const number = (value: number) => value.toLocaleString(i18n.language);
@@ -177,6 +182,17 @@ export default function SupportingFilesPanel({
                   : "adminSettings.freeSpace.supporting.untouchedAll",
               )}
             </Typography>
+            {onShowFiles && state.filter && run.files > 0 && (
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                onClick={() => state.filter && onShowFiles(state.filter)}
+                sx={{ mt: 0.5 }}
+              >
+                {t("adminSettings.freeSpace.supporting.showFiles")}
+              </Link>
+            )}
             {run.kept > 0 && (
               <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
                 {t("adminSettings.freeSpace.supporting.kept", { count: run.kept, files: number(run.kept) })}

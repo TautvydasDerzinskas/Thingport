@@ -1,7 +1,7 @@
 import { type Request, Router } from "express";
 import { prisma } from "../db";
 import { requireAdmin, requireAuth } from "../auth";
-import { HttpError } from "../utils/fileUtils";
+import { attachmentDisposition, HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
 import { z } from "zod";
 import { parseBody } from "../utils/validate";
@@ -20,7 +20,9 @@ import {
   setRepoToolEnabled,
   uninstallRepoTool,
 } from "../services/toolsService";
-import { listStorageFolder } from "../services/storageBrowserService";
+import { listStorageFolder, searchStorage, STORAGE_GROUPS, storedFileAt } from "../services/storageBrowserService";
+import { actOnStoredFile, STORED_FILE_ACTIONS } from "../services/storageFileActions";
+import { sendStored } from "../utils/sendStored";
 import {
   CLEANUP_TASKS,
   currentStorageCleanup,
@@ -274,6 +276,60 @@ router.get(
   "/storage/browse",
   asyncHandler(async (req, res) => {
     res.json(await listStorageFolder(typeof req.query.path === "string" ? req.query.path : ""));
+  }),
+);
+
+const searchSchema = z.object({
+  text: z.string().max(200).default(""),
+  groups: z.array(z.enum(STORAGE_GROUPS)).max(STORAGE_GROUPS.length).default([]),
+  missing: z.boolean().default(false),
+  supporting: supportingSchema.nullable().default(null),
+});
+
+// Files across all of storage, by name, group, missing or what a clean-up of supporting files would delete.
+router.post(
+  "/storage/search",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(searchSchema, req.body ?? {});
+    res.json(
+      await searchStorage({
+        text: body.text,
+        groups: body.groups,
+        missing: body.missing,
+        supporting: body.supporting && supportingFilterOf(body.supporting),
+      }),
+    );
+  }),
+);
+
+// One stored file, as a download, by its path in storage.
+router.get(
+  "/storage/file",
+  asyncHandler(async (req, res) => {
+    const stored = await storedFileAt(typeof req.query.path === "string" ? req.query.path : "");
+    await sendStored(res, {
+      ...stored,
+      headers: () => {
+        res.setHeader("Content-Type", stored.mime || "application/octet-stream");
+        res.setHeader("Content-Disposition", attachmentDisposition(stored.name));
+        res.setHeader("Cache-Control", "no-store");
+      },
+    });
+  }),
+);
+
+const fileActionSchema = z.object({
+  print_id: z.string().min(1).max(64),
+  file_id: z.string().min(1).max(64),
+  action: z.enum(STORED_FILE_ACTIONS),
+});
+
+// Deletes, restores or forgets one supporting file of anyone's model; its owner is told what went.
+router.post(
+  "/storage/file-action",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(fileActionSchema, req.body);
+    res.json(await actOnStoredFile(req.userId!, body.print_id, body.file_id, body.action));
   }),
 );
 

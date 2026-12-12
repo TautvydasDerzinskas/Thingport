@@ -587,7 +587,9 @@
         "achievementsCredited_other": "You've earned {{count}} achievements so far",
         "storageFreed": "Freed {{size}} of storage",
         "supportingFilesRemoved_one": "An admin deleted {{count}} supporting file ({{size}}) from your models",
-        "supportingFilesRemoved_other": "An admin deleted {{count}} supporting files ({{size}}) from your models"
+        "supportingFilesRemoved_other": "An admin deleted {{count}} supporting files ({{size}}) from your models",
+        "storedFileDeleted": "An admin deleted {{name}} from \"{{model}}\"",
+        "storedEntryRemoved": "An admin removed the entry of the missing file {{name}} from \"{{model}}\""
       }
     },
     "search": {
@@ -1644,7 +1646,8 @@
             "program": "Programs",
             "junk": "System files",
             "other": "Other files"
-          }
+          },
+          "showFiles": "Show these files"
         }
       },
       "website": {
@@ -2380,7 +2383,8 @@
           "achievement_settings_changed": "Achievements changed",
           "storage_cleanup_started": "Started freeing space",
           "photos_per_model_changed": "Changed how many photos are kept per model",
-          "import_supporting_files_changed": "Changed how much of a site's files imports keep"
+          "import_supporting_files_changed": "Changed how much of a site's files imports keep",
+          "storage_file_changed": "Changed a stored file"
         },
         "authorsLinked": "{{count}} model(s) linked",
         "descriptionsRefetched": "{{email}} — {{updated}} of {{total}} description(s) changed",
@@ -2417,7 +2421,12 @@
         "photosKept_one": "{{count}} photo per model",
         "photosKept_other": "{{count}} photos per model",
         "photosKeptAll": "All photos",
-        "supportingFiles": "Supporting files ({{kinds}})"
+        "supportingFiles": "Supporting files ({{kinds}})",
+        "storedFile": {
+          "delete": "Deleted {{name}} from \"{{model}}\"",
+          "restore": "Restored {{name}} to \"{{model}}\"",
+          "forget": "Removed the entry of {{name}} from \"{{model}}\""
+        }
       },
       "rendering": {
         "heading": "Rendering",
@@ -2512,7 +2521,8 @@
           "thumb": "Thumbnail",
           "render": "Render",
           "preview": "3D preview",
-          "slicer": "Slicer copy"
+          "slicer": "Slicer copy",
+          "prepared": "Prepared print"
         },
         "location": {
           "source": "At its source",
@@ -2521,7 +2531,77 @@
         "locationHint": {
           "source": "Kept where it was picked up from, outside the storage folder",
           "missing": "Neither in storage nor where it was picked up from"
-        }
+        },
+        "search": "Search all storage",
+        "clearText": "Clear the search text",
+        "sortLabel": "Sort by",
+        "sort": {
+          "name": "Name",
+          "size": "Size"
+        },
+        "tree": "Folders",
+        "expand": "Show the folders in {{name}}",
+        "collapse": "Hide the folders in {{name}}",
+        "groupsLabel": "Show only",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Missing",
+        "missingCount": "Missing: {{files}}",
+        "missingFromStorage": "Missing from storage",
+        "origin": {
+          "import": "from {{site}}",
+          "added": "added"
+        },
+        "more": "More for {{name}}",
+        "working": "Working…",
+        "actions": {
+          "open": "Open model",
+          "show": "Show in folder",
+          "download": "Download",
+          "restore": "Restore from {{site}}",
+          "forget": "Remove entry",
+          "delete": "Delete"
+        },
+        "confirm": {
+          "deleteTitle": "Delete {{name}}?",
+          "deleteMessage": "It's deleted for good from {{owner}}'s model \"{{model}}\", and they're told.",
+          "forgetTitle": "Remove the entry of {{name}}?",
+          "forgetMessage": "The file is gone; its entry leaves {{owner}}'s model \"{{model}}\", and they're told."
+        },
+        "done": {
+          "deleted": "Deleted {{name}}",
+          "forgotten": "Removed the entry of {{name}}",
+          "restored": "{{name}} is back",
+          "restoreWaiting": "{{name}} comes back with Thingport Grab's next visit to {{site}}",
+          "restoreLeft": "{{name}} didn't come back. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "The file is there, so its entry stays",
+          "noSiteRestore": "This model's site can't give its files back",
+          "restoring": "This model's files are already being restored",
+          "lastFile": "It's the model's last file, so it stays"
+        },
+        "searching": "Searching…",
+        "noMatches": "No files match",
+        "backToFolders": "Back to the folders",
+        "wouldDelete": "Free up space would delete",
+        "fromImports": "from imports",
+        "fromAnyone": "imported or added",
+        "clear": "Clear the search",
+        "clearShown": "Stop showing these files",
+        "groups": {
+          "model": "Model files",
+          "supporting": "Supporting files",
+          "prepared": "Prepared prints",
+          "pictures": "Pictures",
+          "previews": "3D previews",
+          "slicer": "Slicer copies"
+        },
+        "fileCount_one": "{{count}} file",
+        "fileCount_other": "{{count}} files",
+        "resultsSummary_one": "{{files}} file · {{size}}",
+        "resultsSummary_other": "{{files}} files · {{size}}",
+        "biggestShown_one": "the biggest {{count}} shown",
+        "biggestShown_other": "the biggest {{count}} shown"
       },
       "signIn": {
         "heading": "Sign-in Methods",

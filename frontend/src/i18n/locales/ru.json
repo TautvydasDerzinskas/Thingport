@@ -1705,7 +1705,9 @@
         "supportingFilesRemoved_one": "Администратор удалил {{count}} вспомогательный файл ({{size}}) из ваших моделей",
         "supportingFilesRemoved_few": "Администратор удалил {{count}} вспомогательных файла ({{size}}) из ваших моделей",
         "supportingFilesRemoved_many": "Администратор удалил {{count}} вспомогательных файлов ({{size}}) из ваших моделей",
-        "supportingFilesRemoved_other": "Администратор удалил {{count}} вспомогательного файла ({{size}}) из ваших моделей"
+        "supportingFilesRemoved_other": "Администратор удалил {{count}} вспомогательного файла ({{size}}) из ваших моделей",
+        "storedFileDeleted": "Администратор удалил {{name}} из «{{model}}»",
+        "storedEntryRemoved": "Администратор убрал запись отсутствующего файла {{name}} из «{{model}}»"
       }
     },
     "search": {
@@ -3927,7 +3929,8 @@
           "thumb": "Миниатюра",
           "render": "Рендер",
           "preview": "3D-превью",
-          "slicer": "Копия для слайсера"
+          "slicer": "Копия для слайсера",
+          "prepared": "Подготовленный отпечаток"
         },
         "location": {
           "source": "В исходном месте",
@@ -3936,7 +3939,83 @@
         "locationHint": {
           "source": "Хранится там, откуда был получен, вне папки хранилища",
           "missing": "Нет ни в хранилище, ни там, откуда был получен"
-        }
+        },
+        "search": "Искать во всём хранилище",
+        "clearText": "Очистить текст поиска",
+        "sortLabel": "Сортировать по",
+        "sort": {
+          "name": "Имени",
+          "size": "Размеру"
+        },
+        "tree": "Папки",
+        "expand": "Показать папки в {{name}}",
+        "collapse": "Скрыть папки в {{name}}",
+        "groupsLabel": "Показывать только",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Отсутствуют",
+        "missingCount": "Отсутствуют: {{files}}",
+        "missingFromStorage": "Отсутствует в хранилище",
+        "origin": {
+          "import": "с {{site}}",
+          "added": "добавлен"
+        },
+        "more": "Ещё для {{name}}",
+        "working": "Выполняется…",
+        "actions": {
+          "open": "Открыть модель",
+          "show": "Показать в папке",
+          "download": "Скачать",
+          "restore": "Восстановить с {{site}}",
+          "forget": "Убрать запись",
+          "delete": "Удалить"
+        },
+        "confirm": {
+          "deleteTitle": "Удалить {{name}}?",
+          "deleteMessage": "Файл удаляется навсегда из модели «{{model}}» пользователя {{owner}}, и владелец получит уведомление.",
+          "forgetTitle": "Убрать запись {{name}}?",
+          "forgetMessage": "Файла нет; его запись убирается из модели «{{model}}» пользователя {{owner}}, и владелец получит уведомление."
+        },
+        "done": {
+          "deleted": "Удалено: {{name}}",
+          "forgotten": "Запись {{name}} убрана",
+          "restored": "{{name}} снова на месте",
+          "restoreWaiting": "{{name}} вернётся при следующем визите Thingport Grab на {{site}}",
+          "restoreLeft": "{{name}} не вернулся. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Файл на месте, поэтому его запись остаётся",
+          "noSiteRestore": "Сайт этой модели не может вернуть её файлы",
+          "restoring": "Файлы этой модели уже восстанавливаются",
+          "lastFile": "Это последний файл модели, поэтому он остаётся"
+        },
+        "searching": "Поиск…",
+        "noMatches": "Подходящих файлов нет",
+        "backToFolders": "Назад к папкам",
+        "wouldDelete": "Освобождение места удалит",
+        "fromImports": "из импортов",
+        "fromAnyone": "импортированные или добавленные",
+        "clear": "Очистить поиск",
+        "clearShown": "Больше не показывать эти файлы",
+        "groups": {
+          "model": "Файлы моделей",
+          "supporting": "Вспомогательные файлы",
+          "prepared": "Подготовленные отпечатки",
+          "pictures": "Изображения",
+          "previews": "3D-превью",
+          "slicer": "Копии для слайсера"
+        },
+        "fileCount_one": "{{count}} файл",
+        "fileCount_few": "{{count}} файла",
+        "fileCount_many": "{{count}} файлов",
+        "fileCount_other": "{{count}} файла",
+        "resultsSummary_one": "{{files}} файл · {{size}}",
+        "resultsSummary_few": "{{files}} файла · {{size}}",
+        "resultsSummary_many": "{{files}} файлов · {{size}}",
+        "resultsSummary_other": "{{files}} файла · {{size}}",
+        "biggestShown_one": "показан {{count}} самый большой",
+        "biggestShown_few": "показаны {{count}} самых больших",
+        "biggestShown_many": "показаны {{count}} самых больших",
+        "biggestShown_other": "показаны {{count}} самых больших"
       },
       "previews": {
         "heading": "Предпросмотры моделей",
@@ -4686,7 +4765,8 @@
           "achievement_settings_changed": "Изменены достижения",
           "storage_cleanup_started": "Начато освобождение места",
           "photos_per_model_changed": "Изменено число фото на модель",
-          "import_supporting_files_changed": "Изменено, сколько файлов с сайта сохраняется на модель"
+          "import_supporting_files_changed": "Изменено, сколько файлов с сайта сохраняется на модель",
+          "storage_file_changed": "Изменён сохранённый файл"
         },
         "authorsLinked": "Моделей связано с авторами: {{count}}",
         "descriptionsRefetched": "{{email}} — обновлено описаний: {{updated}} из {{total}}",
@@ -4735,7 +4815,12 @@
         "photosKept_many": "{{count}} фото на модель",
         "photosKept_other": "{{count}} фото на модель",
         "photosKeptAll": "Все фото",
-        "supportingFiles": "Вспомогательные файлы ({{kinds}})"
+        "supportingFiles": "Вспомогательные файлы ({{kinds}})",
+        "storedFile": {
+          "delete": "Удалён {{name}} из «{{model}}»",
+          "restore": "Восстановлен {{name}} в «{{model}}»",
+          "forget": "Убрана запись {{name}} из «{{model}}»"
+        }
       },
       "rendering": {
         "heading": "Рендеринг",
@@ -5432,7 +5517,8 @@
             "program": "Программы",
             "junk": "Системные файлы",
             "other": "Другие файлы"
-          }
+          },
+          "showFiles": "Показать эти файлы"
         }
       },
       "storage": {

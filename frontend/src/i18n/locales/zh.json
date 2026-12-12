@@ -565,7 +565,9 @@
         "achievementsUnlocked_other": "解锁了 {{count}} 个成就",
         "achievementsCredited_other": "你目前已获得 {{count}} 个成就",
         "storageFreed": "已释放 {{size}} 存储空间",
-        "supportingFilesRemoved_other": "管理员从你的模型中删除了 {{count}} 个附加文件（{{size}}）"
+        "supportingFilesRemoved_other": "管理员从你的模型中删除了 {{count}} 个附加文件（{{size}}）",
+        "storedFileDeleted": "管理员从“{{model}}”删除了 {{name}}",
+        "storedEntryRemoved": "管理员从“{{model}}”移除了缺失文件 {{name}} 的条目"
       }
     },
     "search": {
@@ -1563,7 +1565,8 @@
             "program": "程序",
             "junk": "系统文件",
             "other": "其他文件"
-          }
+          },
+          "showFiles": "显示这些文件"
         }
       },
       "website": {
@@ -2282,7 +2285,8 @@
           "achievement_settings_changed": "更改成就设置",
           "storage_cleanup_started": "开始释放空间",
           "photos_per_model_changed": "更改每个模型保留的图片数",
-          "import_supporting_files_changed": "更改每个模型保留的网站文件量"
+          "import_supporting_files_changed": "更改每个模型保留的网站文件量",
+          "storage_file_changed": "更改了存储的文件"
         },
         "authorsLinked": "已关联 {{count}} 个模型",
         "descriptionsRefetched": "{{email}}：{{total}} 条描述中有 {{updated}} 条已更改",
@@ -2313,7 +2317,12 @@
         "photosTrimmed_other": "多余图片，保留 {{count}} 张",
         "photosKept_other": "每个模型 {{count}} 张图片",
         "photosKeptAll": "全部图片",
-        "supportingFiles": "附加文件（{{kinds}}）"
+        "supportingFiles": "附加文件（{{kinds}}）",
+        "storedFile": {
+          "delete": "从“{{model}}”删除了 {{name}}",
+          "restore": "向“{{model}}”恢复了 {{name}}",
+          "forget": "从“{{model}}”移除了 {{name}} 的条目"
+        }
       },
       "rendering": {
         "heading": "渲染",
@@ -2406,7 +2415,8 @@
           "thumb": "缩略图",
           "render": "渲染图",
           "preview": "3D 预览",
-          "slicer": "切片软件副本"
+          "slicer": "切片软件副本",
+          "prepared": "切片文件"
         },
         "location": {
           "source": "在原位置",
@@ -2415,7 +2425,74 @@
         "locationHint": {
           "source": "保留在最初读取它的位置，不在存储文件夹内",
           "missing": "既不在存储中，也不在最初读取它的位置"
-        }
+        },
+        "search": "搜索全部存储",
+        "clearText": "清除搜索文字",
+        "sortLabel": "排序方式",
+        "sort": {
+          "name": "名称",
+          "size": "大小"
+        },
+        "tree": "文件夹",
+        "expand": "显示 {{name}} 中的文件夹",
+        "collapse": "隐藏 {{name}} 中的文件夹",
+        "groupsLabel": "只显示",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "缺失",
+        "missingCount": "缺失：{{files}}",
+        "missingFromStorage": "存储中缺失",
+        "origin": {
+          "import": "来自 {{site}}",
+          "added": "手动添加"
+        },
+        "more": "{{name}} 的更多操作",
+        "working": "处理中…",
+        "actions": {
+          "open": "打开模型",
+          "show": "在文件夹中显示",
+          "download": "下载",
+          "restore": "从 {{site}} 恢复",
+          "forget": "移除条目",
+          "delete": "删除"
+        },
+        "confirm": {
+          "deleteTitle": "删除 {{name}}？",
+          "deleteMessage": "它将从 {{owner}} 的模型“{{model}}”中永久删除，并会通知对方。",
+          "forgetTitle": "移除 {{name}} 的条目？",
+          "forgetMessage": "文件已不在；它的条目将从 {{owner}} 的模型“{{model}}”中移除，并会通知对方。"
+        },
+        "done": {
+          "deleted": "已删除 {{name}}",
+          "forgotten": "已移除 {{name}} 的条目",
+          "restored": "{{name}} 已恢复",
+          "restoreWaiting": "{{name}} 会在 Thingport Grab 下次访问 {{site}} 时取回",
+          "restoreLeft": "{{name}} 没有取回。{{reason}}"
+        },
+        "refused": {
+          "notMissing": "文件还在，所以条目保留",
+          "noSiteRestore": "此模型的网站无法取回它的文件",
+          "restoring": "此模型的文件正在恢复中",
+          "lastFile": "这是模型的最后一个文件，所以保留"
+        },
+        "searching": "正在搜索…",
+        "noMatches": "没有匹配的文件",
+        "backToFolders": "返回文件夹",
+        "wouldDelete": "释放空间将删除",
+        "fromImports": "来自导入",
+        "fromAnyone": "导入或手动添加",
+        "clear": "清除搜索",
+        "clearShown": "不再显示这些文件",
+        "groups": {
+          "model": "模型文件",
+          "supporting": "附加文件",
+          "prepared": "切片文件",
+          "pictures": "图片",
+          "previews": "3D 预览",
+          "slicer": "切片软件副本"
+        },
+        "fileCount_other": "{{count}} 个文件",
+        "resultsSummary_other": "{{files}} 个文件 · {{size}}",
+        "biggestShown_other": "显示最大的 {{count}} 个"
       },
       "signIn": {
         "heading": "登录方式",

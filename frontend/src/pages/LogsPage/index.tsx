@@ -44,6 +44,7 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   file_reuse_backfill_started: "info",
   // Can delete photos for good.
   storage_cleanup_started: "warning",
+  storage_file_changed: "warning",
   photos_per_model_changed: "info",
   import_supporting_files_changed: "info",
   custom_widgets_changed: "warning",
@@ -226,6 +227,14 @@ export default function LogsPage({ onUnauthorized }: Props) {
                     : t(`adminSettings.freeSpace.tasks.${task}.title`),
               )
               .join(" · ")
+          : "";
+      case "storage_file_changed":
+        return typeof d.action === "string" && typeof d.file === "string"
+          ? t(`adminSettings.logs.storedFile.${d.action}`, {
+              name: d.file,
+              model: typeof d.model === "string" ? d.model : "",
+              defaultValue: d.file,
+            })
           : "";
       case "photos_per_model_changed":
         return typeof d.keep === "number"

@@ -14,6 +14,7 @@ export type LogAction =
   | "file_reuse_changed"
   | "file_reuse_backfill_started"
   | "storage_cleanup_started"
+  | "storage_file_changed"
   | "photos_per_model_changed"
   | "import_supporting_files_changed"
   | "license_files_changed"

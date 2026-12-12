@@ -6,7 +6,13 @@ import Divider from "@mui/material/Divider";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { adminApi, type PhotoKeep, type SiteFilesLimit, type StorageUsage } from "../../api/admin";
+import {
+  adminApi,
+  type PhotoKeep,
+  type SiteFilesLimit,
+  type StorageUsage,
+  type SupportingFilter,
+} from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 import { settingsApi } from "../../api/settings";
 import { useSettingRow } from "../../components/settingRow";
@@ -31,7 +37,8 @@ type Props = {
 /** Where model files go: what's stored now, the folder layout, and the folder they're picked up from. */
 export default function StoragePage({ onUnauthorized }: Props) {
   const { t } = useTranslation("app");
-  const [browsing, setBrowsing] = useState(false);
+  // true: the browser on its own; with a filter: on what Free up space's supporting files would delete.
+  const [browsing, setBrowsing] = useState<boolean | { supporting: SupportingFilter }>(false);
   const [freeing, setFreeing] = useState(false);
   // undefined while loading; null when it couldn't be measured.
   const [usage, setUsage] = useState<StorageUsage | null | undefined>(undefined);
@@ -97,7 +104,15 @@ export default function StoragePage({ onUnauthorized }: Props) {
       <FileReuseSection onUnauthorized={onUnauthorized} />
       <LicenseFilesSection onUnauthorized={onUnauthorized} />
       <ConsumeSection onUnauthorized={onUnauthorized} />
-      {browsing && <StorageBrowserDialog onClose={() => setBrowsing(false)} onUnauthorized={onUnauthorized} />}
+      {browsing && (
+        <StorageBrowserDialog
+          // A new look from Free up space starts afresh.
+          key={JSON.stringify(browsing)}
+          supporting={browsing === true ? null : browsing.supporting}
+          onClose={() => setBrowsing(false)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {/* A run to follow opens it without a measurement too, as its progress needs none. */}
       {freeing && (usage || cleanup) && (
         <FreeUpSpaceDialog
@@ -107,6 +122,7 @@ export default function StoragePage({ onUnauthorized }: Props) {
           onStart={start}
           onClose={() => setFreeing(false)}
           onUnauthorized={onUnauthorized}
+          onShowSupporting={(filter) => setBrowsing({ supporting: filter })}
         />
       )}
     </Stack>

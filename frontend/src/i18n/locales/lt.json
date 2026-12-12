@@ -616,7 +616,9 @@
         "storageFreed": "Saugykloje atlaisvinta {{size}}",
         "supportingFilesRemoved_one": "Administratorius ištrynė {{count}} papildomą failą ({{size}}) iš jūsų modelių",
         "supportingFilesRemoved_few": "Administratorius ištrynė {{count}} papildomus failus ({{size}}) iš jūsų modelių",
-        "supportingFilesRemoved_other": "Administratorius ištrynė {{count}} papildomų failų ({{size}}) iš jūsų modelių"
+        "supportingFilesRemoved_other": "Administratorius ištrynė {{count}} papildomų failų ({{size}}) iš jūsų modelių",
+        "storedFileDeleted": "Administratorius ištrynė {{name}} iš „{{model}}“",
+        "storedEntryRemoved": "Administratorius pašalino trūkstamo failo {{name}} įrašą iš „{{model}}“"
       }
     },
     "search": {
@@ -1740,7 +1742,8 @@
             "program": "Programos",
             "junk": "Sistemos failai",
             "other": "Kiti failai"
-          }
+          },
+          "showFiles": "Rodyti šiuos failus"
         }
       },
       "website": {
@@ -2503,7 +2506,8 @@
           "achievement_settings_changed": "Pakeisti pasiekimai",
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
           "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui",
-          "import_supporting_files_changed": "Pakeista, kiek svetainės failų paliekama importuojant"
+          "import_supporting_files_changed": "Pakeista, kiek svetainės failų paliekama importuojant",
+          "storage_file_changed": "Pakeistas saugomas failas"
         },
         "authorsLinked": "Susieta modelių: {{count}}",
         "descriptionsRefetched": "{{email}} — pakeista aprašymų: {{updated}} iš {{total}}",
@@ -2550,7 +2554,12 @@
         "photosKept_few": "{{count}} nuotraukos vienam modeliui",
         "photosKept_other": "{{count}} nuotraukų vienam modeliui",
         "photosKeptAll": "Visos nuotraukos",
-        "supportingFiles": "Papildomi failai ({{kinds}})"
+        "supportingFiles": "Papildomi failai ({{kinds}})",
+        "storedFile": {
+          "delete": "Ištrintas {{name}} iš „{{model}}“",
+          "restore": "Atkurtas {{name}} į „{{model}}“",
+          "forget": "Pašalintas {{name}} įrašas iš „{{model}}“"
+        }
       },
       "rendering": {
         "heading": "Atvaizdavimas",
@@ -2649,7 +2658,8 @@
           "thumb": "Miniatiūra",
           "render": "Atvaizdas",
           "preview": "3D peržiūra",
-          "slicer": "Pjaustyklės kopija"
+          "slicer": "Pjaustyklės kopija",
+          "prepared": "Paruoštas spaudinys"
         },
         "location": {
           "source": "Šaltinyje",
@@ -2658,7 +2668,80 @@
         "locationHint": {
           "source": "Laikomas ten, iš kur paimtas, už saugyklos aplanko ribų",
           "missing": "Nėra nei saugykloje, nei ten, iš kur paimtas"
-        }
+        },
+        "search": "Ieškoti visoje saugykloje",
+        "clearText": "Išvalyti paieškos tekstą",
+        "sortLabel": "Rikiuoti pagal",
+        "sort": {
+          "name": "Pavadinimą",
+          "size": "Dydį"
+        },
+        "tree": "Aplankai",
+        "expand": "Rodyti aplankus, esančius {{name}}",
+        "collapse": "Slėpti aplankus, esančius {{name}}",
+        "groupsLabel": "Rodyti tik",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Trūksta",
+        "missingCount": "Trūksta: {{files}}",
+        "missingFromStorage": "Trūksta saugykloje",
+        "origin": {
+          "import": "iš {{site}}",
+          "added": "pridėtas"
+        },
+        "more": "Daugiau: {{name}}",
+        "working": "Vykdoma…",
+        "actions": {
+          "open": "Atverti modelį",
+          "show": "Rodyti aplanke",
+          "download": "Atsisiųsti",
+          "restore": "Atkurti iš {{site}}",
+          "forget": "Pašalinti įrašą",
+          "delete": "Ištrinti"
+        },
+        "confirm": {
+          "deleteTitle": "Ištrinti {{name}}?",
+          "deleteMessage": "Jis visam laikui ištrinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama.",
+          "forgetTitle": "Pašalinti {{name}} įrašą?",
+          "forgetMessage": "Failo nebėra; jo įrašas pašalinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama."
+        },
+        "done": {
+          "deleted": "Ištrinta: {{name}}",
+          "forgotten": "Pašalintas {{name}} įrašas",
+          "restored": "{{name}} vėl yra",
+          "restoreWaiting": "{{name}} grįš su kitu Thingport Grab apsilankymu {{site}}",
+          "restoreLeft": "{{name}} negrįžo. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Failas yra, todėl jo įrašas lieka",
+          "noSiteRestore": "Šio modelio svetainė negali grąžinti jo failų",
+          "restoring": "Šio modelio failai jau atkuriami",
+          "lastFile": "Tai paskutinis modelio failas, todėl jis lieka"
+        },
+        "searching": "Ieškoma…",
+        "noMatches": "Atitinkančių failų nėra",
+        "backToFolders": "Atgal į aplankus",
+        "wouldDelete": "Atlaisvinant vietą būtų ištrinta",
+        "fromImports": "iš importų",
+        "fromAnyone": "importuoti ar pridėti",
+        "clear": "Išvalyti paiešką",
+        "clearShown": "Nebe rodyti šių failų",
+        "groups": {
+          "model": "Modelių failai",
+          "supporting": "Papildomi failai",
+          "prepared": "Paruošti spaudiniai",
+          "pictures": "Paveikslėliai",
+          "previews": "3D peržiūros",
+          "slicer": "Pjaustyklės kopijos"
+        },
+        "fileCount_one": "{{count}} failas",
+        "fileCount_few": "{{count}} failai",
+        "fileCount_other": "{{count}} failų",
+        "resultsSummary_one": "{{files}} failas · {{size}}",
+        "resultsSummary_few": "{{files}} failai · {{size}}",
+        "resultsSummary_other": "{{files}} failų · {{size}}",
+        "biggestShown_one": "rodomas didžiausias {{count}}",
+        "biggestShown_few": "rodomi {{count}} didžiausi",
+        "biggestShown_other": "rodoma {{count}} didžiausių"
       },
       "signIn": {
         "heading": "Prisijungimo būdai",

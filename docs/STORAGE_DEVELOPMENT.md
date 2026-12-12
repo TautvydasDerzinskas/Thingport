@@ -156,6 +156,13 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   of them, counted as failed: so nothing the admin wasn't shown goes. It's for
   admins, runs only when asked (no kind is picked at first), tells each owner but the admin what went and logs the
   filter with what it planned. Pinned by `tests/supportingCleanup.test.ts`.
+- **An admin acts on anyone's supporting file as its owner would.** The storage browser's delete, restore and remove
+  entry (`services/storageFileActions.ts`) take a `SUPPORTING` file only, never a plate, the prepared print, the licence
+  or a picture, and run the owner's own `deleteSupportingFile`, `restoreMissingSiteFiles` and
+  `removeMissingSupportingFiles` for them: the same lane, journal and refusals (a plate-less model's last stand-alone
+  file stays; an entry is removed only while its file is missing). Each is logged, and the owner, if it isn't the
+  admin, is told what went. A search checks the disk only for the files it shows, or, asked for missing ones, for each
+  model and supporting file it could match. Pinned by `tests/storageBrowser.test.ts`.
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
@@ -225,8 +232,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 - **Fs 2: a download serves the file it opened.** A model's file is opened first; its row is read again by id, and the
   open handle is served only while the row still names that path (`utils/sendStored.ts`), else the answer is 404. Not its
   size: a file may be edited in place, and its row keeps the size it was saved with. It covers plates, supporting files,
-  the prepared print, the zip, Send to's link and upload, MCP's `get_model_file` and partners' downloads; copies still
-  read by path. A system that can't reopen a handle by a path (no `/proc/self/fd` or `/dev/fd`: a backend run natively
+  the prepared print, the zip, Send to's link and upload, MCP's `get_model_file`, partners' downloads and the storage
+  browser's (`GET /api/admin/storage/file`, by path: a plate's or file's row, else a picture in a pictures folder its
+  model still keeps); copies still read by path. A system that can't reopen a handle by a path (no `/proc/self/fd` or `/dev/fd`: a backend run natively
   on Windows) reads the file by its path just after the row check instead. Pinned by `tests/modelFiles/serveByHandle.test.ts` and `tests/modelFiles/door.zip.test.ts`.
 - **One delete.** Every way a model goes runs `removeModel` (`modelFiles/removeModel.ts`): the owner's delete, an
   admin's, the discard of a model that couldn't be made, and an account's tool models. It looks at the model's files

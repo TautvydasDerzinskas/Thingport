@@ -117,6 +117,7 @@ export function useServingSites(app: Express, label: string): ServingCase[] {
     asyncHandler((req, res) => sendSharedFile(res, req.params.kind, req.params.id)),
   );
   let owner: { id: string; token: string };
+  let admin: { id: string; token: string };
   let apiToken: string;
   let collectionId: string;
   let previews: Awaited<ReturnType<typeof getPreviewMode>>;
@@ -128,6 +129,8 @@ export function useServingSites(app: Express, label: string): ServingCase[] {
     await setPreviewMode("disabled");
     if (mcpAccess === "off") await setMcpAccess("read");
     owner = await register(app, label, "Owner");
+    admin = await register(app, label, "Admin");
+    await prisma.user.update({ where: { id: admin.id }, data: { role: "ADMIN" } });
     apiToken = (await request(app).post("/api/profile/api-token").set(auth(owner.token)).send({})).body.token;
     const name = `${label} ${nonce()}`;
     collectionId = (
@@ -205,6 +208,18 @@ export function useServingSites(app: Express, label: string): ServingCase[] {
     return { status: status ?? 400, body: Buffer.from(text), headers: {} };
   }
 
+  // The storage browser's download, by the file's path in storage, as an admin who isn't the owner.
+  const viaBrowser =
+    (abs: string) =>
+    (headers: Record<string, string> = {}) =>
+      bytesOf(
+        request(app)
+          .get("/api/admin/storage/file")
+          .query({ path: path.relative(STORAGE, abs).split(path.sep).join("/") })
+          .set(auth(admin.token))
+          .set(headers),
+      );
+
   const viaPartner = (kind: "plate" | "file", id: string) => () =>
     bytesOf(request(partner).get(`/files/${kind}/${id}`));
 
@@ -253,6 +268,15 @@ export function useServingSites(app: Express, label: string): ServingCase[] {
       async make() {
         const stored = await model(kind);
         return { ...stored, fetch: () => viaMcp(stored.printId, stored.row.id) };
+      },
+    })),
+    ...(["plate", "supporting"] as const).map((kind): ServingCase => ({
+      name: `the storage browser's download of a ${kind === "plate" ? "plate" : "supporting file"}`,
+      site: "serve.browser",
+      notFound: ROUTE_404,
+      async make() {
+        const stored = await model(kind);
+        return { ...stored, fetch: viaBrowser(stored.abs) };
       },
     })),
     ...(["plate", "supporting"] as const).map((kind): ServingCase => ({

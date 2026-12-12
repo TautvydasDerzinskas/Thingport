@@ -1,5 +1,6 @@
 import { authHeaders } from "../utils/auth";
-import { apiBase, assertOk, readErrorMessage, UnauthorizedError } from "./client";
+import { apiBase, assertOk, readCodedError, readErrorMessage, UnauthorizedError } from "./client";
+import { saveResponseToDisk } from "../utils/downloadResponse";
 import type { ImportJob } from "./imports";
 import type { ProviderId } from "../providers/index.generated";
 
@@ -60,6 +61,7 @@ export type LogAction =
   | "license_files_changed"
   | "file_reuse_backfill_started"
   | "storage_cleanup_started"
+  | "storage_file_changed"
   | "photos_per_model_changed"
   | "import_supporting_files_changed"
   | "custom_widgets_changed"
@@ -230,6 +232,11 @@ export class StorageCleanupError extends Error {
   }
 }
 
+/** What a file is, in the groups the Storage card's bar draws. */
+export const STORAGE_GROUPS = ["model", "supporting", "prepared", "pictures", "previews", "slicer"] as const;
+export type StorageGroup = (typeof STORAGE_GROUPS)[number];
+export type GroupBytes = Record<StorageGroup, number>;
+
 export type StorageFolder = {
   name: string;
   path: string;
@@ -237,24 +244,35 @@ export type StorageFolder = {
   label: string | null;
   files: number;
   bytes: number;
+  /** Of those bytes, how many are of each group. */
+  kinds: GroupBytes;
   /** A model's pictures folder, beside its files. */
   pictures: boolean;
   /** The error's code (e.g. "EIO") when the disk couldn't list it, so what's in it may not all be shown. */
   error_code: string | null;
 };
 
-/** "plate" is a model file, "file" a supporting or prepared one; the rest are the model's pictures. */
+/** "plate" is a model file, "file" a supporting one, "prepared" the prepared print; the rest are the model's pictures. */
 export type StorageFileKind =
-  "plate" | "file" | "license" | "image" | "description" | "thumb" | "render" | "preview" | "slicer";
+  "plate" | "file" | "prepared" | "license" | "image" | "description" | "thumb" | "render" | "preview" | "slicer";
 
 export type StorageFile = {
   name: string;
   path: string;
+  /** The folder it's in, "" at the top. */
+  folder: string;
   kind: StorageFileKind;
   plate_id: string | null;
+  /** A supporting file's, the prepared print's or the licence's own id. */
+  file_id: string | null;
   print_id: string;
   print_name: string;
   owner_id: string;
+  owner_name: string;
+  /** A supporting file's: "import" when an import kept it from the model's site, "added" otherwise. */
+  origin: "import" | "added" | null;
+  /** The model's site, with "import". */
+  site: string | null;
   size: number;
   /** "source": read where it was picked up from (a tool's file); "missing": not there; "unreadable": the disk couldn't
    *  say, so it may still be there. */
@@ -268,9 +286,44 @@ export type StorageListing = {
   crumbs: { name: string; path: string; label: string | null }[];
   folders: StorageFolder[];
   files: StorageFile[];
+  /** All that's below the folder, its own files included. */
+  total: { files: number; bytes: number; kinds: GroupBytes };
   /** The folder's own: the disk couldn't list all of it. */
   error_code?: string | null;
 };
+
+export type StorageSearch = {
+  /** Part of a file's name or its model's; "" for any. */
+  text: string;
+  /** Only files of these groups; none for any. */
+  groups: StorageGroup[];
+  /** Only model, supporting and prepared files that aren't there. */
+  missing: boolean;
+  /** Only what this clean-up of supporting files would delete now. */
+  supporting: SupportingFilter | null;
+};
+
+export type StorageSearchResult = {
+  /** The biggest first, 200 at most. */
+  files: StorageFile[];
+  total: { files: number; bytes: number };
+};
+
+/** A file action refused; `code` is the server's reason, for the page to say in its language. */
+export class StoredFileError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+  ) {
+    super(message);
+    this.name = "StoredFileError";
+  }
+}
+
+/** "delete": the file and its entry; "restore": a missing file fetched again from its site; "forget": a missing file's
+ *  entry. */
+export type StoredFileAction = "delete" | "restore" | "forget";
+export type StoredFileOutcome = { done: boolean; waiting: boolean; reason: string | null };
 
 /** Any user's batch import, as the admin import queue lists it. */
 export type AdminImportJob = ImportJob & {
@@ -292,6 +345,43 @@ export const adminApi = {
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to list stored files"));
+    return res.json();
+  },
+
+  searchStorage: async (search: StorageSearch): Promise<StorageSearchResult> => {
+    const res = await fetch(`${apiBase()}/admin/storage/search`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(search),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to search the stored files"));
+    return res.json();
+  },
+
+  /** Saves one stored file, by its path in storage. */
+  downloadStoredFile: async (path: string, name: string): Promise<void> => {
+    const res = await fetch(`${apiBase()}/admin/storage/file?${new URLSearchParams({ path })}`, {
+      headers: authHeaders(),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to download the file"));
+    await saveResponseToDisk(res, name);
+  },
+
+  /** Deletes, restores or forgets one supporting file of anyone's model; the owner is told of what went. Refused, it
+   *  throws a StoredFileError with the server's code (e.g. "not_missing", "no_site_files_restore"). */
+  actOnStoredFile: async (printId: string, fileId: string, action: StoredFileAction): Promise<StoredFileOutcome> => {
+    const res = await fetch(`${apiBase()}/admin/storage/file-action`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ print_id: printId, file_id: fileId, action }),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      const { message, code } = await readCodedError(res, "Failed to change the file");
+      throw new StoredFileError(message, code);
+    }
     return res.json();
   },
 
