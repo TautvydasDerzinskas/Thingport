@@ -4,14 +4,14 @@ import {
   type CleanupTaskKey,
   type PhotoKeep,
   type StorageCleanup,
-  type SupportingFilter,
+  type SupportingStart,
 } from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 
 const POLL_INTERVAL_MS = 1000;
 
 /** What the picked clean-ups need: how many photos each model keeps, and which supporting files go. */
-export type CleanupChoices = { keepPhotos: PhotoKeep | null; supporting: SupportingFilter | null };
+export type CleanupChoices = { keepPhotos: PhotoKeep | null; supporting: SupportingStart | null };
 
 /** The clean-up running (or last run), followed while it runs; `onFinished` once one this page saw running ends. */
 export function useStorageCleanup(onFinished: () => void, onUnauthorized?: () => void) {

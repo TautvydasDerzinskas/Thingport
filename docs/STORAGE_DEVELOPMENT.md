@@ -149,9 +149,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   (`services/supportingCleanup.ts`) deletes `SUPPORTING` files whose kind and format (`formatOfStored`) the admin both
   listed, and while "only kept from imports" is on only those with an `importedFrom`: never a plate, the prepared print
   or `LICENSE.txt`, and never the last script or CAD file of a model with no plates, which keeps the first
-  `standAloneFiles` gives when the filter takes them all. The dry run (`POST /api/admin/storage/cleanup/supporting`) and
-  the run are one plan; the run reads each model again in a turn of its lane and deletes the planned files that still
-  match in one journalled removal (`deleteSupportingFilesIn`, Journal 5), or none of them, counted as failed. It's for
+  `standAloneFiles` gives when the filter takes them all. The dry run (`POST /api/admin/storage/cleanup/supporting`)
+  carries a fingerprint of the files it would take; the start plans again, is refused (409 `supporting_changed`) when
+  that differs, and hands the plan it checked to the run, which reads each model again in a turn of its lane and
+  deletes the planned files that still match in one journalled removal (`deleteSupportingFilesIn`, Journal 5), or none
+  of them, counted as failed: so nothing the admin wasn't shown goes. It's for
   admins, runs only when asked (no kind is picked at first), tells each owner but the admin what went and logs the
   filter with what it planned. Pinned by `tests/supportingCleanup.test.ts`.
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose

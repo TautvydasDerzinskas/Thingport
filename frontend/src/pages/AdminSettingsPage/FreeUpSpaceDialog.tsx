@@ -85,6 +85,7 @@ const REFUSALS: Record<string, string | undefined> = {
   storage_cleanup_running: "running",
   storage_moving: "moving",
   file_reuse_running: "checking",
+  supporting_changed: "supportingChanged",
 };
 
 function TaskIcon({ children }: { children: React.ReactNode }) {
@@ -181,13 +182,18 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
     try {
       await onStart(chosen, {
         keepPhotos: chosen.includes("photos") ? keep : null,
-        supporting: chosen.includes("supporting") ? supporting.filter : null,
+        supporting:
+          chosen.includes("supporting") && supporting.filter && going
+            ? { ...supporting.filter, fingerprint: going.fingerprint }
+            : null,
       });
       setShowProgress(true);
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else {
         const refused = err instanceof StorageCleanupError && err.code ? REFUSALS[err.code] : undefined;
+        // The files changed since the dry run: show the new one before anything can start.
+        if (refused === "supportingChanged") supporting.refresh();
         toast({
           message: t(refused ? `adminSettings.freeSpace.refused.${refused}` : "adminSettings.freeSpace.startFailed"),
           severity: "error",

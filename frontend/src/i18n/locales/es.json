@@ -1672,7 +1672,8 @@
         "refused": {
           "running": "Ya se está liberando espacio",
           "moving": "Se están moviendo los archivos de los modelos; inténtalo de nuevo cuando termine",
-          "checking": "Se están comprobando los archivos idénticos; inténtalo de nuevo cuando termine"
+          "checking": "Se están comprobando los archivos idénticos; inténtalo de nuevo cuando termine",
+          "supportingChanged": "Los archivos adjuntos cambiaron; revisa de nuevo lo que se borrará"
         },
         "confirmSupportingTitle_one": "¿Borrar {{files}} archivo adjunto?",
         "confirmSupportingTitle_other": "¿Borrar {{files}} archivos adjuntos?",

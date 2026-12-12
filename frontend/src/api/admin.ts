@@ -211,8 +211,13 @@ export type SupportingOverview = {
     models: number;
     people: { user_id: string; name: string; files: number; bytes: number }[];
     kept: number;
+    /** Of the files it would take: a start sends it back, and is refused when they changed meanwhile. */
+    fingerprint: string;
   };
 };
+
+/** A start of the supporting files' clean-up: the filter, held to the dry run shown. */
+export type SupportingStart = SupportingFilter & { fingerprint: string };
 
 /** Freeing space refused; `code` is the server's reason (e.g. "storage_moving"), for the page to say in its language. */
 export class StorageCleanupError extends Error {
@@ -318,7 +323,7 @@ export const adminApi = {
    *  many each model keeps, supporting files which go. */
   startStorageCleanup: async (
     tasks: CleanupTaskKey[],
-    choices: { keepPhotos: PhotoKeep | null; supporting: SupportingFilter | null },
+    choices: { keepPhotos: PhotoKeep | null; supporting: SupportingStart | null },
   ): Promise<StorageCleanup> => {
     const res = await fetch(`${apiBase()}/admin/storage/cleanup`, {
       method: "POST",

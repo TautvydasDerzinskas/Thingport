@@ -57,9 +57,14 @@ export function useSupportingCleanup(onUnauthorized?: () => void) {
     [there, kinds, spared, importedOnly],
   );
   const key = keyOf(filter);
+  // The dry run shown is of what's picked now, not of a pick still being asked about.
+  const current = answer !== null && answer.key === key;
+  // What to ask about: the picks, while the dry run shown isn't of them. A failed ask isn't repeated until they change.
+  const wanted = current ? null : key;
 
   useEffect(() => {
-    const requested = JSON.parse(key) as SupportingFilter;
+    if (wanted === null) return;
+    const requested = JSON.parse(wanted) as SupportingFilter;
     const timer = window.setTimeout(() => {
       const isLatest = requests.next();
       adminApi.previewSupportingCleanup(requested).then(
@@ -76,7 +81,7 @@ export function useSupportingCleanup(onUnauthorized?: () => void) {
       );
     }, ASK_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [key, requests, onUnauthorized]);
+  }, [wanted, requests, onUnauthorized]);
 
   useEffect(() => () => requests.cancel(), [requests]);
 
@@ -84,8 +89,6 @@ export function useSupportingCleanup(onUnauthorized?: () => void) {
 
   const toggle = (list: string[], item: string) =>
     list.includes(item) ? list.filter((each) => each !== item) : [...list, item];
-  // The dry run shown is of what's picked now, not of a pick still being asked about.
-  const current = answer !== null && answer.key === key;
   const ready = filter.kinds.length > 0 && filter.formats.length > 0;
 
   return {
@@ -101,6 +104,8 @@ export function useSupportingCleanup(onUnauthorized?: () => void) {
     current,
     /** Everything there is to pick from, as `importedOnly` allows. */
     total: (there ?? []).reduce((sum, each) => sum + each.bytes, 0),
+    /** Reads the dry run again; the one shown counts as out of date until it's in. */
+    refresh: () => setAnswer((previous) => previous && { ...previous, key: "" }),
     toggleKind: (kind: string) => setKinds((previous) => toggle(previous, kind)),
     toggleFormat: (format: string) => setSpared((previous) => toggle(previous, format)),
     setImportedOnly,

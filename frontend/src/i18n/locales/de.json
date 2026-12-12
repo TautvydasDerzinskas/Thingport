@@ -1598,7 +1598,8 @@
         "refused": {
           "running": "Es wird bereits Speicher freigegeben",
           "moving": "Modelldateien werden gerade verschoben; versuche es danach erneut",
-          "checking": "Identische Dateien werden gerade geprüft; versuche es danach erneut"
+          "checking": "Identische Dateien werden gerade geprüft; versuche es danach erneut",
+          "supportingChanged": "Die Zusatzdateien haben sich geändert; sieh dir noch einmal an, was gelöscht wird"
         },
         "confirmSupportingTitle_one": "{{files}} Zusatzdatei löschen?",
         "confirmSupportingTitle_other": "{{files}} Zusatzdateien löschen?",

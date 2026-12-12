@@ -9,7 +9,7 @@ import { createNotification } from "./notificationService";
 import { setPhotosPerModel, type PhotoKeep } from "./settingsService";
 import { photosByModel, takeInventory } from "./storageInventory";
 import { withModel } from "../modelFiles/lane";
-import { removeSupportingFiles, type SupportingFilter } from "./supportingCleanup";
+import { carryOutSupportingCleanup, type SupportingFilter, type SupportingPlan } from "./supportingCleanup";
 
 // Administration → Storage → Free up space: the clean-ups an admin picks, one after another in the background, with
 // each one's progress for the dialog to follow. Every step is one file, so stopping part-way (a restart) leaves the
@@ -51,11 +51,17 @@ export function currentStorageCleanup(): StorageCleanupRun | null {
 }
 
 /** Starts the clean-ups asked for; null while one is already going. Photos run only with how many to keep, supporting
- *  files only with which. `onDone` runs once it's over, whatever happened. */
+ *  files only with their filter and the plan made of it. `onDone` runs once it's over, whatever happened. */
 export function startStorageCleanup(
   userId: string | null,
   keys: CleanupTaskKey[],
-  { keepPhotos = null, supporting = null }: { keepPhotos?: PhotoKeep | null; supporting?: SupportingFilter | null },
+  {
+    keepPhotos = null,
+    supporting = null,
+  }: {
+    keepPhotos?: PhotoKeep | null;
+    supporting?: { filter: SupportingFilter; plan: SupportingPlan } | null;
+  },
   onDone?: () => void,
 ): StorageCleanupRun | null {
   if (current?.running) return null;
@@ -70,10 +76,10 @@ export function startStorageCleanup(
         (key !== "supporting" || supporting !== null),
     ).map((key) => ({ key, status: "queued", done: 0, total: 0, failed: 0, freed: 0 })),
     keepPhotos,
-    supporting,
+    supporting: supporting?.filter ?? null,
   };
   current = run;
-  settling = execute(run, userId).finally(() => onDone?.());
+  settling = execute(run, userId, supporting?.plan ?? null).finally(() => onDone?.());
   return run;
 }
 
@@ -85,7 +91,7 @@ export function storageCleanupSettled(): Promise<void> {
   );
 }
 
-async function execute(run: StorageCleanupRun, userId: string | null): Promise<void> {
+async function execute(run: StorageCleanupRun, userId: string | null, plan: SupportingPlan | null): Promise<void> {
   try {
     // Read once, before anything changes: the old versions and slicer copies there are now.
     const inventory = run.tasks.some(({ key }) => key === "old" || key === "slicer") ? await takeInventory() : null;
@@ -96,7 +102,9 @@ async function execute(run: StorageCleanupRun, userId: string | null): Promise<v
         else if (task.key === "slicer") await removeAll(task, inventory?.slicerFiles ?? []);
         else if (task.key === "compress") await compressPreviews(task);
         else if (task.key === "photos" && run.keepPhotos !== null) await trimPhotos(task, run.keepPhotos);
-        else if (task.key === "supporting" && run.supporting) await removeSupportingFiles(task, run.supporting, userId);
+        else if (task.key === "supporting" && run.supporting && plan) {
+          await carryOutSupportingCleanup(task, plan, run.supporting, userId);
+        }
         task.status = "done";
       } catch (err) {
         log.error("clean-up failed", { task: task.key, error: err });

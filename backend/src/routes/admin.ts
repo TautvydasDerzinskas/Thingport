@@ -29,7 +29,10 @@ import {
 } from "../services/storageCleanup";
 import { currentStorageMove } from "../services/storageMoveService";
 import {
+  fingerprintOf,
+  planSupportingCleanup,
   previewSupportingCleanup,
+  sizeOf,
   type SupportingFilter,
   type SupportingOverview,
 } from "../services/supportingCleanup";
@@ -183,6 +186,7 @@ const supportingOverviewOut = ({ all, kinds, run }: SupportingOverview) => ({
     models: run.models,
     people: run.people.map(({ userId, ...each }) => ({ user_id: userId, ...each })),
     kept: run.kept,
+    fingerprint: run.fingerprint,
   },
 });
 
@@ -211,7 +215,11 @@ const cleanupSchema = z.object({
     .refine((value): value is PhotoKeep => (PHOTO_KEEP_OPTIONS as readonly number[]).includes(value))
     .nullable()
     .optional(),
-  supporting: supportingSchema.nullable().optional(),
+  // With the dry run's fingerprint, so the start deletes only what the admin was shown.
+  supporting: supportingSchema
+    .extend({ fingerprint: z.string().max(128) })
+    .nullable()
+    .optional(),
 });
 router.post(
   "/storage/cleanup",
@@ -225,8 +233,12 @@ router.post(
     if (body.tasks.includes("supporting") && (!supporting?.kinds.length || !supporting.formats.length)) {
       throw new HttpError(400, "Say which kinds and formats of supporting files go", "supporting_required");
     }
-    // What it would delete, for the log: read before anything else is checked, so nothing starts meanwhile unchecked.
-    const planned = supporting && (await previewSupportingCleanup(supporting)).run;
+    // What it would delete, planned again and held to the dry run the admin confirmed: read before anything else is
+    // checked, so nothing starts meanwhile unchecked, and handed to the run, which can only take less.
+    const plan = supporting && (await planSupportingCleanup(supporting));
+    if (plan && fingerprintOf(plan) !== body.supporting?.fingerprint) {
+      throw new HttpError(409, "The supporting files changed since the dry run; check it again", "supporting_changed");
+    }
     if (currentStorageCleanup()?.running) {
       throw new HttpError(409, "Space is already being freed", "storage_cleanup_running");
     }
@@ -237,7 +249,12 @@ router.post(
       throw new HttpError(409, "Identical files are being checked; try again once that's done", "file_reuse_running");
     }
     const keepPhotos = (body.keep_photos as PhotoKeep | null | undefined) ?? null;
-    startStorageCleanup(req.userId!, body.tasks, { keepPhotos, supporting }, forgetStorageUsage);
+    startStorageCleanup(
+      req.userId!,
+      body.tasks,
+      { keepPhotos, supporting: supporting && plan ? { filter: supporting, plan } : null },
+      forgetStorageUsage,
+    );
     // Written before the answer, so what the admin started is in the log by then; it never throws.
     await createLog({
       userId: req.userId!,
@@ -245,16 +262,7 @@ router.post(
       details: {
         tasks: body.tasks,
         ...(body.tasks.includes("photos") ? { keep_photos: keepPhotos } : {}),
-        ...(supporting && planned
-          ? {
-              supporting: {
-                ...supportingFilterOut(supporting),
-                files: planned.files,
-                bytes: planned.bytes,
-                models: planned.models,
-              },
-            }
-          : {}),
+        ...(supporting && plan ? { supporting: { ...supportingFilterOut(supporting), ...sizeOf(plan) } } : {}),
       },
     });
     res.json({ cleanup: storageCleanupOut(currentStorageCleanup()) });

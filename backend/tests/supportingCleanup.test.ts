@@ -51,6 +51,7 @@ const preview = async (body: Body) => {
       models: number;
       people: { user_id: string; files: number; bytes: number }[];
       kept: number;
+      fingerprint: string;
     };
   };
 };
@@ -60,11 +61,15 @@ async function waitForCleanup(): Promise<void> {
   expect(currentStorageCleanup()?.running).toBe(false);
 }
 
-async function run(body: Body) {
-  const res = await request(app)
+/** Starts the clean-up as the dialog does, with the fingerprint of the dry run just shown. */
+const start = (body: Body, fingerprint: string) =>
+  request(app)
     .post("/api/admin/storage/cleanup")
     .set(admin.auth)
-    .send({ tasks: ["supporting"], supporting: body });
+    .send({ tasks: ["supporting"], supporting: { ...body, fingerprint } });
+
+async function run(body: Body) {
+  const res = await start(body, (await preview(body)).run.fingerprint);
   expect(res.status).toBe(200);
   await waitForCleanup();
   const task = currentStorageCleanup()!.tasks.find((each) => each.key === "supporting")!;
@@ -255,6 +260,29 @@ describe("Free up space's supporting files", () => {
     expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 
+  it("deletes nothing the dry run didn't show: a file imported since makes the start refused", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["Shown.ods"] });
+    const printId = model.print.id;
+    await imported(printId, "Shown.ods");
+    const body = { kinds: ["document"], formats: [".ods"], imported_only: true };
+    const shown = await preview(body);
+    // An import keeps another matching file while the admin reads the dry run.
+    const later = await kit.model(owner, { supporting: ["Later.ods"] });
+    await imported(later.print.id, "Later.ods");
+    const refused = await start(body, shown.run.fingerprint);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("supporting_changed");
+    expect(await namesOf(printId)).toEqual(["Shown.ods"]);
+    expect(await namesOf(later.print.id)).toEqual(["Later.ods"]);
+    // A fresh dry run shows it, and then it goes.
+    const again = await preview(body);
+    expect(again.run.fingerprint).not.toBe(shown.run.fingerprint);
+    expect(personOf(again, owner)).toMatchObject({ files: 2 });
+    await run(body);
+    expect(await namesOf(later.print.id)).toEqual([]);
+  });
+
   it("reads each model again in its turn, so a file its owner deleted meanwhile is neither done nor failed", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { supporting: ["Gone.odt", "Goes.odt"] });
@@ -283,7 +311,13 @@ describe("Free up space's supporting files", () => {
       .set(member.auth)
       .send({ tasks: ["supporting"], supporting: body });
     expect(memberRun.status).toBe(403);
-    for (const supporting of [undefined, null, { ...body, kinds: [] }, { ...body, formats: [] }]) {
+    const fingerprint = "0".repeat(64);
+    for (const supporting of [
+      undefined,
+      null,
+      { ...body, kinds: [], fingerprint },
+      { ...body, formats: [], fingerprint },
+    ]) {
       const res = await request(app)
         .post("/api/admin/storage/cleanup")
         .set(admin.auth)

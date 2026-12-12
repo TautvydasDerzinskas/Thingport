@@ -1687,7 +1687,8 @@
         "refused": {
           "running": "Vieta jau atlaisvinama",
           "moving": "Modelių failai perkeliami – bandykite dar kartą, kai tai bus baigta",
-          "checking": "Tikrinami vienodi failai – bandykite dar kartą, kai tai bus baigta"
+          "checking": "Tikrinami vienodi failai – bandykite dar kartą, kai tai bus baigta",
+          "supportingChanged": "Papildomi failai pasikeitė; dar kartą peržiūrėkite, kas bus ištrinta"
         },
         "confirmSupportingTitle_one": "Ištrinti {{files}} papildomą failą?",
         "confirmSupportingTitle_few": "Ištrinti {{files}} papildomus failus?",

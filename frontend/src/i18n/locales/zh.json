@@ -1524,7 +1524,8 @@
         "refused": {
           "running": "已经在释放空间",
           "moving": "模型文件正在移动，请等其完成后再试",
-          "checking": "正在检查相同文件，请等其完成后再试"
+          "checking": "正在检查相同文件，请等其完成后再试",
+          "supportingChanged": "附加文件已有变化，请重新查看将删除的内容"
         },
         "confirmSupportingTitle_other": "删除 {{files}} 个附加文件？",
         "confirmSupportingMessage_other": "来自 {{models}} 个模型的 {{size}} 将被永久删除。所有者会收到通知。",

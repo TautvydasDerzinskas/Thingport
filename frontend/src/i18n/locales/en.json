@@ -1598,7 +1598,8 @@
         "refused": {
           "running": "Space is already being freed",
           "moving": "Model files are being moved; try again once that's done",
-          "checking": "Identical files are being checked; try again once that's done"
+          "checking": "Identical files are being checked; try again once that's done",
+          "supportingChanged": "The supporting files changed; check again what will be deleted"
         },
         "confirmSupportingTitle_one": "Delete {{files}} supporting file?",
         "confirmSupportingTitle_other": "Delete {{files}} supporting files?",

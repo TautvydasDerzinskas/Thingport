@@ -75,7 +75,8 @@ prints, slicer copies, and everything else (Studio designs, tag pictures, icons 
 - **Supporting files**: deletes the files kept beside models (guides, CAD sources, pictures, archives and the like) of
   the kinds and formats you pick; none is picked at first, and a picked kind's formats are all on until you untick
   one. With **Only kept from imports** on, the default, files people added stay. Before it runs it shows how many files
-  and how much space would go, from how many models, and whose they are. Plates and prepared prints are never touched,
+  and how much space would go, from how many models, and whose they are; if they change before you start (an import
+  keeps another), it shows them again rather than deleting any you didn't see. Plates and prepared prints are never touched,
   and a model with no plates keeps its last script or CAD file. This can't be undone, so it's never ticked for you and
   asks first; each owner other than the admin who ran it is told how many of their files went.
 

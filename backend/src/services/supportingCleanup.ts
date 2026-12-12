@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { formatBytes } from "../utils/formatBytes";
@@ -10,9 +11,10 @@ import { deleteSupportingFilesIn } from "./printFileService";
 import type { CleanupTask } from "./storageCleanup";
 
 // Free up space's "Supporting files": what's kept beside models' plates, picked by kind and format, from imports only
-// or all. The dry run and the run are one plan, so the run deletes what the admin was shown: never a plate or a
-// prepared print, never a file someone added while "only from imports" is on, and never the last script or CAD file
-// of a model with no plates.
+// or all. The run deletes only what the admin was shown: the dry run carries a fingerprint of the files it would take,
+// the start plans again and is refused when that changed, and the run carries out the plan the start checked, each
+// model read again in its turn, so it can only shrink. Never a plate or a prepared print, never a file someone added
+// while "only from imports" is on, and never the last script or CAD file of a model with no plates.
 
 const log = createLogger("supporting-cleanup");
 
@@ -54,6 +56,8 @@ export type SupportingOverview = {
     people: { userId: string; name: string; files: number; bytes: number }[];
     /** Files the filter takes that stay: each the last script or CAD file of a model with no plates. */
     kept: number;
+    /** Of the files it would take, for the start to send back (fingerprintOf). */
+    fingerprint: string;
   };
 };
 
@@ -188,29 +192,38 @@ export async function previewSupportingCleanup(filter: SupportingFilter): Promis
         .map(([userId, each]) => ({ userId, name: nameOf.get(userId) ?? userId, ...each }))
         .toSorted((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name)),
       kept: plan.kept,
+      fingerprint: fingerprintOf(plan),
     },
   };
 }
 
-const bytesOf = (rows: readonly Row[]) => rows.reduce((sum, row) => sum + row.size, 0);
-
-/** The run: the plan of now, then each model in a turn of its lane, read again there so a file renamed, moved to the
- *  plates or deleted meanwhile is left to what it is now, and its planned files that still match deleted at once (or,
- *  refused, none of them). Each owner but the admin who ran it is told what went. */
-export async function removeSupportingFiles(
-  task: CleanupTask,
-  filter: SupportingFilter,
-  adminId: string | null,
-): Promise<void> {
-  await carryOutSupportingCleanup(task, await planSupportingCleanup(filter), filter, adminId);
+/** Which files a plan takes, as a fingerprint: a start whose plan's differs from the dry run's would delete what the
+ *  admin wasn't shown, or spare what they were. */
+export function fingerprintOf(plan: SupportingPlan): string {
+  const ids = plan.models.flatMap((model) => model.going.map((row) => row.id)).toSorted();
+  return crypto.createHash("sha256").update(ids.join("\n")).digest("hex");
 }
+
+/** How much a plan takes, for the log. */
+export function sizeOf(plan: SupportingPlan): { files: number; bytes: number; models: number } {
+  return {
+    files: plan.models.reduce((sum, model) => sum + model.going.length, 0),
+    bytes: plan.models.reduce((sum, model) => sum + bytesOf(model.going), 0),
+    models: plan.models.length,
+  };
+}
+
+const bytesOf = (rows: readonly Row[]) => rows.reduce((sum, row) => sum + row.size, 0);
 
 /** What the filter takes now, by model: the run's plan, the dry run's too. */
 export async function planSupportingCleanup(filter: SupportingFilter): Promise<SupportingPlan> {
   return planOf(await readModels(), filter);
 }
 
-/** Carries out a plan made earlier, each model read again in its turn. */
+/** The run: a plan made earlier (the start's, checked against the dry run), each model in a turn of its lane, read
+ *  again there so a file renamed, moved to the plates or deleted meanwhile is left to what it is now, and its planned
+ *  files that still match deleted at once (or, refused, none of them). Each owner but the admin who ran it is told
+ *  what went. */
 export async function carryOutSupportingCleanup(
   task: CleanupTask,
   plan: SupportingPlan,
