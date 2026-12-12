@@ -128,6 +128,8 @@ import {
 } from "../import/download";
 import { attachImportedPreviewImages, fetchImageBytes } from "../import/pictures";
 import { stagingPath } from "../modelFiles/staging";
+import { ownArchiveFiles } from "../intake/archive";
+import { createUploadedModel } from "./uploadService";
 
 export {
   downloadImportToTemp,
@@ -1829,6 +1831,8 @@ async function importLinkedFile(
   let kept: { files: KeptSiteFile[]; skipped: SkippedFile[] } = { files: [], skipped: [] };
   // One clean-up for everything from here: the download, what came out of it, and the site files kept.
   try {
+    // A plain link to an archive is one's own files: one model of them (D4-F), never the archive as its plate.
+    if (!source && isOpenedArchiveName(filename)) return await importOwnArchive(userId, tempPath, filename, body, meta);
     // What a raw-files zip holds beside the model's own files, kept up to the admin's limit.
     siteFiles = new SiteFilesSession(limit);
     ({ plates, sources } = await rawFilesZipContents(source, tempPath, filename, siteFiles));
@@ -1868,22 +1872,7 @@ async function importLinkedFile(
       log.warn("couldn't keep a site's other files", { provider: source?.provider, model: source?.externalId, err });
     }
     await siteFiles.dispose();
-    const author = await upsertAuthorFromImport(meta.author);
-    const categoryId =
-      body.category_id ?? (await resolveCategoryIdByCategory(userId, meta.categorySite, meta.siteCategoryIds));
-    const printMeta: PrintMetaInput = {
-      title: body.title ?? meta.title ?? null,
-      notes: body.notes ?? meta.description ?? null,
-      tags: body.tags && body.tags.length ? body.tags : meta.tags,
-      categoryId,
-      categorySource: body.category_id ? "MANUAL" : categoryId ? "RULE" : null,
-      creator: meta.creator ?? null,
-      authorId: author?.id ?? null,
-      sourceProvider: source?.provider ?? null,
-      sourceExternalId: source?.externalId ?? null,
-      generatorScriptWithheld: meta.parametricSource?.withheld === true,
-      licenseColumns: importedLicenseData(source?.provider, meta.license),
-    };
+    const { printMeta, author } = await linkedModelMeta(userId, body, meta, source);
     let result: { print: Print; plates: Plate[] };
     try {
       result = await createPrint(userId, printMeta, path.parse(filename).name, [...plates, ...sources], {
@@ -1919,6 +1908,65 @@ async function importLinkedFile(
       if (file && fsSync.existsSync(file)) await fs.rm(file, { force: true }).catch(() => undefined);
     }
     await disposeSiteFiles(kept.files);
+  }
+}
+
+type LinkMeta = Awaited<ReturnType<typeof downloadImportToTemp>>["meta"];
+
+/** What a link's model is made with: the request's own choices over what its download said of it. */
+async function linkedModelMeta(
+  userId: string,
+  body: ImportRequestBody,
+  meta: LinkMeta,
+  source: { provider: string; externalId: string } | null,
+): Promise<{ printMeta: PrintMetaInput; author: Author | null }> {
+  const author = await upsertAuthorFromImport(meta.author);
+  const categoryId =
+    body.category_id ?? (await resolveCategoryIdByCategory(userId, meta.categorySite, meta.siteCategoryIds));
+  const printMeta: PrintMetaInput = {
+    title: body.title ?? meta.title ?? null,
+    notes: body.notes ?? meta.description ?? null,
+    tags: body.tags && body.tags.length ? body.tags : meta.tags,
+    categoryId,
+    categorySource: body.category_id ? "MANUAL" : categoryId ? "RULE" : null,
+    creator: meta.creator ?? null,
+    authorId: author?.id ?? null,
+    sourceProvider: source?.provider ?? null,
+    sourceExternalId: source?.externalId ?? null,
+    generatorScriptWithheld: meta.parametricSource?.withheld === true,
+    licenseColumns: importedLicenseData(source?.provider, meta.license),
+  };
+  return { printMeta, author };
+}
+
+/** A plain link's archive, made one model of its files as an upload of them would be (intake/archive.ts), named after
+ *  the archive. The caller removes the archive. */
+async function importOwnArchive(
+  userId: string,
+  archivePath: string,
+  filename: string,
+  body: ImportRequestBody,
+  meta: LinkMeta,
+): Promise<ImportResult> {
+  const files = await ownArchiveFiles(archivePath);
+  try {
+    const { printMeta, author } = await linkedModelMeta(userId, body, meta, null);
+    const print = await createUploadedModel(userId, printMeta, files, {
+      nameHint: withoutArchiveExtension(filename),
+      record: false,
+      // importPrintFromUrl checks the description itself once the pictures are in.
+      ...IMPORTED,
+    });
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    await attachImportedPreviewImages(print.id, plates[0]?.id, meta.previewImageUrl, meta.galleryImages);
+    await localizeDescriptionImages(print.id);
+    const previewImages = await prisma.previewImage.findMany({
+      where: { printId: print.id },
+      orderBy: { position: "asc" },
+    });
+    return { print, plates, author, previewImages, alreadyImported: false };
+  } finally {
+    await Promise.all(files.map((file) => fs.rm(file.path, { force: true }).catch(() => undefined)));
   }
 }
 

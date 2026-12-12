@@ -1,11 +1,15 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { OperationUnsettledError } from "../src/modelFiles/journal";
 import { withModel } from "../src/modelFiles/lane";
+import { extractZipEntriesToPrints } from "../src/services/zipService";
 import { checkLibraryInvariants, faults, useStorageKit, type KitUser } from "./harness";
-import { contentOf } from "./intake/files";
+import { contentOf, zipOf } from "./intake/files";
 
 // A photo uploaded beside model files that the gallery can't show is kept beside the model as a file instead (intake
 // shape 10c). That save comes after the model is made, so it can't undo the model, and its outcome can go unread.
@@ -90,6 +94,18 @@ describe("a photo the gallery can't show, in an upload", () => {
     expect(res.status).toBe(200);
     expect(res.body.prints[0].plates.map((plate: { filename: string }) => plate.filename)).toEqual(["Vase.stl"]);
     expect(res.body.prints[0].supporting_files).toEqual([]);
+    expect(await settledLibraryOf(owner)).toEqual([]);
+  });
+
+  it("leaves a zip's model whose photo's save went unread to the job's retry, not reported failed", async () => {
+    const owner = await kit.user();
+    const zipPath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "thingport-test-")), "Vase.zip");
+    await fs.writeFile(zipPath, await zipOf({ "Vase.stl": null, "broken.png": null }, kit.nonce()));
+    keeping.fails = () => new OperationUnsettledError();
+    await expect(
+      extractZipEntriesToPrints(owner.id, zipPath, ["Vase.stl", "broken.png"], { mode: "one", jobId: kit.nonce() }),
+    ).rejects.toBeInstanceOf(OperationUnsettledError);
+    expect(await prisma.print.count({ where: { userId: owner.id } })).toBe(1);
     expect(await settledLibraryOf(owner)).toEqual([]);
   });
 });

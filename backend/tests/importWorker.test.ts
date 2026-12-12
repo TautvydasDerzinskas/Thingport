@@ -296,6 +296,8 @@ describe("the import worker", () => {
         (await prisma.print.findFirstOrThrow({ where: { userId: bob, sourceExternalId: String(base + 11) } })).notes,
       ).toBe("Note");
 
+      // Stored before zips had modes, it makes a model of each entry as it would have then (D4-F).
+      expect((await reload(zip.job.id)).payload).not.toHaveProperty("mode");
       expect(await reload(zip.job.id)).toMatchObject({ status: "DONE", imported: 2, sourceLabel: "pack.zip" });
 
       const fromCollection = await reload(collection.job.id);
@@ -362,6 +364,22 @@ describe("the import worker", () => {
       const { job } = await late!;
       expect((await reload(job.id)).status).toBe("DONE");
       expect(started).toEqual([String(base + 23)]);
+    });
+
+    it("makes a zip job's models by the mode it stored", async () => {
+      const zip = await enqueueZipImport(alice, "https://example.com/pack.zip", {
+        entries: ["hull.stl", "mast.stl"],
+        mode: "one",
+      });
+      expect((await reload(zip.job.id)).payload).toMatchObject({ mode: "one" });
+      await importWorkerIdle();
+      const done = await reload(zip.job.id);
+      expect(done).toMatchObject({ status: "DONE", imported: 1 });
+      const plates = await prisma.plate.findMany({
+        where: { printId: done.resultPrintId! },
+        orderBy: { position: "asc" },
+      });
+      expect(plates.map((plate) => plate.filename)).toEqual(["hull.stl", "mast.stl"]);
     });
   });
 

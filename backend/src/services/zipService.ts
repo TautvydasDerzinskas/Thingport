@@ -3,29 +3,32 @@ import { kindUnder } from "./categoryService";
 import path from "node:path";
 import { prisma } from "../db";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { isJunk, normalizeFileName } from "../files/names";
+import { isJunk, normalizeFileName, normalizeZipEntryPath } from "../files/names";
+import { kindOfStored, type Kind } from "../files/kinds";
+
+export { normalizeZipEntryPath };
 import { IMPORT_MAX_BYTES } from "../config";
-import { listZipEntries as listRawZipEntries, readZipEntry } from "../utils/zipReader";
+import { listZipEntries as listRawZipEntries } from "../utils/zipReader";
+import {
+  extractArchiveEntriesToFiles,
+  extractArchiveEntryToFile,
+  isOpenedArchiveName,
+  listArchiveEntries,
+} from "../utils/archiveReader";
+import { OperationUnsettledError } from "../modelFiles/journal";
+import { WRAPPED_DEPTH } from "../intake/archive";
 import { validateParentCategory } from "./categoryService";
 import { attachImportedPreviewImages } from "./importService";
 import { localizeDescriptionImages } from "./descriptionImageService";
-import { createPrint, type PrintMetaInput } from "./printCreation";
+import type { PrintMetaInput } from "./printCreation";
+import { createUploadedModel, type UploadedFile } from "./uploadService";
+import { folderInModel, planIntake, type PlanMode } from "../intake/plan";
+import { nothingStandsAlone } from "../modelFiles/standAlone";
 import type { Print, Plate, PreviewImage } from "@prisma/client";
 import { stagingPath } from "../modelFiles/staging";
 
-export type ZipEntrySummary = { path: string; size: number };
-
-/** Normalizes a raw zip entry name: backslashes -> slashes, strips leading slash, rejects
- * empty/directory/".."-containing paths. Returns null if the entry should be ignored. */
-export function normalizeZipEntryPath(name: string): string | null {
-  let cleaned = (name || "").replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!cleaned || cleaned.endsWith("/")) return null;
-  const parts = cleaned.split("/").filter((p) => p.length > 0);
-  if (!parts.length || parts.some((p) => p === "..")) return null;
-  const filtered = parts.filter((p) => p !== ".");
-  if (!filtered.length) return null;
-  return filtered.join("/");
-}
+/** An entry as a zip's listing offers it, with its kind (files/kinds.ts) for a client to show or group by. */
+export type ZipEntrySummary = { path: string; size: number; kind: Kind };
 
 function sanitizeCategoryName(name: string): string {
   const cleaned = (name || "").replace(/\0/g, "").trim().replace(/\//g, "_").replace(/\\/g, "_");
@@ -41,7 +44,7 @@ export async function listZipEntries(zipPath: string): Promise<ZipEntrySummary[]
     const name = normalizeZipEntryPath(entry.name);
     // What the zip's system left in it is never offered, so no client ticks it.
     if (!name || isJunk(name)) continue;
-    entries.push({ path: name, size: entry.size });
+    entries.push({ path: name, size: entry.size, kind: kindOfStored(path.posix.basename(name)) });
   }
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return entries;
@@ -101,15 +104,22 @@ export type ZipExtractOptions = {
   authorId?: string | null;
   previewImageUrl?: string | null;
   galleryImages?: { url: string; filename: string }[];
-  /** A job's id: each entry's model saves under `job:<id>:<n>`, so a run of the job again doesn't save it twice. */
+  /** A job's id: each model saves under a key of it, so a run of the job again doesn't save it twice. */
   jobId?: string;
+  /** How the entries become models (intake/plan.ts); "files", a model each, as a job stored before modes did. */
+  mode?: PlanMode;
+  /** What a model of the zip's top-level files is named, without a title: the zip's own name. */
+  zipName?: string;
 };
 
+type ZipPrint = Print & { plates: Plate[]; previewImages: PreviewImage[] };
+
 /**
- * Extracts selected zip entries into individual single-plate Prints (one per entry). Each
- * entry lands in a Category tree recreated from its path within the zip (nested under
- * options.categoryId, if any). Returns the created prints plus the list of entry names that
- * failed to extract (missing, a directory, or over the size cap).
+ * Makes models of selected zip entries, as `options.mode` plans them (intake/plan.ts): one model, a model per folder or
+ * a model per file, each sorted as an upload of one's own files is (createUploadedModel). A model goes in the Category
+ * tree of the folders above it, recreated under options.categoryId, if any. Returns the models made, and the entries
+ * none took or that failed with their model (missing, a directory, or over the size cap). Refuses entries none of
+ * which stands alone, named.
  */
 export async function extractZipEntriesToPrints(
   userId: string,
@@ -117,7 +127,8 @@ export async function extractZipEntriesToPrints(
   selections: string[],
   options: ZipExtractOptions,
   onProgress?: (processed: number, total: number, imported: number, failed: number) => void,
-): Promise<{ prints: (Print & { plates: Plate[]; previewImages: PreviewImage[] })[]; failed: string[] }> {
+  depth = 0,
+): Promise<{ prints: ZipPrint[]; failed: string[] }> {
   const normalized = selections.map((s) => normalizeZipEntryPath(s));
   const ordered: string[] = [];
   const seen = new Set<string>();
@@ -132,9 +143,9 @@ export async function extractZipEntriesToPrints(
     await validateParentCategory(userId, options.categoryId);
   }
 
-  // Normalized path -> the entry's own name in the zip, which readZipEntry matches exactly
+  // Normalized path -> the entry's own name in the zip, which extracting it matches exactly
   // ("./Benchy/benchy.stl" is listed as "Benchy/benchy.stl").
-  const raw = await listRawZipEntries(zipPath);
+  const raw = await listArchiveEntries(zipPath);
   const entryMap = new Map<string, { isDirectory: boolean; size: number; rawName: string }>();
   for (const entry of raw) {
     const name = normalizeZipEntryPath(entry.name);
@@ -144,33 +155,69 @@ export async function extractZipEntriesToPrints(
     entryMap.set(name, { isDirectory: entry.isDirectory, size: entry.size, rawName: entry.name });
   }
 
-  const prints: (Print & { plates: Plate[]; previewImages: PreviewImage[] })[] = [];
-  const failed: string[] = [];
-  const categoryCache: CategoryCache = new Map();
-  let processedCount = 0;
-
-  for (const [n, entryName] of ordered.entries()) {
-    const info = entryMap.get(entryName);
-    if (!info || info.isDirectory) {
-      failed.push(entryName);
-      continue;
-    }
-    let tempPath: string | null = null;
+  // A selection of one archive alone is what it wraps (D4-H): every file in it takes its place.
+  const [only] = ordered;
+  const wrapper = ordered.length === 1 ? entryMap.get(only) : undefined;
+  // By the name it would be kept as: "inner.zip " is an archive too.
+  const kept = only ? normalizeFileName(path.posix.basename(only)) : "";
+  if (wrapper && !wrapper.isDirectory && isOpenedArchiveName(kept) && depth < WRAPPED_DEPTH) {
+    const inner = await stagingPath("zip", path.posix.extname(kept));
     try {
-      const targetCategoryId = await resolveZipCategoryId(userId, options.categoryId ?? null, entryName, categoryCache);
-      const filename = normalizeFileName(path.basename(entryName));
-      const buffer = await readZipEntry(zipPath, info.rawName, IMPORT_MAX_BYTES);
-      if (!buffer) throw new Error("Extracted file exceeds size limit or could not be read");
+      if ((await extractArchiveEntryToFile(zipPath, wrapper.rawName, inner, IMPORT_MAX_BYTES)) !== null) {
+        const entries = (await listArchiveEntries(inner)).flatMap((entry) => {
+          const name = entry.isDirectory ? null : normalizeZipEntryPath(entry.name);
+          return name && !isJunk(name) ? [name] : [];
+        });
+        if (entries.length) {
+          return await extractZipEntriesToPrints(userId, inner, entries, options, onProgress, depth + 1);
+        }
+      }
+    } finally {
+      await fs.rm(inner, { force: true }).catch(() => undefined);
+    }
+  }
 
-      tempPath = await stagingPath("zip");
-      await fs.writeFile(tempPath, buffer);
+  const mode = options.mode ?? "files";
+  const plan = planIntake(ordered, mode);
+  if (!plan.models.length) throw nothingStandsAlone(plan.skipped.map((entry) => path.posix.basename(entry)));
 
-      // A resolved page title (e.g. MakerWorld's design name) is the same for every entry in
-      // the zip, so when more than one entry is being extracted into its own Print, keep them
-      // distinguishable by tagging the entry's own filename onto it instead of overwriting it
-      // outright the way a single-entry extraction does.
-      const resolvedTitle =
-        options.title && ordered.length > 1 ? `${options.title} (${path.parse(filename).name})` : options.title;
+  const prints: ZipPrint[] = [];
+  const failed: string[] = [...plan.skipped];
+  const categoryCache: CategoryCache = new Map();
+  const total = plan.models.length;
+  onProgress?.(0, total, 0, failed.length);
+
+  for (const [n, model] of plan.models.entries()) {
+    const staged: UploadedFile[] = [];
+    try {
+      const wanted: { name: string; destPath: string; maxBytes: number }[] = [];
+      for (const entryName of model.files) {
+        const info = entryMap.get(entryName);
+        if (!info || info.isDirectory) throw new Error(`No file ${entryName} in the zip`);
+        const tempPath = await stagingPath("zip");
+        const filename = path.posix.basename(entryName);
+        staged.push({
+          path: tempPath,
+          originalname: filename,
+          mimetype: guessMimeFromPath(filename),
+          folder: folderInModel(entryName, model),
+        });
+        wanted.push({ name: info.rawName, destPath: tempPath, maxBytes: IMPORT_MAX_BYTES });
+      }
+      // One pass over a tar for the model's files, not one each.
+      if ((await extractArchiveEntriesToFiles(zipPath, wanted)).includes(null)) {
+        throw new Error("Extracted file exceeds size limit or could not be read");
+      }
+      const targetCategoryId = await resolveZipCategoryId(
+        userId,
+        options.categoryId ?? null,
+        [...model.category, "_"].join("/"),
+        categoryCache,
+      );
+      const name = model.name ?? options.zipName ?? path.parse(path.posix.basename(model.files[0])).name;
+      // A resolved page title (e.g. MakerWorld's design name) is the same for every model the zip makes, so with more
+      // than one each keeps it with its own name after it, rather than all taking it outright as a lone one does.
+      const resolvedTitle = options.title && total > 1 ? `${options.title} (${name})` : options.title;
       const meta: PrintMetaInput = {
         title: resolvedTitle ?? null,
         notes: options.notes ?? null,
@@ -180,27 +227,29 @@ export async function extractZipEntriesToPrints(
         creator: options.creator ?? null,
         authorId: options.authorId ?? null,
       };
-      const mime = guessMimeFromPath(filename);
-      const { print, plates } = await createPrint(
-        userId,
-        meta,
-        path.parse(filename).name,
-        [{ filename, mime, tempFilePath: tempPath }],
-        options.jobId ? { clientKey: `job:${options.jobId}:${n}` } : {},
-      );
-      tempPath = null;
-      await attachImportedPreviewImages(print.id, plates[0]?.id, options.previewImageUrl, options.galleryImages ?? []);
-      await localizeDescriptionImages(print.id);
-      const previewImages = await prisma.previewImage.findMany({
-        where: { printId: print.id },
-        orderBy: { position: "asc" },
+      // Per file, keyed by the entry's place in the selection, as jobs stored before modes were.
+      const key = mode === "files" ? `${ordered.indexOf(model.files[0])}` : `${mode}:${n}`;
+      const print = await createUploadedModel(userId, meta, staged, {
+        clientKey: options.jobId ? `job:${options.jobId}:${key}` : undefined,
+        record: false,
+        nameHint: name,
       });
+      const first = await prisma.plate.findFirst({ where: { printId: print.id }, orderBy: { position: "asc" } });
+      await attachImportedPreviewImages(print.id, first?.id, options.previewImageUrl, options.galleryImages ?? []);
+      await localizeDescriptionImages(print.id);
+      const [plates, previewImages] = await Promise.all([
+        prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } }),
+        prisma.previewImage.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } }),
+      ]);
       prints.push({ ...print, plates, previewImages });
-    } catch {
-      if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => undefined);
-      failed.push(entryName);
+    } catch (error) {
+      // A save whose outcome is unknown is settled, never guessed: the job's retry finds the model by its key.
+      if (error instanceof OperationUnsettledError) throw error;
+      failed.push(...model.files);
+    } finally {
+      await Promise.all(staged.map((file) => fs.rm(file.path, { force: true }).catch(() => undefined)));
     }
-    onProgress?.(++processedCount, ordered.length, prints.length, failed.length);
+    onProgress?.(n + 1, total, prints.length, failed.length);
   }
 
   return { prints, failed };

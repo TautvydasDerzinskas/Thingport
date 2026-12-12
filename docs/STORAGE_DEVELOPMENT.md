@@ -42,6 +42,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   files and folders whose paths stay inside it are listed or read: a link, a device, an absolute path or `..` never
   is. A 7z or a rar isn't opened; it's kept as a file. Pinned by `tests/archiveReader.test.ts` and
   `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
+- **One planner (D4).** How one's own files become models is planned by `intake/plan.ts`, on their paths alone: one
+  model, a model per folder (a folder holding a file that stands alone, the folders inside it with none joining it,
+  the folders above it its category path, folders side by side never joined) or a model per file. Each model is then
+  sorted and made as an upload is (`createUploadedModel`). `/import/zip` takes `mode`: a request without one makes one
+  model (D4-F), and a job stored without one makes a model of each entry, as it did when stored. A plain link to a zip
+  or tar makes one model of its files (`intake/archive.ts`), opening an archive that holds nothing but another.
+  `POST /upload/plan` is the dry run: each mode's models and counts, the mode a zip's shape proposes (D4-C), and
+  whether to ask (D4-D). Pinned by `tests/intakePlan.test.ts`, the cases table (the Z cells and L zip),
+  `tests/imports.test.ts` ("zip import", "the upload plan") and `tests/importWorker.test.ts`.
 - **A site's other files are optional.** A provider only offers what a site lists beside a model's files
   (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by the
   kind table's `fromSite` (`fromCatalogue` for a catalogue site, one in `SITE_FILES_CATALOGUE`; a zip offered whole by

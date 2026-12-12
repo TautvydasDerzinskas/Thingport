@@ -10,7 +10,8 @@ Fab365, 3DExport, QIDI Maker, VoxelShare, YouMagine and Redpah.
 ## Ways to import
 
 - **Paste a link.** Click **Add → Import** and paste a model link from any of them, or a direct link to a model,
-  sliced, script or CAD file: a script or CAD file comes in as a model with no 3D files. Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
+  sliced, script or CAD file: a script or CAD file comes in as a model with no 3D files. A direct link to a ZIP or TAR
+  becomes one model of the files in it, each in its folder, as an upload of them would. Paste several links, one per line, and they join the [import queue](#the-import-queue) as one import. You can also
   paste a link straight into the search bar. **Include supporting files**, under the links, keeps the
   [site's other files](#what-comes-with-a-model) or none, for that import. It starts on, or as you left it last in that
   browser, and is off when your admin keeps none of them.

@@ -30,6 +30,7 @@ import {
 import { hasSavedRequest, jobPayload, linkTotals, QUEUE_ATTENTION_PATH } from "./importJobService";
 import type { ImportRequestBody } from "./importService";
 import { createNotification } from "./notificationService";
+import { PLAN_MODES } from "../intake/plan";
 
 const log = createLogger("import");
 
@@ -172,7 +173,9 @@ async function runBatchJob(job: ImportJob): Promise<void> {
     const url = await enabledImportUrl(job.sourceUrl);
     const body = await storedBody(job, url);
     if (job.type === "ZIP") {
-      await runZipImportJob(job.id, job.userId, { ...body, entries: payload.entries as string[] });
+      // One stored before modes has none, and makes a model of each entry as it would have then.
+      const mode = PLAN_MODES.find((one) => one === payload.mode);
+      await runZipImportJob(job.id, job.userId, { ...body, entries: payload.entries as string[], mode });
       return;
     }
     if (!job.provider || !isProviderId(job.provider)) throw new Error(`Unknown provider "${job.provider}"`);

@@ -61,24 +61,24 @@ test("import and unzip makes a model per file and a folder per directory, howeve
     "Zip Pack/Zip Render.png",
   ]);
   await dialog.getByRole("button", { name: "Import selected" }).click();
-  // The text file is listed but isn't something that can become a model, so four, not five.
-  await expectUploaded(page, 4);
+  // The text file is listed but isn't sent, and the picture makes no model on its own: three, not five.
+  await expect(page.getByText("Zip Render.png wasn't added: it needs a model to go with")).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(dialog).toBeHidden();
 
   const pack = await api.folderAt("Zip Pack");
   const deeper = await api.folderAt("Zip Pack", "Zip Deep", "Zip Deeper");
   expect(pack?.kind).toBe("folder");
   expect(deeper?.kind).toBe("folder");
-  const [loose, gear, render, bolt] = await api.printsNamed("Zip Loose", "Zip Gear", "Zip Render", "Zip Bolt");
+  const [loose, gear, bolt] = await api.printsNamed("Zip Loose", "Zip Gear", "Zip Bolt");
   expect(loose.category_id).toBeNull();
   expect(gear.category_id).toBe(pack!.id);
-  expect(render.category_id).toBe(pack!.id);
   expect(bolt.category_id).toBe(deeper!.id);
   expect(gear.plates[0].thumb_url).toBeTruthy();
-  expect(render.plates[0].thumb_url).toBeTruthy();
 
   const after = await api.summary();
-  expect(after.model_count).toBe(before.model_count + 4);
+  expect(after.model_count).toBe(before.model_count + 3);
   expect(after.category_count).toBe(before.category_count + 3);
 });
 
