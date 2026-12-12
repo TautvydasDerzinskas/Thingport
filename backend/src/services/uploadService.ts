@@ -175,10 +175,7 @@ async function createModelFrom(
     clientKey,
     describe,
   });
-  if (record && !replayed) {
-    void recordActivity(userId, "upload", print.id, print.name);
-    void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
-  }
+  if (record) await recordUpload(userId, print, replayed);
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
   // the gallery can't show, or never reached, is kept beside the model as a file instead, as before. A keyed create
   // adds each one once however often it's asked (its answer lost, or a step after it failed and was retried): a repeat
@@ -227,6 +224,23 @@ async function createModelFrom(
   }
 
   return print;
+}
+
+/** The upload's activity and log entry, each once: a repeat of a keyed create adds what its first go didn't get to
+ *  (its model committed, and it failed before them). */
+async function recordUpload(userId: string, print: Print, replayed: boolean): Promise<void> {
+  const [active, logged] = replayed
+    ? await Promise.all([
+        prisma.activity.count({ where: { userId, kind: "upload", printId: print.id } }),
+        prisma.log.count({ where: { userId, action: "model_uploaded", targetId: print.id } }),
+      ])
+    : [0, 0];
+  await Promise.all([
+    active ? undefined : recordActivity(userId, "upload", print.id, print.name),
+    logged
+      ? undefined
+      : createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } }),
+  ]);
 }
 
 /** Which of these keys a save to the model went through under. */

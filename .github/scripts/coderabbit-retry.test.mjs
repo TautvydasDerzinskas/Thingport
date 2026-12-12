@@ -205,6 +205,15 @@ test("a push CodeRabbit didn't review gets a review, or a full one if it never r
   assert.equal(skipped.ask, FULL_ASK);
   assert.equal(skipped.notBefore, at(-1));
   assert.match(skipped.why, /Review skipped/);
+  // Not a release or hotfix into main, which is reviewed only when someone asks; an ask it refused is asked again.
+  const release = { ...PULL, base: { ref: "main", repo: { default_branch: "develop" } } };
+  const unasked = state({ pull: release, checkRuns: SKIPPED, comments: [], reviews: [] });
+  assert.equal(unasked.waiting, false);
+  assert.match(unasked.reason, /into main is reviewed only when someone asks/);
+  const refusedAsk = [comment(ASKER, ASK, 20), comment(CODERABBIT, REFUSED_WITH_TIME, 20)];
+  const asked = state({ pull: release, checkRuns: SKIPPED, comments: refusedAsk, reviews: [] });
+  assert.equal(asked.waiting, true);
+  assert.equal(asked.ask, ASK);
   // No check at all: asked for once CodeRabbit has had 15 minutes, when a waiting run looks again.
   const unchecked = state({ checkRuns: [], comments: [], headDate: at(20) });
   assert.match(unchecked.reason, /no CodeRabbit check/);

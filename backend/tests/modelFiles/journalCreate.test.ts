@@ -229,6 +229,23 @@ describe("a new model", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("records a keyed upload once, on a repeat when the first go made the model but failed before recording it", async () => {
+    const owner = await kit.user();
+    const title = `Recorded ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const stl = () => [{ path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" }];
+    // The first go's model committed; nothing recorded the upload.
+    const first = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
+    await createUploadedModel(owner.id, { title }, stl(), { clientKey });
+    await createUploadedModel(owner.id, { title }, stl(), { clientKey });
+
+    const where = { userId: owner.id };
+    expect(await prisma.activity.count({ where: { ...where, kind: "upload", printId: first.print.id } })).toBe(1);
+    expect(await prisma.log.count({ where: { ...where, action: "model_uploaded", targetId: first.print.id } })).toBe(1);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("adds the photo to a model its key makes again once the first was deleted, though that one kept it as a file", async () => {
     const owner = await kit.user();
     const title = `Remade photo ${kit.nonce()}`;

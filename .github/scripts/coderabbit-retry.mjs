@@ -9,7 +9,8 @@
 //   - the commit itself, with no CodeRabbit review of it (rate limited, stuck, never started, or skipped as a stacked
 //     pull request): `full review` if CodeRabbit never reviewed the pull request, else `review`. A head CodeRabbit
 //     reviewed without a word (its check "Finished", no review posted) gets a `full review`, as a plain one would be
-//     declined as "Already reviewed the last commit";
+//     declined as "Already reviewed the last commit". Not into main, though: a release or hotfix is reviewed only when
+//     someone asks (.coderabbit.yaml);
 //   - CodeRabbit refusing an ask under its rate limit: the same ask again once the wait it gave is over;
 //   - an ask CodeRabbit took that never finished: `review`;
 //   - CodeRabbit declining as "Already reviewed the last commit", or finishing a plain review without a word:
@@ -60,6 +61,8 @@ const SETTLE_MS = 3 * MINUTE;
 // A waiting run looks again just after the time it waited for, and never sooner than this after its last look.
 const WAKE_MARGIN_MS = 1000;
 const MIN_PAUSE_MS = 30_000;
+// Releases (develop into it) and hotfixes go into this branch; CodeRabbit reviews them only when asked.
+const RELEASE_BRANCH = "main";
 // How often a waiting run looks for a newer one to leave the rest to.
 const HANDOVER_POLL_MS = 60_000;
 
@@ -244,7 +247,11 @@ export function pullState({ pull, checkRuns, headDate, comments, reviews = [], r
     return wait({ since: done, why: "the review asked for found nothing to say", ask: FULL_ASK });
   }
 
-  // Nothing since the push, which CodeRabbit reviews on its own: a head it didn't review is owed one.
+  // Nothing since the push, which CodeRabbit reviews on its own: a head it didn't review is owed one, but for a release
+  // or hotfix, whose check is skipped on purpose.
+  if (pull.base?.ref === RELEASE_BRANCH) {
+    return no(`a pull request into ${RELEASE_BRANCH} is reviewed only when someone asks`);
+  }
   if (!check && now - headDate < MISSED_HEAD_MS) {
     return no("no CodeRabbit check on its head yet", headDate + MISSED_HEAD_MS);
   }
