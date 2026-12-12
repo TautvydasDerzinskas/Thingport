@@ -26,10 +26,11 @@ Thingport into your language, see [docs/TRANSLATING.md](docs/TRANSLATING.md) -- 
    ```
 
    The type also decides the next version of what you touched (`feat:` minor, `fix:` and `perf:` patch, `!`
-   major; anything else none). The backend, the frontend, Bridge and the browser extension are each versioned on
-   their own, from the commits under their folder: the backend, frontend and Bridge when a release is merged into
-   `main`, the extension when a maintainer releases it -- see [extension/CONTRIBUTING.md](extension/CONTRIBUTING.md#versioning-how-the-next-version-is-picked).
-   Each gets a `CHANGELOG.md` and a GitHub release.
+   major; anything else none). The backend and frontend share one version, picked from the commits under either
+   folder, and each still gets its own `CHANGELOG.md`, tag and GitHub release listing only its own changes. Bridge
+   and the browser extension are versioned on their own, from the commits under their folder. The backend, frontend
+   and Bridge release when a release is merged into `main`, the extension when a maintainer releases it -- see
+   [extension/CONTRIBUTING.md](extension/CONTRIBUTING.md#versioning-how-the-next-version-is-picked).
 
 4. **Push** to your fork and open a pull request against `develop`.
 

@@ -63,12 +63,21 @@ reads travel unencrypted, so use it on a network you trust. Revoke the token onc
 ## 1. Stop the old instance's backend
 
 The dump and the storage copy are what comes, so nothing may change on the old instance once they're made: a model
-imported after the dump wouldn't come. Stop its backend, but leave its database running for the dump. With Docker
-Compose, from the folder its `docker-compose.yml` is in:
+imported after the dump wouldn't come. Stop its backend, but leave its database running for the dump.
+
+Is its database bundled in the container, with no `db` service in its Compose file? Then skip the command below, as it
+would stop the database too: [step 2](#2-make-the-dump) stops the container after the dump. Until then nothing may
+change: as for [online](#online-with-a-token), tell its people to stop using it, and set
+`COLLECTION_SYNC_ENABLED=false` and restart it.
+
+Otherwise, with Docker Compose, from the folder its `docker-compose.yml` is in:
 
 ```sh
-docker compose stop backend
+docker compose stop thingport
 ```
+
+On the [two-container setup](one-container.md), the backend's service is `backend` rather than `thingport`, here and in
+the commands below.
 
 Keep it stopped until this instance takes over. Running both would also run synced collections and provider sign-ins
 twice, and a site that renews a sign-in only once signs one of them out.
@@ -79,6 +88,13 @@ On the old instance's server, from the same folder:
 
 ```sh
 touch thingport.dump && chmod 600 thingport.dump && docker compose exec -T db pg_dump -U thingport -Fc thingport > thingport.dump
+```
+
+With the database bundled in the container, make the dump from the running container, then stop it:
+
+```sh
+touch thingport.dump && chmod 600 thingport.dump && docker compose exec -T thingport sh -c 'PGPASSWORD="$(cat /app/data/postgres.password)" pg_dump -h 127.0.0.1 -U thingport -Fc thingport' > thingport.dump
+docker compose stop thingport
 ```
 
 The dump holds the old instance's password hashes and provider sign-ins, so the file is made readable by you only before
@@ -92,7 +108,7 @@ for its working copy, with no rights on this instance's data (see below). Restor
 Copy the old instance's storage out of its backend's container, from the same folder (the backend may be stopped):
 
 ```sh
-mkdir -m 700 old-storage && docker compose cp backend:/app/storage/. old-storage
+mkdir -m 700 old-storage && docker compose cp thingport:/app/storage/. old-storage
 ```
 
 This copies it into `old-storage`, beside the dump, whether its Compose file keeps the storage in a folder on the server
@@ -157,7 +173,7 @@ repository have it commented out.
 
 ```yaml
 services:
-  backend:
+  thingport:
     volumes:
       # ...its own volumes, as they are...
       - /srv/old-thingport:/app/migrate:ro # holds thingport.dump and old-storage/
@@ -167,7 +183,7 @@ That line splits on `:`, so a folder with a colon in its path needs the long for
 
 ```yaml
 services:
-  backend:
+  thingport:
     volumes:
       - type: bind
         source: /srv/archive:2026
@@ -177,7 +193,7 @@ services:
           create_host_path: false # else Compose turns it back into the line above
 ```
 
-Restart the backend (`docker compose up -d backend`) after adding the line. Running the backend outside Docker, set
+Restart the backend (`docker compose up -d thingport`) after adding the line. Running the backend outside Docker, set
 `MIGRATE_DIR` to the folder instead, and hand the two to the user it runs as.
 
 ## 4. Run the migration

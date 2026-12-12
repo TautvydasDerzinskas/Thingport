@@ -212,8 +212,8 @@ on it, restart the server.
 
 ### For admins
 
-- `IMPORT_STALL_LIMIT_MINUTES`, added to the `backend` service's `environment` in `docker-compose.yml`, sets how long an
-  import may show no activity before that happens. The default is `60`.
+- `IMPORT_STALL_LIMIT_MINUTES`, added to the `thingport` service's `environment` in `docker-compose.yml` (`backend` on
+  the two-container setup), sets how long an import may show no activity before that happens. The default is `60`.
 - Switching the database under **Administration → Connections** is refused while anything is importing, in the line or
   outside it. Pause it or let it finish, then try again.
 - Going back to an older version: imports in line never run there, and its import queue page can fail to load while
@@ -223,7 +223,7 @@ on it, restart the server.
   UPDATE "ImportJob" SET "status" = 'PAUSED' WHERE "status" = 'QUEUED';
   ```
 
-- Keep the frontend and backend images on the same version. An older frontend has no queue for members to open, so a
+- On the two-container setup, keep the frontend and backend images on the same version. An older frontend has no queue for members to open, so a
   link they send with Grab's **Add to the queue** stays on hold, and only an admin on the old page can start it.
 
 ## Before you start
