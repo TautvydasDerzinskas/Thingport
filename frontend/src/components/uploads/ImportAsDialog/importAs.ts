@@ -46,11 +46,13 @@ function safeStorage(): Storage | null {
   }
 }
 
-export type CountKey = keyof PlanCounts;
+/** A plan's counts, and the archives among its skipped files that are read as imports of their own afterwards. */
+export type ShownCounts = PlanCounts & { archives: number };
+export type CountKey = keyof ShownCounts;
 
 /** A count line's parts, in order: the models always, the rest only when there are some. */
-export function countParts(counts: PlanCounts): { key: CountKey; count: number }[] {
-  const order: CountKey[] = ["models", "plates", "supporting", "pictures", "skipped"];
+export function countParts(counts: ShownCounts): { key: CountKey; count: number }[] {
+  const order: CountKey[] = ["models", "archives", "plates", "supporting", "pictures", "skipped"];
   return order.filter((key) => key === "models" || counts[key] > 0).map((key) => ({ key, count: counts[key] }));
 }
 

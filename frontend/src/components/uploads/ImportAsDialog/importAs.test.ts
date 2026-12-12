@@ -44,7 +44,7 @@ describe("the modes offered", () => {
 
 describe("the count line", () => {
   it("always names the models, and the rest only when there are some", () => {
-    const parts = countParts({ models: 0, plates: 0, supporting: 2, pictures: 0, skipped: 1 });
+    const parts = countParts({ models: 0, archives: 0, plates: 0, supporting: 2, pictures: 0, skipped: 1 });
     expect(parts).toEqual([
       { key: "models", count: 0 },
       { key: "supporting", count: 2 },

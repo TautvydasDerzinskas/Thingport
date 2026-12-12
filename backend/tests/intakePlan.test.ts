@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { couldSplit, defaultMode, folderInModel, planIntake } from "../src/intake/plan";
+import { couldSplit, defaultMode, folderInModel, planIntake, roleCounts } from "../src/intake/plan";
 
 const shape4 = ["Frog/frog.stl", "Frog/docs/guide.pdf", "Frog/photos/a.jpg", "Vase/vase.stl"];
 const shape4b = ["Model/STL/body.stl", "Model/STL/lid.stl", "Model/Images/photo.jpg", "Model/readme.pdf"];
@@ -70,13 +70,19 @@ describe("the intake planner", () => {
       ["scene", "", ["scene.gltf", "scene.bin", "textures/wood.png"]],
       ["Bracket", "", ["Bracket.stl"]],
     ]);
-    expect(shown(["a.gltf", "b.gltf", "a.bin"], "files")).toEqual({
+    // Two scenes in one folder: a part goes to the scene whose name it shares, and one shared by both to neither.
+    expect(shown(["a.gltf", "b.gltf", "a.bin", "b.bin", "wood.png"], "files")).toEqual({
       models: [
-        ["a", "", ["a.gltf"]],
-        ["b", "", ["b.gltf"]],
+        ["a", "", ["a.gltf", "a.bin"]],
+        ["b", "", ["b.gltf", "b.bin"]],
       ],
-      skipped: ["a.bin"],
+      skipped: ["wood.png"],
     });
+  });
+
+  it("counts a scene as a plate beside a mesh or a laser file, as its packed .glb is", () => {
+    expect(roleCounts(["scene.gltf", "scene.bin", "Bracket.stl"])).toEqual({ plates: 2, supporting: 0, pictures: 0 });
+    expect(roleCounts(["scene.gltf", "scene.bin", "cut.svg"])).toEqual({ plates: 1, supporting: 1, pictures: 0 });
   });
 
   it("knows a .gltf by its name as it's kept, though the zip gave it a trailing space", () => {

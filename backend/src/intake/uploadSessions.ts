@@ -22,6 +22,8 @@ import { dryRun, type DryRun, type PlanMode } from "./plan";
 
 const STAGED_FOR = 60 * 60_000;
 const DONE_FOR = 10 * 60_000;
+// How often a server with staged archives looks for ones past their time, uploads or not.
+const SWEEP_EVERY = 5 * 60_000;
 
 export type ArchiveEntry = { path: string; size: number; kind: Kind };
 export type SessionState = "staged" | "importing" | "done" | "failed";
@@ -42,18 +44,34 @@ type Session = {
 };
 
 const sessions = new Map<string, Session>();
+let sweeper: NodeJS.Timeout | null = null;
 
 const remove = (file: string) => fs.rm(file, { force: true }).catch(() => undefined);
 
-/** Sessions past their time: a staged archive no one imported, and an import's outcome no one read. */
+/** Whether the session is past its time: a staged archive no one imported, or an import's outcome no one read. */
+function expired(session: Session, now = Date.now()): boolean {
+  if (session.state === "importing") return false;
+  return now - session.touched >= (session.state === "staged" ? STAGED_FOR : DONE_FOR);
+}
+
+/** Drops the sessions past their time, and stops looking once none is left. */
 async function sweep(now = Date.now()): Promise<void> {
   for (const [id, session] of sessions) {
-    const busy = session.state === "importing";
-    const age = now - session.touched;
-    if (busy || age < (session.state === "staged" ? STAGED_FOR : DONE_FOR)) continue;
+    if (!expired(session, now)) continue;
     sessions.delete(id);
     await remove(session.archive);
   }
+  if (!sessions.size && sweeper) {
+    clearInterval(sweeper);
+    sweeper = null;
+  }
+}
+
+/** Sweeps while any session is held, so an hour unused is the end of one even when nothing else is uploaded. */
+function keepSweeping(): void {
+  if (sweeper) return;
+  sweeper = setInterval(() => void sweep(), SWEEP_EVERY);
+  sweeper.unref();
 }
 
 /** The archive's files, each once by its path: junk and folders left out, and an archive holding nothing but another
@@ -70,9 +88,19 @@ async function listed(archive: string, depth = 0): Promise<{ archive: string; en
   const kept = only ? normalizeFileName(path.posix.basename(only)) : "";
   if (only && !others.length && isOpenedArchiveName(kept) && depth < WRAPPED_DEPTH) {
     const inner = await stagingPath("upload", path.posix.extname(kept));
-    if ((await extractArchiveEntryToFile(archive, byPath.get(only)!.raw, inner, IMPORT_MAX_BYTES)) !== null) {
+    // An inner "archive" that isn't one is listed as the file it is.
+    const opened =
+      (await extractArchiveEntryToFile(archive, byPath.get(only)!.raw, inner, IMPORT_MAX_BYTES)) !== null &&
+      (await archiveKind(inner)) !== null;
+    if (opened) {
       await remove(archive);
-      return listed(inner, depth + 1);
+      try {
+        return await listed(inner, depth + 1);
+      } catch (err) {
+        // The caller holds the outer path, gone by now: this one is ours to remove.
+        await remove(inner);
+        throw err;
+      }
     }
     await remove(inner);
   }
@@ -116,6 +144,7 @@ export async function stageArchive(
       error: null,
       touched: Date.now(),
     });
+    keepSweeping();
     const paths = read.entries.map((entry) => entry.path);
     const sizes = new Map(read.entries.map((entry) => [entry.path, entry.size]));
     return { id, name, entries: read.entries, ...dryRun(paths, sizes) };
@@ -125,11 +154,16 @@ export async function stageArchive(
   }
 }
 
-/** The owner's session: another account's, like one that has gone, isn't found. */
+/** The owner's session: another account's, like one that has gone or is past its time, isn't found. */
 function own(userId: string, id: string): Session {
   const session = sessions.get(id);
-  if (!session || session.userId !== userId) throw new HttpError(404, "This upload has expired: upload it again");
-  return session;
+  if (session && expired(session)) {
+    sessions.delete(id);
+    void remove(session.archive);
+  } else if (session?.userId === userId) {
+    return session;
+  }
+  throw new HttpError(404, "This upload has expired: upload it again");
 }
 
 export type ArchiveImport = { entries: string[]; mode: PlanMode; categoryId: string | null };
@@ -183,6 +217,8 @@ export async function dropArchiveSession(userId: string, id: string): Promise<vo
 export async function resetArchiveSessionsForTest(): Promise<void> {
   for (const session of sessions.values()) await remove(session.archive);
   sessions.clear();
+  if (sweeper) clearInterval(sweeper);
+  sweeper = null;
 }
 
 /** For tests: sweeps as if `ms` had passed. */

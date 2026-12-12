@@ -26,6 +26,7 @@ vi.mock("../../api/categories", () => ({
 }));
 
 const { UnauthorizedError } = await import("../../api/client");
+const { categoriesApi } = await import("../../api/categories");
 const { NothingStandsAloneError } = await import("../../api/prints");
 const { createUploadFlow, pickName } = await import("./uploadFlow");
 const { newUploadTally } = await import("./uploadToasts");
@@ -168,7 +169,12 @@ describe("files that could split", () => {
       tally,
     );
 
-    expect(ask.mock.calls[0][0]).toMatchObject({ name: "Kit", entries: paths.map((path) => ({ path, size: 1 })) });
+    // A pick's skipped archives are opened after, so the dialog counts them as such.
+    expect(ask.mock.calls[0][0]).toMatchObject({
+      name: "Kit",
+      entries: paths.map((path) => ({ path, size: 1 })),
+      opensArchives: true,
+    });
     expect(sent()).toEqual([
       {
         files: ["body.stl", "a.pdf"],
@@ -301,8 +307,12 @@ describe("a zip or tar", () => {
     const { flow, ask, tally } = setup(() => null);
     await flow.uploadPlanned(lonePick(), tally);
     expect(ask.mock.calls[0][0]).toMatchObject({ name: "dragon-kit.zip" });
+    // Inside an archive, one in it is only a file.
+    expect(ask.mock.calls[0][0].opensArchives).toBeUndefined();
     expect(importArchive).not.toHaveBeenCalled();
     expect(dropArchive).toHaveBeenCalledWith("s1");
+    // Its library folder is made only for an import.
+    expect(categoriesApi.create).not.toHaveBeenCalled();
   });
 
   it("holding nothing that makes a model is named, and let go", async () => {
@@ -331,6 +341,15 @@ describe("a zip or tar", () => {
     const next = newUploadTally();
     await flow.uploadPlanned(lonePick(), next);
     expect(next.failed).toEqual(["dragon-kit.zip (Disk full)"]);
+  });
+
+  it("whose import the server took, but couldn't be asked about after, is named as unchecked, not failed", async () => {
+    stageArchive.mockResolvedValue(staged(kitPlan));
+    archiveImport.mockRejectedValue(new Error("Bad gateway"));
+    const { flow, tally } = setup();
+    await flow.uploadPlanned(lonePick(), tally);
+    expect(archiveImport).toHaveBeenCalledTimes(5);
+    expect(tally).toMatchObject({ uploaded: 0, failed: [], unchecked: ["dragon-kit.zip"] });
   });
 });
 

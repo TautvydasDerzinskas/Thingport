@@ -1,11 +1,14 @@
+import fs from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { resetArchiveSessionsForTest, sweepArchiveSessionsForTest } from "../src/intake/uploadSessions";
+import { bootStaging } from "../src/modelFiles/staging";
 import { useStorageKit, type KitUser } from "./harness";
 import { tar } from "./helpers/tar";
+import { zip } from "./providers/support";
 import { contentOf, zipOf, type FileTree } from "./intake/files";
 
 // An uploaded zip or tar is read on the server (D4): staged, listed with each mode's dry run, then imported as picked,
@@ -92,6 +95,18 @@ describe("an uploaded archive", () => {
     expect(res.body.asks).toBe(false);
   });
 
+  it("lists an inner archive that isn't one as the file it is", async () => {
+    const owner = await kit.user();
+    const res = await stage(
+      owner,
+      "wrap.zip",
+      await zip(`wrap:${kit.nonce()}`, { "inner.zip": Buffer.from("not a zip at all") }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.zip"]);
+    expect(res.body.plans.one.counts.models).toBe(0);
+  });
+
   it("refuses a file that isn't an archive, and one with no files in it", async () => {
     const owner = await kit.user();
     const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));
@@ -117,6 +132,21 @@ describe("an uploaded archive", () => {
     const left = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
     await sweepArchiveSessionsForTest(2 * 60 * 60_000);
     expect((await request(app).get(`/api/upload/archive/${left.body.id}`).set(auth(owner))).status).toBe(404);
+
+    // Past its time, it's gone when next asked for, before any sweep.
+    const late = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 2 * 60 * 60_000);
+    try {
+      const res = await request(app)
+        .post(`/api/upload/archive/${late.body.id}/import`)
+        .set(auth(owner))
+        .send({ entries: ["readme.txt"], mode: "one" });
+      expect(res.status).toBe(404);
+    } finally {
+      clock.mockRestore();
+    }
+    expect((await request(app).get(`/api/upload/archive/${late.body.id}`).set(auth(owner))).status).toBe(404);
   });
 });
 
@@ -148,7 +178,27 @@ describe("an upload request", () => {
         .set(auth(owner))
         .field("folders", JSON.stringify(folders))
         .attach("files", Buffer.from(String(seed)), "body.stl");
+    const uploads = async () =>
+      (await fs.readdir(await bootStaging())).filter((name) => name.startsWith("thingport-upload-"));
+    const before = await uploads();
     expect((await send([])).status).toBe(400);
     expect((await send(["../up"])).status).toBe(400);
+    // The files sent are removed all the same.
+    expect(await uploads()).toEqual(before);
+  });
+
+  it("leaves out junk by its folder as well as its name", async () => {
+    const owner = await kit.user();
+    const seed = kit.nonce();
+    const res = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .field("folders", JSON.stringify([null, "__MACOSX"]))
+      .attach("files", await contentOf("body.stl", seed), "body.stl")
+      .attach("files", await contentOf("lid.stl", seed), "lid.stl");
+    expect(res.status).toBe(200);
+    const plates = await prisma.plate.findMany({ where: { printId: res.body.prints[0].id } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["body.stl"]);
   });
 });

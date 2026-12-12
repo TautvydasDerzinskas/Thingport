@@ -43,6 +43,17 @@ describe("the toasts an upload ends with", () => {
     const [toast] = uploadToasts({ uploaded: 0, prints: [], refused: ["a.png", "b.pdf"], failed: [] }, i18n.t);
     expect(toast.message).toBe("a.png, b.pdf weren't added: they need a model to go with");
   });
+
+  it("names an archive whose import couldn't be followed, pointing to its notification", () => {
+    const tally = newUploadTally();
+    addUploadResult(tally, { uploaded: 0, failed: [], unchecked: ["kit.zip"] });
+    const [toast] = uploadToasts(tally, i18n.t);
+    expect([toast.message, toast.severity, toast.keep]).toEqual([
+      "Couldn't check how kit.zip went: its notification will say",
+      "info",
+      true,
+    ]);
+  });
 });
 
 describe("an upload's tally", () => {

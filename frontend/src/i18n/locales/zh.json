@@ -112,6 +112,7 @@
       "linkPlaceholder": "粘贴模型链接（MakerWorld、Printables、Thingiverse、MyMiniFactory…）",
       "importFailed": "导入失败",
       "uploadFailed": "上传失败：{{files}}",
+      "archiveUnchecked": "无法查看 {{files}} 的导入情况：通知会告诉你结果",
       "notAdded_other": "{{files}} 未添加：需要有一个模型与之搭配",
       "imported": "已导入“{{name}}”",
       "profileAdded": "已为“{{name}}”添加打印配置",
@@ -136,6 +137,7 @@
       },
       "count": {
         "models_other": "{{count}} 个模型",
+        "archives_other": "{{count}} 个压缩包待打开",
         "plates_other": "{{count}} 个盘",
         "supporting_other": "{{count}} 个附加文件",
         "pictures_other": "{{count}} 张图片",
@@ -146,6 +148,7 @@
       "planning": "正在统计…",
       "planError": "无法统计这些文件会生成什么",
       "import_other": "导入 {{count}} 个模型",
+      "openArchives_other": "打开 {{count}} 个压缩包",
       "cancel": "取消",
       "close": "关闭"
     },

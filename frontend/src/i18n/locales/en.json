@@ -113,6 +113,7 @@
       "linkPlaceholder": "Paste model link (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Import failed",
       "uploadFailed": "Failed to upload: {{files}}",
+      "archiveUnchecked": "Couldn't check how {{files}} went: its notification will say",
       "notAdded_one": "{{files}} wasn't added: it needs a model to go with",
       "notAdded_other": "{{files}} weren't added: they need a model to go with",
       "imported": "Imported \"{{name}}\"",
@@ -141,6 +142,8 @@
       "count": {
         "models_one": "{{count}} model",
         "models_other": "{{count}} models",
+        "archives_one": "{{count}} archive to open",
+        "archives_other": "{{count}} archives to open",
         "plates_one": "{{count}} plate",
         "plates_other": "{{count}} plates",
         "supporting_one": "{{count}} supporting file",
@@ -156,6 +159,8 @@
       "planError": "Couldn't count what these files make",
       "import_one": "Import {{count}} model",
       "import_other": "Import {{count}} models",
+      "openArchives_one": "Open {{count}} archive",
+      "openArchives_other": "Open {{count}} archives",
       "cancel": "Cancel",
       "close": "Close"
     },

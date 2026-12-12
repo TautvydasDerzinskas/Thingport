@@ -51,7 +51,8 @@ export type RoleCounts = { plates: number; supporting: number; pictures: number 
 export function roleCounts(files: readonly string[], sizes?: ReadonlyMap<string, number>): RoleCounts {
   const ext = (file: string) => path.posix.extname(normalizeFileName(path.posix.basename(file))).toLowerCase();
   const kind = (file: string) => kindOfStored(path.posix.basename(file));
-  const renderable = files.filter((file) => LEGACY.renderable.has(ext(file)));
+  // A scene is packed into a .glb before the upload sorts it, so it's drawn as one is.
+  const renderable = files.filter((file) => LEGACY.renderable.has(ext(file)) || isScene(file));
   const plates = renderable.length ? renderable : files.filter((file) => standAloneOf(kind(file)) === "plate");
   const packs = files.some(isScene);
   const rest = files.filter(
@@ -83,7 +84,8 @@ function homeOf(file: string, roots: ReadonlySet<string>): string | undefined {
 const isScene = (file: string) => isGltfName(normalizeFileName(path.posix.basename(file)));
 
 /** What each .gltf takes beside it in "files" mode: the scene parts and pictures in its folder and below, each going to
- *  the scene of the nearest folder above it that holds one, and to none where that folder holds two. */
+ *  the scene of the nearest folder above it that holds one. Where that folder holds two, a part goes to the one whose
+ *  name it shares ("ship.bin" to "ship.gltf", as exporters write them), and to none otherwise. */
 function sceneCompanions(files: readonly string[], standing: ReadonlySet<string>): Map<string, string[]> {
   const scenesIn = new Map<string, string[]>();
   for (const scene of [...standing].filter(isScene)) {
@@ -100,10 +102,11 @@ function sceneCompanions(files: readonly string[], standing: ReadonlySet<string>
     for (let folder = folderOf(part); ; folder = folderOf(folder)) {
       const scenes = scenesIn.get(folder);
       if (scenes) {
-        if (scenes.length === 1) {
-          const taken = companions.get(scenes[0]);
+        const scene = scenes.length === 1 ? scenes[0] : scenes.find((one) => nameOf(one) === nameOf(part));
+        if (scene) {
+          const taken = companions.get(scene);
           if (taken) taken.push(part);
-          else companions.set(scenes[0], [part]);
+          else companions.set(scene, [part]);
         }
         break;
       }

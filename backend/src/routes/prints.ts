@@ -127,11 +127,23 @@ router.post(
   asyncHandler(async (req, res) => {
     const uploaded = (req.files as Express.Multer.File[]) || [];
     const body = req.body as Record<string, string | undefined>;
+    const removeUploaded = () => {
+      for (const f of uploaded) {
+        if (fs.existsSync(f.path)) fs.rmSync(f.path, { force: true });
+      }
+    };
     // Each file's folder in its model, in the order the files were sent: a folder upload's model keeps its folders.
-    const folders = uploadFolders(body.folders, uploaded.length);
-    // What a computer leaves among files (".DS_Store", a "._" fork, Thumbs.db) is never a model or part of one.
+    let folders: (string | null)[];
+    try {
+      folders = uploadFolders(body.folders, uploaded.length);
+    } catch (err) {
+      removeUploaded();
+      throw err;
+    }
+    // What a computer leaves among files (".DS_Store", a "._" fork, Thumbs.db, anything in __MACOSX) is never a
+    // model or part of one, read with its folder.
     const files: UploadedFile[] = uploaded.flatMap((f, at) =>
-      isJunk(f.originalname)
+      isJunk(folders[at] ? `${folders[at]}/${f.originalname}` : f.originalname)
         ? []
         : [{ path: f.path, originalname: f.originalname, mimetype: f.mimetype, folder: folders[at] }],
     );
@@ -219,9 +231,7 @@ router.post(
       }
       throw err;
     } finally {
-      for (const f of uploaded) {
-        if (fs.existsSync(f.path)) fs.rmSync(f.path, { force: true });
-      }
+      removeUploaded();
     }
   }),
 );

@@ -113,6 +113,7 @@
       "linkPlaceholder": "Modelllink einfügen (MakerWorld, Printables, Thingiverse, MyMiniFactory …)",
       "importFailed": "Import fehlgeschlagen",
       "uploadFailed": "Hochladen fehlgeschlagen: {{files}}",
+      "archiveUnchecked": "Wie {{files}} gelaufen ist, ließ sich nicht prüfen: Die Benachrichtigung sagt es",
       "notAdded_one": "{{files}} wurde nicht hinzugefügt: Dazu gehört ein Modell",
       "notAdded_other": "{{files}} wurden nicht hinzugefügt: Dazu gehört ein Modell",
       "imported": "„{{name}}“ importiert",
@@ -141,6 +142,8 @@
       "count": {
         "models_one": "{{count}} Modell",
         "models_other": "{{count}} Modelle",
+        "archives_one": "{{count}} Archiv zum Öffnen",
+        "archives_other": "{{count}} Archive zum Öffnen",
         "plates_one": "{{count}} Platte",
         "plates_other": "{{count}} Platten",
         "supporting_one": "{{count}} Begleitdatei",
@@ -156,6 +159,8 @@
       "planError": "Konnte nicht zählen, was diese Dateien ergeben",
       "import_one": "{{count}} Modell importieren",
       "import_other": "{{count}} Modelle importieren",
+      "openArchives_one": "{{count}} Archiv öffnen",
+      "openArchives_other": "{{count}} Archive öffnen",
       "cancel": "Abbrechen",
       "close": "Schließen"
     },

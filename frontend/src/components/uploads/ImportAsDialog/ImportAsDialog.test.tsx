@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PlanCounts, PlanMode } from "../../../api/prints";
+import type { PlanMode } from "../../../api/prints";
 import { renderQueue, textOf } from "../../importQueue/testing";
+import type { ShownCounts } from "./importAs";
 import { ImportAsDialogView } from "./index";
 
 // The real one renders into a portal, which needs a DOM.
@@ -17,7 +18,7 @@ const ENTRIES = [
 ];
 
 function view({
-  counts = { models: 2, plates: 3, supporting: 1, pictures: 0, skipped: 1 } as PlanCounts | null,
+  counts = { models: 2, archives: 0, plates: 3, supporting: 1, pictures: 0, skipped: 1 } as ShownCounts | null,
   modes = ["one", "folder", "files"] as PlanMode[],
   planning = false,
   error = null as string | null,
@@ -72,9 +73,16 @@ describe("the Import as dialog", () => {
     expect(importButton(view({ planning: true }))).toContain("disabled");
     expect(importButton(view({ error: "Couldn't count" }))).toContain("disabled");
     expect(textOf(view({ error: "Couldn't count" }))).toContain("Couldn't count");
-    const nothing = view({ counts: { models: 0, plates: 0, supporting: 0, pictures: 0, skipped: 2 } });
+    const nothing = view({ counts: { models: 0, archives: 0, plates: 0, supporting: 0, pictures: 0, skipped: 2 } });
     expect(importButton(nothing)).toContain("disabled");
     expect(textOf(nothing)).toContain("0 models · 2 skipped");
+  });
+
+  it("opens a pick's archives, though nothing else ticked makes a model", () => {
+    const html = view({ counts: { models: 0, archives: 1, plates: 0, supporting: 0, pictures: 0, skipped: 1 } });
+    expect(importButton(html)).not.toContain("disabled");
+    expect(textOf(importButton(html))).toContain("Open 1 archive");
+    expect(textOf(html)).toContain("0 models · 1 archive to open · 1 skipped");
   });
 
   it("makes the tags of the files the server says make a model on their own stand out", () => {

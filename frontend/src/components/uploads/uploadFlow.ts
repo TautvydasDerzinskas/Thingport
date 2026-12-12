@@ -13,6 +13,9 @@ const ARCHIVE_POLL_TRIES = 5;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The server took an archive to import, and then couldn't be asked how it went: it may still finish. */
+class ArchiveStatusLost extends Error {}
+
 const lastSegment = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 const byPath = (a: UploadEntry, b: UploadEntry) =>
@@ -69,13 +72,15 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
         if (status.state === "done" || status.state === "failed") return status;
         misses = 0;
       } catch (err) {
-        if (err instanceof UnauthorizedError || ++misses >= ARCHIVE_POLL_TRIES) throw err;
+        if (err instanceof UnauthorizedError) throw err;
+        if (++misses >= ARCHIVE_POLL_TRIES) throw new ArchiveStatusLost("", { cause: err });
       }
     }
   };
 
-  /** A zip or tar: read on the server, planned there, and imported there in the background (D4). */
-  const importArchive = async (file: File, tally: UploadTally, category: string | null) => {
+  /** A zip or tar: read on the server, planned there, and imported there in the background (D4). Its library folder
+   *  is made only once it's to be imported. */
+  const importArchive = async (file: File, tally: UploadTally, categoryOf: () => Promise<string | null>) => {
     let staged;
     try {
       staged = await printsApi.stageArchive(file);
@@ -105,6 +110,16 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
       void printsApi.dropArchive(id);
       return;
     }
+    let category: string | null;
+    try {
+      category = await categoryOf();
+    } catch (err) {
+      void printsApi.dropArchive(id);
+      if (err instanceof UnauthorizedError) throw err;
+      console.error("Category creation failed for", file.name, err);
+      addUploadResult(tally, { uploaded: 0, failed: [failureLabel(file.name, err)] });
+      return;
+    }
     try {
       await printsApi.importArchive(id, { entries: choice.paths, mode: choice.mode, category_id: category });
       const outcome = await archiveOutcome(id);
@@ -122,6 +137,11 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
       });
     } catch (err) {
       if (err instanceof UnauthorizedError) throw err;
+      if (err instanceof ArchiveStatusLost) {
+        console.error("Lost track of the archive import for", file.name, err.cause);
+        addUploadResult(tally, { uploaded: 0, failed: [], unchecked: [file.name] });
+        return;
+      }
       console.error("Archive import failed for", file.name, err);
       addUploadResult(tally, { uploaded: 0, failed: [failureLabel(file.name, err)] });
     }
@@ -150,6 +170,7 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
       entries: paths.map((path) => ({ path, size: files.get(path)?.size ?? 0 })),
       dryRun,
       replan: (ticked) => printsApi.planUpload(ticked, sizesOf(ticked)).catch(notingSignOut),
+      opensArchives: true,
     });
     if (!choice) return;
     const opened = new Set(dryRun.archives);
@@ -189,17 +210,7 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
     }
     for (const path of archives) {
       const file = files.get(path);
-      if (!file) continue;
-      let category: string | null;
-      try {
-        category = await resolveCategory(path.split("/").slice(0, -1));
-      } catch (err) {
-        if (err instanceof UnauthorizedError) throw err;
-        console.error("Category creation failed for", path, err);
-        addUploadResult(tally, { uploaded: 0, failed: [failureLabel(path, err)] });
-        continue;
-      }
-      await importArchive(file, tally, category);
+      if (file) await importArchive(file, tally, () => resolveCategory(path.split("/").slice(0, -1)));
     }
   };
 

@@ -12,10 +12,11 @@ import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import CloseIcon from "@mui/icons-material/Close";
-import type { PlanCounts, PlanMode, UploadDryRun, UploadPlan } from "../../../api/prints";
+import type { PlanMode, UploadDryRun, UploadPlan } from "../../../api/prints";
 import Segmented from "../../controls/Segmented";
 import HelpTip from "../../HelpTip";
 import ImportAsEntries from "./ImportAsEntries";
@@ -28,6 +29,7 @@ import {
   startingMode,
   toggleFolder,
   type ImportAsEntry,
+  type ShownCounts,
 } from "./importAs";
 
 export type ImportAsConfig = {
@@ -38,6 +40,9 @@ export type ImportAsConfig = {
   dryRun: UploadDryRun;
   /** The dry run again, over the ticked entries, in the entries' order. */
   replan: (paths: string[]) => Promise<UploadDryRun>;
+  /** A pick's skipped archives are each read as an import of their own afterwards: they're counted as archives to
+   *  open, not skipped, and ticking only them still imports. Not so inside an archive, which takes only its plan. */
+  opensArchives?: boolean;
 };
 
 /** What was picked: the mode, the ticked entries in the entries' order, and the plan the server counted for them. */
@@ -120,9 +125,17 @@ export function useImportAsPrompt() {
   }, [config, ticked, allPaths, t]);
 
   const plan = dryRun?.plans[mode] ?? null;
+  const opening = useMemo(() => {
+    if (!config?.opensArchives || !plan) return new Set<string>();
+    const archives = new Set(dryRun?.archives ?? []);
+    return new Set(plan.skipped.filter((path) => archives.has(path)));
+  }, [config, dryRun, plan]);
+  const counts: ShownCounts | null = plan
+    ? { ...plan.counts, archives: opening.size, skipped: plan.counts.skipped - opening.size }
+    : null;
 
   const importNow = () => {
-    if (!plan || planning || error || !plan.counts.models) return;
+    if (!plan || planning || error || !(plan.counts.models || opening.size)) return;
     rememberMode(mode);
     finish({ mode, paths: ticked, plan });
   };
@@ -143,8 +156,8 @@ export function useImportAsPrompt() {
       standing={standing}
       modes={modes}
       mode={mode}
-      counts={plan?.counts ?? null}
-      skipped={plan?.skipped ?? []}
+      counts={counts}
+      skipped={plan?.skipped.filter((path) => !opening.has(path)) ?? []}
       planning={planning}
       error={error}
       onToggleFile={toggleFile}
@@ -168,7 +181,7 @@ type ViewProps = {
   modes: readonly PlanMode[];
   mode: PlanMode;
   /** The chosen mode's counts for the ticked files; null with nothing ticked. */
-  counts: PlanCounts | null;
+  counts: ShownCounts | null;
   skipped: readonly string[];
   planning: boolean;
   error: string | null;
@@ -204,7 +217,8 @@ export function ImportAsDialogView({
   const [showSkipped, setShowSkipped] = useState(false);
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const models = counts?.models ?? 0;
-  const ready = !planning && !error && models > 0;
+  const archives = counts?.archives ?? 0;
+  const ready = !planning && !error && models + archives > 0;
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="import-as-title">
@@ -216,9 +230,11 @@ export function ImportAsDialogView({
         >
           {t("importAs.title", { name })}
         </Box>
-        <IconButton size="small" onClick={onClose} aria-label={t("importAs.close")}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
+        <Tooltip title={t("importAs.close")}>
+          <IconButton size="small" onClick={onClose} aria-label={t("importAs.close")}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={1.5}>
@@ -327,7 +343,9 @@ export function ImportAsDialogView({
       <DialogActions sx={{ px: 3, py: 1.5 }}>
         <Button onClick={onClose}>{t("importAs.cancel")}</Button>
         <Button variant="contained" onClick={onImport} disabled={!ready}>
-          {t("importAs.import", { count: models })}
+          {models || !archives
+            ? t("importAs.import", { count: models })
+            : t("importAs.openArchives", { count: archives })}
         </Button>
       </DialogActions>
     </Dialog>
