@@ -1,5 +1,5 @@
 import { file, png, stl, text, threeMf } from "./fixtures";
-import { expect, expectUploaded, pickFiles, test } from "./helpers";
+import { expect, pickFiles, test } from "./helpers";
 
 const OBJ_CUBE = text(["v 0 0 0", "v 10 0 0", "v 10 10 0", "v 0 10 0", "f 1 2 3", "f 1 3 4"].join("\n"));
 
@@ -62,7 +62,17 @@ for (const [name, kind] of [
   });
 }
 
-test("several files can become separate models", async ({ page, api }) => {
+test("a model file with its documents goes in as one model, without asking", async ({ page, api }) => {
+  await page.goto("/models");
+  await pickFiles(page, [file("Doc Frame.stl", stl()), file("Doc Guide.pdf", text("%PDF-1.4"), "application/pdf")]);
+  await page.waitForURL(/\/models\/[^/?]+\?edit=/);
+  await expect(page.getByRole("dialog", { name: /^Import / })).toHaveCount(0);
+  const print = await api.print(page.url().match(/\/models\/([^/?]+)/)![1]);
+  expect(print.plates.map((p) => p.filename)).toEqual(["Doc Frame.stl"]);
+  expect((await api.files(print.id)).map((f) => f.filename)).toEqual(["Doc Guide.pdf"]);
+});
+
+test("several model files can become separate models", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
   await pickFiles(page, [
@@ -72,14 +82,18 @@ test("several files can become separate models", async ({ page, api }) => {
     file("Sep Photo.png", png(), "image/png"),
   ]);
 
-  const mode = page.getByRole("dialog", { name: /Import 4 files/ });
-  await expect(mode).toContainText("Sep Hinge.stl, Sep Clip.3mf, Sep Knob.obj, Sep Photo.png");
-  await mode.getByRole("button", { name: /Import as separate prints/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Import 4 files" });
+  await expect(dialog.getByRole("button", { name: "One model", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // No folders, so no model per folder.
+  await expect(dialog.getByRole("button", { name: "Per folder", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Per file", exact: true }).click();
+  await expect(dialog).toContainText("3 models · 3 plates · 1 skipped");
+  await dialog.getByRole("button", { name: "Import 3 models" }).click();
   // The picture has no model to go with, so it's named as not added while the others make theirs.
   await expect(page.getByText("Sep Photo.png wasn't added: it needs a model to go with")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(mode).toBeHidden();
+  await expect(dialog).toBeHidden();
 
   const prints = await api.printsNamed("Sep Hinge", "Sep Clip", "Sep Knob");
   for (const p of prints) {
@@ -103,10 +117,9 @@ test("several files can become one model, model files as plates in the order pic
     file("Multi Notes.png", png(), "image/png"),
   ]);
 
-  await page
-    .getByRole("dialog", { name: /Import 3 files/ })
-    .getByRole("button", { name: /Import as one model with several files/ })
-    .click();
+  const dialog = page.getByRole("dialog", { name: "Import 3 files" });
+  await expect(dialog).toContainText("1 model · 2 plates · 1 picture");
+  await dialog.getByRole("button", { name: "Import 1 model" }).click();
   // One model, so it opens for editing like a single upload.
   await page.waitForURL(/\/models\/[^/?]+\?edit=/);
   const id = page.url().match(/\/models\/([^/?]+)/)![1];
@@ -124,9 +137,9 @@ test("closing the import choice uploads nothing", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
   await pickFiles(page, [file("Closed A.stl", stl()), file("Closed B.stl", stl())]);
-  const mode = page.getByRole("dialog", { name: /Import 2 files/ });
-  await mode.getByRole("button", { name: "Close" }).click();
-  await expect(mode).toBeHidden();
+  const dialog = page.getByRole("dialog", { name: "Import 2 files" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
   expect((await api.summary()).model_count).toBe(before.model_count);
 });

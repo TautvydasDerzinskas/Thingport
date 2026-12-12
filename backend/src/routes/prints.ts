@@ -253,16 +253,27 @@ router.post(
 // A dry run of how files become models (intake/plan.ts), by their paths alone: what each mode would make of them, the
 // mode a zip's shape proposes (D4-C), and whether they could split into more than one model, the only time an upload
 // asks how (D4-D). Nothing is stored.
-const uploadPlanSchema = z.object({
-  paths: z.array(z.string().max(ARCHIVE_MAX_PATH)).min(1).max(ARCHIVE_MAX_ENTRIES),
-});
+const uploadPlanSchema = z
+  .object({
+    paths: z.array(z.string().max(ARCHIVE_MAX_PATH)).min(1).max(ARCHIVE_MAX_ENTRIES),
+    // Each path's size in bytes, in the same order: a picture over the gallery's limit counts as a supporting file.
+    sizes: z.array(z.number().int().nonnegative()).optional(),
+  })
+  .refine((body) => !body.sizes || body.sizes.length === body.paths.length, {
+    message: "sizes must have one size per path",
+  });
 router.post(
   "/upload/plan",
   asyncHandler(async (req, res) => {
     const body = parseBody(uploadPlanSchema, req.body);
-    const paths = body.paths.flatMap((raw) => normalizeZipEntryPath(raw) ?? []);
+    const sizes = new Map<string, number>();
+    const paths = body.paths.flatMap((raw, at) => {
+      const kept = normalizeZipEntryPath(raw);
+      if (kept && body.sizes) sizes.set(kept, body.sizes[at]);
+      return kept ?? [];
+    });
     if (!paths.length) throw new HttpError(400, "No files to plan");
-    res.json(dryRun(paths));
+    res.json(dryRun(paths, body.sizes ? sizes : undefined));
   }),
 );
 

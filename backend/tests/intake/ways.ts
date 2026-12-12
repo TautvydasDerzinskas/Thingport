@@ -6,6 +6,8 @@ import request from "supertest";
 import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { isJunk, keptFileName, normalizeFileName, numberedName, type NormalName } from "../../src/files/names";
+import { folderInModel, type PlannedModel } from "../../src/intake/plan";
+import { isOpenedArchiveName } from "../../src/utils/archiveReader";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -343,6 +345,107 @@ async function serveThing(ctx: WayContext, tree: FileTree, seed: string, license
   return `https://www.thingiverse.com/thing:${thingId}`;
 }
 
+/** An archive as the web app imports one (useUploadImport): staged on the server, then every entry imported as the dry
+ *  run proposes, as the web app does where the files couldn't split and as its dialog starts where they could. */
+async function uploadArchive(
+  app: Express,
+  account: Account,
+  bytes: Buffer,
+  filename: string,
+  categoryId?: string,
+): Promise<Omit<Outcome, "models">> {
+  const staged = await request(app).post("/api/upload/archive").set(auth(account)).attach("file", bytes, { filename });
+  if (staged.status !== 200) return { refused: refusal(staged) };
+  const entries = (staged.body.entries as { path: string }[]).map((entry) => entry.path);
+  const started = await request(app)
+    .post(`/api/upload/archive/${staged.body.id}/import`)
+    .set(auth(account))
+    .send({ entries, mode: staged.body.default_mode, category_id: categoryId });
+  if (started.status !== 202) return { refused: refusal(started) };
+  for (let i = 0; i < 500; i++) {
+    const status = await request(app).get(`/api/upload/archive/${staged.body.id}`).set(auth(account));
+    if (status.body.state === "done" || status.body.state === "failed") {
+      const failed = status.body.failed as string[];
+      return {
+        ...(status.body.state === "failed"
+          ? { refused: `import failed: ${status.body.error?.detail ?? ""}`.trim() }
+          : {}),
+        ...(failed.length ? { left: failed } : {}),
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("the archive import did not finish");
+}
+
+/** The library folder at `segments` below the top, made where it isn't there yet, as the web app files a model. */
+async function categoryAt(app: Express, account: Account, segments: readonly string[]): Promise<string | undefined> {
+  let parent: string | undefined;
+  for (const name of segments) {
+    const known = await prisma.category.findFirst({ where: { userId: account.id, name, parentId: parent ?? null } });
+    if (known) {
+      parent = known.id;
+      continue;
+    }
+    const made = await request(app)
+      .post("/api/categories")
+      .set(auth(account))
+      .send({ name, tags: [], parent_id: parent });
+    if (made.status !== 200 && made.status !== 201)
+      throw new Error(`category: ${made.status} ${JSON.stringify(made.body)}`);
+    parent = made.body.id as string;
+  }
+  return parent;
+}
+
+/** A pick or a folder as the web app sends it (useUploadImport): the server's plan in `mode`, then one request per
+ *  model, filed in its folders' library folder, each file in its folder in the model. */
+async function webUpload(app: Express, account: Account, tree: FileTree, seed: string, mode: "folder" | "files") {
+  const files = await filesOf(tree, seed);
+  const planned = await request(app)
+    .post("/api/upload/plan")
+    .set(auth(account))
+    .send({ paths: files.map((file) => file.path), sizes: files.map((file) => file.bytes.length) });
+  if (planned.status !== 200) return { refused: refusal(planned), models: await modelsOf(account.id) };
+  const { models, skipped } = planned.body.plans[mode] as { models: PlannedModel[]; skipped: string[] };
+  const bytes = new Map(files.map((file) => [file.path, file.bytes]));
+  const refused: string[] = [];
+  // A zip or tar no model takes is read as an archive of its own; anything else no model takes is left out.
+  const archives = skipped.filter(isOpenedArchiveName);
+  const left = skipped.filter((file) => !isOpenedArchiveName(file));
+  for (const model of models) {
+    const req = request(app).post("/api/upload").set(auth(account)).field("mode", "multiplate");
+    const name = model.name ?? (model.root ? path.posix.basename(model.root) : undefined);
+    if (name) req.field("name", name);
+    const category = await categoryAt(app, account, model.category);
+    if (category) req.field("category_id", category);
+    const folders = model.files.map((file) => folderInModel(file, model));
+    if (folders.some(Boolean)) req.field("folders", JSON.stringify(folders));
+    for (const file of model.files) req.attach("files", bytes.get(file)!, { filename: path.posix.basename(file) });
+    const res = await req;
+    if (res.status !== 200) refused.push(refusal(res));
+    left.push(...((res.body.skipped as { name: string }[] | undefined)?.map((one) => one.name) ?? []));
+  }
+  for (const file of archives) {
+    const category = await categoryAt(
+      app,
+      account,
+      path.posix
+        .dirname(file)
+        .split("/")
+        .filter((part) => part !== "."),
+    );
+    const archive = await uploadArchive(app, account, bytes.get(file)!, path.posix.basename(file), category);
+    if (archive.refused) refused.push(archive.refused);
+    left.push(...(archive.left ?? []));
+  }
+  return {
+    ...(refused.length ? { refused: refused.join("; ") } : {}),
+    models: await modelsOf(account.id),
+    ...(left.length ? { left } : {}),
+  };
+}
+
 async function importLink(ctx: WayContext, account: Account, url: string) {
   return request(ctx.app).post("/api/import").set(auth(account)).send({ url });
 }
@@ -387,6 +490,10 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
       else if (count > 1) req.field("mode", "multiplate");
       return answer(await attachAll(req, tree, seed, "files"));
     }
+
+    case "web-folders":
+    case "web-files":
+      return webUpload(app, account, tree, seed, way === "web-folders" ? "folder" : "files");
 
     case "mcp-upload": {
       const token = await mcpToken(app, account);
@@ -486,6 +593,14 @@ export async function runWay(ctx: WayContext, way: Way, tree: FileTree, seed: st
         ...(job.failedCount ? { left: [`${job.failedCount} of ${entries.length} entries failed`] } : {}),
         ...(job.status === "ERROR" ? { refused: `job failed: ${job.errorMessage ?? ""}`.trim() } : {}),
       };
+    }
+
+    case "upload-zip": {
+      // The zip picked in the web app: read on the server, then every entry imported as the dry run proposes, as the
+      // web app does where the files couldn't split and its dialog starts where they could.
+      const [zip] = await filesOf(tree, seed);
+      const archive = await uploadArchive(app, account, zip.bytes, zip.path);
+      return { ...archive, models: await made() };
     }
 
     case "site": {

@@ -521,6 +521,17 @@ describe("the upload plan", () => {
       pictures: 1,
     });
   });
+
+  it("counts a picture over the gallery's limit as supporting when the sizes come along", async () => {
+    const plan = (sizes?: number[]) =>
+      request(app)
+        .post("/api/upload/plan")
+        .set(auth())
+        .send({ paths: ["Benchy.stl", "big.jpg"], sizes });
+    expect((await plan()).body.plans.one.counts).toMatchObject({ supporting: 0, pictures: 1 });
+    expect((await plan([10, 9 * 1024 * 1024])).body.plans.one.counts).toMatchObject({ supporting: 1, pictures: 0 });
+    expect((await plan([10])).status).toBe(400);
+  });
 });
 
 describe("notifications", () => {

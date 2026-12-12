@@ -115,8 +115,6 @@
       "uploadFailed": "Failed to upload: {{files}}",
       "notAdded_one": "{{files}} wasn't added: it needs a model to go with",
       "notAdded_other": "{{files}} weren't added: they need a model to go with",
-      "multiplateImportFailedWithMessage": "Multi-file import ({{message}})",
-      "multiplateImportFailed": "Multi-file import",
       "imported": "Imported \"{{name}}\"",
       "profileAdded": "Added a print profile to \"{{name}}\"",
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
@@ -126,23 +124,40 @@
       "makeronlineListWaiting_one": "{{count}} model waits for Thingport Grab: open makeronline.com with it, and it comes in",
       "makeronlineListWaiting_other": "{{count}} models wait for Thingport Grab: open makeronline.com with it, and they come in"
     },
-    "zipImport": {
-      "title": "Import zip",
-      "chooseFilesTitle": "Choose files",
-      "prompt": "How would you like to handle this zip file?",
-      "importAsZip": "Import as zip",
-      "importAndUnzip": "Import and unzip",
-      "reading": "Reading zip…",
+    "importAs": {
+      "title": "Import {{name}}",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
       "selectedCount": "{{selected}} of {{total}} selected",
       "selectAll": "Select all",
       "clear": "Clear",
-      "noFiles": "No files found in this zip.",
-      "importSelected": "Import selected",
+      "importAs": "Import as",
+      "importAsHelp": "One model: every file in one model. Per folder: each folder holding a model file is a model, with the files beside it. Per file: each model file is a model of its own. What no model takes is skipped.",
+      "modes": {
+        "one": "One model",
+        "folder": "Per folder",
+        "files": "Per file"
+      },
+      "count": {
+        "models_one": "{{count}} model",
+        "models_other": "{{count}} models",
+        "plates_one": "{{count}} plate",
+        "plates_other": "{{count}} plates",
+        "supporting_one": "{{count}} supporting file",
+        "supporting_other": "{{count}} supporting files",
+        "pictures_one": "{{count}} picture",
+        "pictures_other": "{{count}} pictures",
+        "skipped_one": "{{count}} skipped",
+        "skipped_other": "{{count}} skipped"
+      },
+      "skippedTitle": "Skipped: no model takes them",
+      "nothingTicked": "Tick the files to import",
+      "planning": "Counting…",
+      "planError": "Couldn't count what these files make",
+      "import_one": "Import {{count}} model",
+      "import_other": "Import {{count}} models",
       "cancel": "Cancel",
-      "close": "Close",
-      "readError": "Unable to read zip contents",
-      "importError": "Import failed",
-      "selectAtLeastOne": "Select at least one file to import."
+      "close": "Close"
     },
     "collectionImport": {
       "title": "Import collection",
@@ -161,25 +176,6 @@
       "importError": "Import failed",
       "selectAtLeastOne": "Select at least one model to import.",
       "truncatedNotice": "Loaded the first {{loaded}} of {{total}} models in this collection."
-    },
-    "importMode": {
-      "title": "Import {{count}} files",
-      "prompt": "How should these files be imported?",
-      "separateTitle": "Import as separate prints",
-      "separateDesc": "Each file becomes its own model. A document or picture alone isn't added.",
-      "multiplateTitle": "Import as one model with several files",
-      "multiplateDesc": "All files go into one new model, model files as plates in the order selected. Other files are kept with it; pictures the gallery can show go in its gallery.",
-      "importing": "Importing…",
-      "close": "Close",
-      "importError": "Import failed",
-      "folders": {
-        "title": "Import folders ({{count}} files)",
-        "prompt": "How should the models in these folders be imported?",
-        "separateTitle": "Each model file is a separate model",
-        "separateDesc": "Every STL, 3MF, STEP or OBJ file becomes its own model. Each folder becomes a folder.",
-        "multiplateTitle": "Each folder is one model",
-        "multiplateDesc": "A folder containing model files becomes a single model named after the folder. Its model files are added as plates, its images become preview images, and other files are attached."
-      }
     },
     "tagInput": {
       "removeTag": "Remove {{tag}}"

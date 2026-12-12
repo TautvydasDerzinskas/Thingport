@@ -115,8 +115,6 @@
       "uploadFailed": "Hochladen fehlgeschlagen: {{files}}",
       "notAdded_one": "{{files}} wurde nicht hinzugefügt: Dazu gehört ein Modell",
       "notAdded_other": "{{files}} wurden nicht hinzugefügt: Dazu gehört ein Modell",
-      "multiplateImportFailedWithMessage": "Import mehrerer Dateien ({{message}})",
-      "multiplateImportFailed": "Import mehrerer Dateien",
       "imported": "„{{name}}“ importiert",
       "profileAdded": "Druckprofil zu „{{name}}“ hinzugefügt",
       "alreadyInLibrary": "„{{name}}“ ist schon in deiner Bibliothek",
@@ -126,23 +124,40 @@
       "makeronlineListWaiting_one": "{{count}} Modell wartet auf Thingport Grab: Öffne damit makeronline.com, und schon ist es da",
       "makeronlineListWaiting_other": "{{count}} Modelle warten auf Thingport Grab: Öffne damit makeronline.com, und schon sind sie da"
     },
-    "zipImport": {
-      "title": "ZIP importieren",
-      "chooseFilesTitle": "Dateien auswählen",
-      "prompt": "Was soll mit dieser ZIP-Datei passieren?",
-      "importAsZip": "Als ZIP importieren",
-      "importAndUnzip": "Importieren und entpacken",
-      "reading": "ZIP wird gelesen …",
+    "importAs": {
+      "title": "{{name}} importieren",
+      "files_one": "{{count}} Datei",
+      "files_other": "{{count}} Dateien",
       "selectedCount": "{{selected}} von {{total}} ausgewählt",
       "selectAll": "Alle auswählen",
       "clear": "Abwählen",
-      "noFiles": "In dieser ZIP-Datei wurden keine Dateien gefunden.",
-      "importSelected": "Ausgewählte importieren",
+      "importAs": "Importieren als",
+      "importAsHelp": "Ein Modell: alle Dateien in einem Modell. Pro Ordner: Jeder Ordner mit einer Modelldatei wird ein Modell, mit den Dateien daneben. Pro Datei: Jede Modelldatei wird ein eigenes Modell. Was kein Modell aufnimmt, wird übersprungen.",
+      "modes": {
+        "one": "Ein Modell",
+        "folder": "Pro Ordner",
+        "files": "Pro Datei"
+      },
+      "count": {
+        "models_one": "{{count}} Modell",
+        "models_other": "{{count}} Modelle",
+        "plates_one": "{{count}} Platte",
+        "plates_other": "{{count}} Platten",
+        "supporting_one": "{{count}} Begleitdatei",
+        "supporting_other": "{{count}} Begleitdateien",
+        "pictures_one": "{{count}} Bild",
+        "pictures_other": "{{count}} Bilder",
+        "skipped_one": "{{count}} übersprungen",
+        "skipped_other": "{{count}} übersprungen"
+      },
+      "skippedTitle": "Übersprungen: Kein Modell nimmt sie auf",
+      "nothingTicked": "Wähle die Dateien zum Importieren aus",
+      "planning": "Wird gezählt …",
+      "planError": "Konnte nicht zählen, was diese Dateien ergeben",
+      "import_one": "{{count}} Modell importieren",
+      "import_other": "{{count}} Modelle importieren",
       "cancel": "Abbrechen",
-      "close": "Schließen",
-      "readError": "Der Inhalt der ZIP-Datei konnte nicht gelesen werden",
-      "importError": "Import fehlgeschlagen",
-      "selectAtLeastOne": "Wähle mindestens eine Datei zum Importieren aus."
+      "close": "Schließen"
     },
     "collectionImport": {
       "title": "Sammlung importieren",
@@ -161,25 +176,6 @@
       "importError": "Import fehlgeschlagen",
       "selectAtLeastOne": "Wähle mindestens ein Modell zum Importieren aus.",
       "truncatedNotice": "Die ersten {{loaded}} von {{total}} Modellen dieser Sammlung wurden geladen."
-    },
-    "importMode": {
-      "title": "{{count}} Dateien importieren",
-      "prompt": "Wie sollen diese Dateien importiert werden?",
-      "separateTitle": "Als einzelne Drucke importieren",
-      "separateDesc": "Jede Datei wird ein eigenes Modell. Ein Dokument oder Bild allein wird nicht hinzugefügt.",
-      "multiplateTitle": "Als ein Modell mit mehreren Dateien importieren",
-      "multiplateDesc": "Alle Dateien kommen in ein neues Modell, Modelldateien als Platten in der gewählten Reihenfolge. Andere Dateien werden mit ihm aufbewahrt; Bilder, die die Galerie anzeigen kann, kommen in seine Galerie.",
-      "importing": "Wird importiert …",
-      "close": "Schließen",
-      "importError": "Import fehlgeschlagen",
-      "folders": {
-        "title": "Ordner importieren ({{count}} Dateien)",
-        "prompt": "Wie sollen die Modelle in diesen Ordnern importiert werden?",
-        "separateTitle": "Jede Modelldatei ist ein eigenes Modell",
-        "separateDesc": "Jede STL-, 3MF-, STEP- oder OBJ-Datei wird ein eigenes Modell. Jeder Ordner wird ein Ordner.",
-        "multiplateTitle": "Jeder Ordner ist ein Modell",
-        "multiplateDesc": "Ein Ordner mit Modelldateien wird ein einzelnes Modell mit dem Namen des Ordners. Seine Modelldateien werden zu Platten, seine Bilder zu Vorschaubildern, und andere Dateien werden angehängt."
-      }
     },
     "tagInput": {
       "removeTag": "{{tag}} entfernen"

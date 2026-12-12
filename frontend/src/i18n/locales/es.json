@@ -117,8 +117,6 @@
       "notAdded_one": "{{files}} no se añadió: necesita un modelo al que acompañar",
       "notAdded_many": "{{files}} no se añadieron: necesitan un modelo al que acompañar",
       "notAdded_other": "{{files}} no se añadieron: necesitan un modelo al que acompañar",
-      "multiplateImportFailedWithMessage": "Importación de varios archivos ({{message}})",
-      "multiplateImportFailed": "Importación de varios archivos",
       "imported": "Importado: “{{name}}”",
       "profileAdded": "Se ha añadido un perfil de impresión a “{{name}}”",
       "alreadyInLibrary": "“{{name}}” ya está en tu biblioteca",
@@ -129,23 +127,47 @@
       "makeronlineListWaiting_other": "{{count}} modelos esperan a Thingport Grab: abre makeronline.com con la extensión y se importarán",
       "makeronlineListWaiting_many": "{{count}} modelos esperan a Thingport Grab: abre makeronline.com con la extensión y se importarán"
     },
-    "zipImport": {
-      "title": "Importar archivo ZIP",
-      "chooseFilesTitle": "Elegir archivos",
-      "prompt": "¿Cómo quieres gestionar este archivo ZIP?",
-      "importAsZip": "Importar como ZIP",
-      "importAndUnzip": "Importar y descomprimir",
-      "reading": "Leyendo el ZIP…",
+    "importAs": {
+      "title": "Importar {{name}}",
+      "files_one": "{{count}} archivo",
+      "files_many": "{{count}} archivos",
+      "files_other": "{{count}} archivos",
       "selectedCount": "{{selected}} de {{total}} seleccionados",
       "selectAll": "Seleccionar todo",
       "clear": "Desmarcar todo",
-      "noFiles": "No se han encontrado archivos en este ZIP.",
-      "importSelected": "Importar seleccionados",
+      "importAs": "Importar como",
+      "importAsHelp": "Un modelo: todos los archivos en un modelo. Por carpeta: cada carpeta con un archivo de modelo es un modelo, con los archivos que tiene al lado. Por archivo: cada archivo de modelo es un modelo propio. Lo que ningún modelo acoge se omite.",
+      "modes": {
+        "one": "Un modelo",
+        "folder": "Por carpeta",
+        "files": "Por archivo"
+      },
+      "count": {
+        "models_one": "{{count}} modelo",
+        "models_many": "{{count}} modelos",
+        "models_other": "{{count}} modelos",
+        "plates_one": "{{count}} placa",
+        "plates_many": "{{count}} placas",
+        "plates_other": "{{count}} placas",
+        "supporting_one": "{{count}} archivo adicional",
+        "supporting_many": "{{count}} archivos adicionales",
+        "supporting_other": "{{count}} archivos adicionales",
+        "pictures_one": "{{count}} imagen",
+        "pictures_many": "{{count}} imágenes",
+        "pictures_other": "{{count}} imágenes",
+        "skipped_one": "{{count}} omitido",
+        "skipped_many": "{{count}} omitidos",
+        "skipped_other": "{{count}} omitidos"
+      },
+      "skippedTitle": "Omitidos: ningún modelo los acoge",
+      "nothingTicked": "Marca los archivos que quieras importar",
+      "planning": "Contando…",
+      "planError": "No se pudo contar lo que forman estos archivos",
+      "import_one": "Importar {{count}} modelo",
+      "import_many": "Importar {{count}} modelos",
+      "import_other": "Importar {{count}} modelos",
       "cancel": "Cancelar",
-      "close": "Cerrar",
-      "readError": "No se puede leer el contenido del ZIP",
-      "importError": "Error al importar",
-      "selectAtLeastOne": "Selecciona al menos un archivo para importar."
+      "close": "Cerrar"
     },
     "collectionImport": {
       "title": "Importar colección",
@@ -164,25 +186,6 @@
       "importError": "Error al importar",
       "selectAtLeastOne": "Selecciona al menos un modelo para importar.",
       "truncatedNotice": "Se han cargado los primeros {{loaded}} de {{total}} modelos de esta colección."
-    },
-    "importMode": {
-      "title": "Importar {{count}} archivos",
-      "prompt": "¿Cómo quieres importar estos archivos?",
-      "separateTitle": "Importar como impresiones separadas",
-      "separateDesc": "Cada archivo se convierte en su propio modelo. Un documento o una imagen sola no se añade.",
-      "multiplateTitle": "Importar como un solo modelo con varios archivos",
-      "multiplateDesc": "Todos los archivos van a un modelo nuevo, los archivos de modelo como placas en el orden seleccionado. Los demás archivos se guardan con él; las imágenes que la galería puede mostrar van a su galería.",
-      "importing": "Importando…",
-      "close": "Cerrar",
-      "importError": "Error al importar",
-      "folders": {
-        "title": "Importar carpetas ({{count}} archivos)",
-        "prompt": "¿Cómo quieres importar los modelos de estas carpetas?",
-        "separateTitle": "Cada archivo de modelo es un modelo independiente",
-        "separateDesc": "Cada archivo STL, 3MF, STEP u OBJ se convierte en un modelo independiente. Cada carpeta se conserva como carpeta.",
-        "multiplateTitle": "Cada carpeta es un solo modelo",
-        "multiplateDesc": "Una carpeta que contiene archivos de modelo se convierte en un único modelo con el nombre de la carpeta. Sus archivos de modelo se añaden como placas, sus imágenes pasan a ser imágenes de vista previa y los demás archivos se adjuntan."
-      }
     },
     "tagInput": {
       "removeTag": "Quitar {{tag}}"

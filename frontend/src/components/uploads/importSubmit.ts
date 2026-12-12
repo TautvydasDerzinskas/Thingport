@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { CaptchaAnswer } from "../../api/captcha";
 import { UnauthorizedError } from "../../api/client";
 import { importsApi, type MakerworldProfileScope, type QueueSubmitAnswer } from "../../api/imports";
+import { printsApi } from "../../api/prints";
 import {
   filesNeedGrab,
   hasPrintProfiles,
@@ -12,7 +13,7 @@ import {
 import type { QueueActions } from "../importQueue/queueStore";
 import type { ToastOptions } from "../ToastProvider";
 import type { CollectionPromptConfig } from "./CollectionImportModal";
-import type { ZipPromptConfig } from "./ZipImportModal";
+import type { ImportAsChoice, ImportAsConfig } from "./ImportAsDialog";
 
 // Long enough to reach its Try again button.
 const FAILURE_TOAST_MS = 8000;
@@ -34,7 +35,9 @@ export type ImportSubmitDeps = {
   categoryId?: string | null;
   t: TFunction;
   toast: (options: ToastOptions) => void;
-  showZipPrompt: (config: ZipPromptConfig) => Promise<void>;
+  /** How a zip's files become models: the "Import as" dialog where they could split (D4-D), else the shape's own
+   *  mode; null when the dialog was closed. */
+  chooseImportAs: (config: ImportAsConfig) => Promise<ImportAsChoice | null>;
   showCollectionPrompt: (config: CollectionPromptConfig) => Promise<void>;
   /** It was imported before the answer came: a request that has to run now, or a backend older than the queue. */
   onImported: (print: ImportedPrint) => void;
@@ -52,7 +55,7 @@ export function createImportSubmit({
   categoryId,
   t,
   toast,
-  showZipPrompt,
+  chooseImportAs,
   showCollectionPrompt,
   onImported,
   onUnauthorized,
@@ -176,16 +179,29 @@ export function createImportSubmit({
         announce(await queue.submitLink(payload));
         return;
       }
-      await showZipPrompt({
-        label: inspect.filename,
-        onImportAsZip: () => submittingFromPrompt(() => queue.submitLink(payload)),
-        loadEntries: () => notingSignOut(async () => (await importsApi.listZipEntries(payload)).entries),
-        onImportSelected: (entries) =>
-          // A model of each picked entry, as the prompt has always made, until it offers the planner's modes.
-          submittingFromPrompt(() =>
-            queue.submitZip({ ...payload, entries, filename: inspect.filename, mode: "files" }),
-          ),
+      // Its files are planned on the server, as an uploaded zip's are, and imported as the plan makes them.
+      const { entries } = await importsApi.listZipEntries(payload);
+      const sizes = new Map(entries.map((entry) => [entry.path, entry.size]));
+      const sizesOf = (paths: readonly string[]) => paths.map((path) => sizes.get(path) ?? 0);
+      const paths = entries.map((entry) => entry.path);
+      const choice = await chooseImportAs({
+        name: inspect.filename,
+        entries,
+        dryRun: await printsApi.planUpload(paths, sizesOf(paths)),
+        replan: (ticked) => notingSignOut(() => printsApi.planUpload(ticked, sizesOf(ticked))),
       });
+      if (!choice) return;
+      if (!choice.plan.counts.models) {
+        toast({
+          message: t("uploadBar.notAdded", { count: 1, files: inspect.filename }),
+          severity: "warning",
+          autoHideMs: 10_000,
+        });
+        return;
+      }
+      announce(
+        await queue.submitZip({ ...payload, entries: choice.paths, filename: inspect.filename, mode: choice.mode }),
+      );
     } catch (err) {
       reportFailure(err, url, profileScope);
     } finally {

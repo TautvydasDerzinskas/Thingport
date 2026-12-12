@@ -35,7 +35,7 @@ import grabMakerworld from "../../../../extension/docs/screenshots/panel-makerwo
 import grabMakerworldDark from "../../../../extension/docs/screenshots/panel-makerworld-dark.jpg";
 import grabCollection from "../../../../extension/docs/screenshots/collection-printables.jpg";
 import grabCollectionDark from "../../../../extension/docs/screenshots/collection-printables-dark.jpg";
-import folderImport from "../../../../docs/guides/images/folder-import-mode.png";
+import folderImport from "../../../../docs/guides/images/import-as.png";
 import collectionSync from "../../../../docs/assets/collection-sync-light.gif";
 import collectionSyncDark from "../../../../docs/assets/collection-sync-dark.gif";
 import aiSuggestions from "../../../../frontend/src/assets/screenshots/22_ai_suggestions.png";
@@ -94,15 +94,15 @@ const SECTIONS: FeatureSection[] = [
     intro: "Years of STLs, 3MF projects and ZIPs don't have to be added one at a time.",
     points: [
       "Upload STL, 3MF, STEP, OBJ and LightBurn files, or a whole folder tree, straight from the browser. Your folders come across as folders, however deeply nested.",
-      "Choose what counts as a model: every file on its own, or each folder as one model, with its images as photos and its manuals and notes attached.",
-      "Unpack ZIPs into models and folders, picking which files to keep, or store an archive as it is.",
+      "Choose what counts as a model: every file on its own, each folder as one model, or all of it as one, with its images as photos and its manuals and notes kept beside it. Thingport counts what each choice makes before you import.",
+      "ZIPs and TARs open on the server into models and folders the same way, picking which files to keep.",
       "For big libraries and NAS shares, mount a consume folder and copy your library in. Thingport imports files, folder trees and ZIPs on its own, then empties the folder.",
       "Anything that can't be imported is set aside rather than lost, and a notification tells you what went in.",
       "Moving from another Thingport instance, or from Manyfold? Migrate brings its people and libraries over, online or from a database dump of any Thingport release since 1.0.0.",
     ],
     link: { label: "Bring your existing library", href: url("docs/guides/existing-library/") },
     image: folderImport,
-    alt: "Choosing whether each model file or each folder becomes a model when uploading a folder",
+    alt: "The Import as dialog: a zip's files ticked, Per folder chosen, and a line counting the models it makes",
   },
   {
     id: "grab",

@@ -1193,8 +1193,6 @@
       "notAdded_few": "{{files}} не дададзены: ім патрэбна мадэль, да якой яны належаць",
       "notAdded_many": "{{files}} не дададзены: ім патрэбна мадэль, да якой яны належаць",
       "notAdded_other": "{{files}} не дададзены: ім патрэбна мадэль, да якой яны належаць",
-      "multiplateImportFailedWithMessage": "Імпарт некалькіх файлаў ({{message}})",
-      "multiplateImportFailed": "Імпарт некалькіх файлаў",
       "imported": "Імпартавана «{{name}}»",
       "profileAdded": "Профіль друку дададзены да «{{name}}»",
       "alreadyInLibrary": "«{{name}}» ужо ёсць у вашай бібліятэцы",
@@ -1206,23 +1204,54 @@
       "makeronlineListWaiting_many": "{{count}} мадэляў чакаюць Thingport Grab: адкрыйце makeronline.com з ім, і яны будуць імпартаваны",
       "makeronlineListWaiting_other": "{{count}} мадэлі чакаюць Thingport Grab: адкрыйце makeronline.com з ім, і яны будуць імпартаваны"
     },
-    "zipImport": {
-      "title": "Імпарт ZIP-архіва",
-      "chooseFilesTitle": "Выберыце файлы",
-      "prompt": "Як апрацаваць гэты ZIP-архіў?",
-      "importAsZip": "Імпартаваць як ZIP-архіў",
-      "importAndUnzip": "Імпартаваць і распакаваць",
-      "reading": "Чытанне ZIP-архіва…",
+    "importAs": {
+      "title": "Імпарт {{name}}",
+      "files_one": "{{count}} файл",
+      "files_few": "{{count}} файлы",
+      "files_many": "{{count}} файлаў",
+      "files_other": "{{count}} файла",
       "selectedCount": "Выбрана {{selected}} з {{total}}",
       "selectAll": "Выбраць усё",
       "clear": "Ачысціць",
-      "noFiles": "У гэтым ZIP-архіве няма файлаў.",
-      "importSelected": "Імпартаваць выбранае",
+      "importAs": "Імпартаваць як",
+      "importAsHelp": "Адна мадэль: усе файлы ў адной мадэлі. Па папках: кожная папка з файлам мадэлі становіцца мадэллю разам з файламі побач. Па файлах: кожны файл мадэлі становіцца асобнай мадэллю. Тое, што не бярэ ніводная мадэль, прапускаецца.",
+      "modes": {
+        "one": "Адна мадэль",
+        "folder": "Па папках",
+        "files": "Па файлах"
+      },
+      "count": {
+        "models_one": "{{count}} мадэль",
+        "models_few": "{{count}} мадэлі",
+        "models_many": "{{count}} мадэляў",
+        "models_other": "{{count}} мадэлі",
+        "plates_one": "{{count}} пласціна",
+        "plates_few": "{{count}} пласціны",
+        "plates_many": "{{count}} пласцін",
+        "plates_other": "{{count}} пласціны",
+        "supporting_one": "{{count}} дадатковы файл",
+        "supporting_few": "{{count}} дадатковыя файлы",
+        "supporting_many": "{{count}} дадатковых файлаў",
+        "supporting_other": "{{count}} дадатковага файла",
+        "pictures_one": "{{count}} выява",
+        "pictures_few": "{{count}} выявы",
+        "pictures_many": "{{count}} выяў",
+        "pictures_other": "{{count}} выявы",
+        "skipped_one": "Прапушчана: {{count}}",
+        "skipped_few": "Прапушчана: {{count}}",
+        "skipped_many": "Прапушчана: {{count}}",
+        "skipped_other": "Прапушчана: {{count}}"
+      },
+      "skippedTitle": "Прапушчаны: іх не бярэ ніводная мадэль",
+      "nothingTicked": "Адзначце файлы для імпарту",
+      "planning": "Падлік…",
+      "planError": "Не ўдалося падлічыць, што атрымаецца з гэтых файлаў",
+      "import_one": "Імпартаваць {{count}} мадэль",
+      "import_few": "Імпартаваць {{count}} мадэлі",
+      "import_many": "Імпартаваць {{count}} мадэляў",
+      "import_other": "Імпартаваць {{count}} мадэлі",
       "cancel": "Скасаваць",
-      "close": "Закрыць",
-      "readError": "Не ўдалося прачытаць змесціва ZIP-архіва",
-      "importError": "Не ўдалося імпартаваць",
-      "selectAtLeastOne": "Выберыце прынамсі адзін файл для імпарту."
+      "close": "Закрыць"
     },
     "collectionImport": {
       "title": "Імпарт калекцыі",
@@ -1241,25 +1270,6 @@
       "importError": "Не ўдалося імпартаваць",
       "selectAtLeastOne": "Выберыце прынамсі адну мадэль для імпарту.",
       "truncatedNotice": "Загружаны першыя {{loaded}} з {{total}} мадэляў гэтай калекцыі."
-    },
-    "importMode": {
-      "title": "Імпарт {{count}} файлаў",
-      "prompt": "Як імпартаваць гэтыя файлы?",
-      "separateTitle": "Імпартаваць як асобныя друкі",
-      "separateDesc": "Кожны файл стане асобнай мадэллю. Дакумент ці выява асобна не дадаюцца.",
-      "multiplateTitle": "Імпартаваць як адну мадэль з некалькімі файламі",
-      "multiplateDesc": "Усе файлы трапяць у адну новую мадэль, файлы мадэлі як пласціны ў выбраным парадку. Іншыя файлы захоўваюцца разам з ёй; выявы, якія галерэя можа паказаць, трапяць у яе галерэю.",
-      "importing": "Імпартаванне…",
-      "close": "Закрыць",
-      "importError": "Не ўдалося імпартаваць",
-      "folders": {
-        "title": "Імпарт папак ({{count}} файлаў)",
-        "prompt": "Як імпартаваць мадэлі з гэтых папак?",
-        "separateTitle": "Кожны файл мадэлі — асобная мадэль",
-        "separateDesc": "Кожны файл STL, 3MF, STEP або OBJ стане асобнай мадэллю. Кожная папка стане папкай.",
-        "multiplateTitle": "Кожная папка — адна мадэль",
-        "multiplateDesc": "Папка з файламі мадэлі стане адной мадэллю, названай паводле папкі. Яе файлы мадэлі будуць дададзены як пласціны, выявы — як папярэдні прагляд, а іншыя файлы — як укладанні."
-      }
     },
     "tagInput": {
       "removeTag": "Выдаліць метку {{tag}}"
