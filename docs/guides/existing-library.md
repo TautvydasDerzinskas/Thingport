@@ -23,14 +23,15 @@ under **Administration → Storage → Consume Folder**, and it imports whatever
 Libraries tend to be organized one of two ways, and Thingport handles both.
 
 - **One model per file.** A folder like `Miniatures/Dragons/` full of separate STLs, where each file is its own thing.
-  Choose **Each model file is a separate model**. Every STL, 3MF, STEP, OBJ or glTF becomes a model, and every directory
-  becomes a folder in Thingport.
+  Choose **Per file**. Every STL, 3MF, STEP, OBJ or glTF becomes a model, and every directory becomes a folder in
+  Thingport.
 - **One model per folder.** A folder like `Printer Upgrades/Fan Duct/` holding `duct.stl`, `clip.stl`, a photo and a
-  readme, the way most downloads unpack. Choose **Each folder is one model**. The folder becomes a single model named
-  after it: its model files are added as its files, its images become its preview photos, and anything else (PDFs,
-  text, slicer settings) is attached. The folders above it become folders in Thingport.
+  readme, the way most downloads unpack. Choose **Per folder**. The folder becomes a single model named after it: its
+  model files are its plates, its images become its photos, and anything else (PDFs, text, slicer settings) is kept
+  with it as a supporting file. The folders above it become folders in Thingport.
 
-Both choices are offered when you upload a folder, and the consume folder has the same two modes.
+Both are offered when you upload a folder or a ZIP, with **One model** for when it's all one thing, and the consume
+folder has the same modes.
 
 ## Before you start
 
@@ -38,8 +39,8 @@ Both choices are offered when you upload a folder, and the consume folder has th
   they become model names too. Renaming on disk beforehand is quicker than renaming afterwards.
 - **Keep photos next to their models.** In "one model per folder" mode, images in a model's folder become its gallery,
   and the first one becomes its thumbnail when the model files don't carry one.
-- **ZIPs are fine as they are.** You don't need to extract them first. You can keep an archive whole, or have it
-  unpacked into models and folders.
+- **ZIPs are fine as they are.** You don't need to extract them first: a ZIP or TAR is opened on the server and
+  becomes models and folders the same way.
 - **Mind the size limit.** Each file can be up to 512 MB by default. The server admin can change this with
   `UPLOAD_MAX_MB` ([size limit](upload-files.md#size-limit)).
 - **Start small.** Import one folder, check that the result looks the way you want, then do the rest.

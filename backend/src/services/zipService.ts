@@ -243,8 +243,9 @@ export async function extractZipEntriesToPrints(
       ]);
       prints.push({ ...print, plates, previewImages });
     } catch (error) {
-      // A save whose outcome is unknown is settled, never guessed: the job's retry finds the model by its key.
-      if (error instanceof OperationUnsettledError) throw error;
+      // A save whose outcome is unknown is settled, never guessed: a queued job's retry finds the model by its key.
+      // With no job to retry (an uploaded archive), it's named with its files, as an upload's is, and the rest go on.
+      if (error instanceof OperationUnsettledError && options.jobId) throw error;
       failed.push(...model.files);
     } finally {
       await Promise.all(staged.map((file) => fs.rm(file.path, { force: true }).catch(() => undefined)));

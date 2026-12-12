@@ -2,161 +2,170 @@ import type { Page } from "@playwright/test";
 import { file, png, stl, text, threeMf, zip } from "./fixtures";
 import { expect, expectUploaded, pickFiles, test } from "./helpers";
 
+// A picked zip is read on the server: it goes straight in where its files make one model, and asks "Import as" where
+// they could make more (D4).
+
 const zipFile = (name: string, entries: Record<string, Uint8Array>) => file(name, zip(entries), "application/zip");
 
-function zipDialog(page: Page) {
-  return page.getByRole("dialog", { name: /Import zip|Choose files/ });
+function importAs(page: Page, name: string) {
+  return page.getByRole("dialog", { name: `Import ${name}` });
 }
 
-/** Import and unzip, then confirm the listed entries. */
-async function unzip(page: Page, entries: string[]) {
-  const dialog = zipDialog(page);
-  await dialog.getByRole("button", { name: "Import and unzip" }).click();
-  await expect(dialog.getByText("Choose files", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(entries.length);
-  for (const entry of entries)
-    await expect(dialog.getByRole("checkbox", { name: new RegExp(`^${entry}`) })).toBeChecked();
-  await expect(dialog).toContainText(`${entries.length} of ${entries.length} selected`);
-  return dialog;
-}
+const pressed = (dialog: ReturnType<typeof importAs>, mode: string) =>
+  expect(dialog.getByRole("button", { name: mode, exact: true })).toHaveAttribute("aria-pressed", "true");
 
-test("import as zip keeps the archive whole, as one model", async ({ page, api }) => {
+const filesOf = async (api: { files: (id: string) => Promise<unknown> }, id: string) =>
+  ((await api.files(id)) as { filename: string; folder?: string | null }[])
+    .map((f) => (f.folder ? `${f.folder}/${f.filename}` : f.filename))
+    .toSorted();
+
+test("a zip that holds one model goes straight in, named after the zip, its folders kept", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
-  await pickFiles(page, zipFile("Zip Whole Kit.zip", { "a.stl": stl(), "Parts/b.3mf": threeMf() }));
+  await pickFiles(
+    page,
+    zipFile("Zip Whole Kit.zip", {
+      "a.stl": stl(),
+      "docs/guide.pdf": text("%PDF-1.4"),
+      "Zip Whole Kit/.DS_Store": text("junk"),
+    }),
+  );
 
-  const dialog = zipDialog(page);
-  await expect(dialog).toContainText("How would you like to handle this zip file?");
-  await expect(dialog).toContainText("Zip Whole Kit.zip");
-  await dialog.getByRole("button", { name: "Import as zip" }).click();
-
-  await page.waitForURL(/\/models\/[^/?]+\?edit=/);
+  await page.waitForURL(/\/models\/[^/?]+\?edit=/, { timeout: 30_000 });
+  await expect(page.getByRole("dialog", { name: /^Import / })).toHaveCount(0);
   const print = await api.print(page.url().match(/\/models\/([^/?]+)/)![1]);
   expect(print).toMatchObject({ name: "Zip Whole Kit", category_id: null });
-  expect(print.plates.map((p) => p.filename)).toEqual(["Zip Whole Kit.zip"]);
+  expect(print.plates.map((p) => p.filename)).toEqual(["a.stl"]);
+  expect(await filesOf(api, print.id)).toEqual(["docs/guide.pdf"]);
   const after = await api.summary();
   expect(after.model_count).toBe(before.model_count + 1);
   expect(after.category_count).toBe(before.category_count);
 });
 
-test("import and unzip makes a model per file and a folder per directory, however deep", async ({ page, api }) => {
+test("a zip of model folders asks, starts on Per folder, and counts what it makes", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
   await pickFiles(
     page,
     zipFile("Zip Library.zip", {
+      "Zip Robot/robot.stl": stl(),
+      "Zip Robot/docs/manual.pdf": text("%PDF-1.4"),
+      "Zip Robot/front.png": png(),
+      "Zip Lamp/lamp.3mf": threeMf(),
+      "readme.txt": text("not a model"),
+    }),
+  );
+
+  const dialog = importAs(page, "Zip Library.zip");
+  await expect(dialog).toContainText("5 of 5 selected");
+  await pressed(dialog, "Per folder");
+  await expect(dialog).toContainText("2 models · 2 plates · 1 supporting file · 1 picture · 1 skipped");
+  await dialog.getByRole("button", { name: "1 skipped" }).click();
+  await expect(dialog).toContainText("readme.txt");
+  await dialog.getByRole("button", { name: "Import 2 models" }).click();
+  // Named at the end, taking over from the count of models made.
+  await expect(page.getByText("readme.txt wasn't added: it needs a model to go with")).toBeVisible({ timeout: 30_000 });
+
+  const [robot, lamp] = await api.printsNamed("Zip Robot", "Zip Lamp");
+  expect(robot.plates.map((p) => p.filename)).toEqual(["robot.stl"]);
+  expect(await filesOf(api, robot.id)).toEqual(["docs/manual.pdf"]);
+  expect(robot.preview_images.filter((p) => !p.generated)).toHaveLength(1);
+  expect(lamp.plates.map((p) => p.filename)).toEqual(["lamp.3mf"]);
+  expect((await api.summary()).model_count).toBe(before.model_count + 2);
+});
+
+test("Per file makes a model per model file, and a folder per directory, however deep", async ({ page, api }) => {
+  const before = await api.summary();
+  await page.goto("/models");
+  await pickFiles(
+    page,
+    zipFile("Zip Each.zip", {
       "Zip Loose.stl": stl(),
       "Zip Pack/Zip Gear.3mf": threeMf(),
       "Zip Pack/Zip Render.png": png(),
-      "Zip Pack/readme.txt": text("not a model"),
       "Zip Pack/Zip Deep/Zip Deeper/Zip Bolt.stl": stl(),
     }),
   );
 
-  const dialog = await unzip(page, [
-    "Zip Loose.stl",
-    "Zip Pack/readme.txt",
-    "Zip Pack/Zip Deep/Zip Deeper/Zip Bolt.stl",
-    "Zip Pack/Zip Gear.3mf",
-    "Zip Pack/Zip Render.png",
-  ]);
-  await dialog.getByRole("button", { name: "Import selected" }).click();
-  // The text file is listed but isn't sent, and the picture makes no model on its own: three, not five.
+  const dialog = importAs(page, "Zip Each.zip");
+  await dialog.getByRole("button", { name: "Per file", exact: true }).click();
+  await expect(dialog).toContainText("3 models · 3 plates · 1 skipped");
+  await dialog.getByRole("button", { name: "Import 3 models" }).click();
   await expect(page.getByText("Zip Render.png wasn't added: it needs a model to go with")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(dialog).toBeHidden();
 
   const pack = await api.folderAt("Zip Pack");
   const deeper = await api.folderAt("Zip Pack", "Zip Deep", "Zip Deeper");
-  expect(pack?.kind).toBe("folder");
-  expect(deeper?.kind).toBe("folder");
   const [loose, gear, bolt] = await api.printsNamed("Zip Loose", "Zip Gear", "Zip Bolt");
   expect(loose.category_id).toBeNull();
   expect(gear.category_id).toBe(pack!.id);
   expect(bolt.category_id).toBe(deeper!.id);
   expect(gear.plates[0].thumb_url).toBeTruthy();
-
   const after = await api.summary();
   expect(after.model_count).toBe(before.model_count + 3);
   expect(after.category_count).toBe(before.category_count + 3);
 });
 
-test("only the ticked entries are unzipped", async ({ page, api }) => {
+test("only the ticked files are imported, and the counts follow the ticks", async ({ page, api }) => {
   await page.goto("/models");
   await pickFiles(
     page,
     zipFile("Zip Partial.zip", { "Pick One.stl": stl(), "Pick Two.3mf": threeMf(), "Skip Me.stl": stl() }),
   );
-  const dialog = await unzip(page, ["Pick One.stl", "Pick Two.3mf", "Skip Me.stl"]);
+  const dialog = importAs(page, "Zip Partial.zip");
+  await dialog.getByRole("button", { name: "Per file", exact: true }).click();
+  await expect(dialog).toContainText("3 models");
 
   await dialog.getByRole("button", { name: "Clear" }).click();
   await expect(dialog).toContainText("0 of 3 selected");
-  await expect(dialog.getByRole("button", { name: "Import selected" })).toBeDisabled();
+  await expect(dialog).toContainText("Tick the files to import");
+  await expect(dialog.getByRole("button", { name: /^Import \d+ models?$/ })).toBeDisabled();
   await dialog.getByRole("button", { name: "Select all" }).click();
-  await expect(dialog).toContainText("3 of 3 selected");
-  await dialog.getByRole("checkbox", { name: /^Skip Me\.stl/ }).uncheck();
+  await dialog.getByRole("checkbox", { name: /Skip Me\.stl/ }).uncheck();
   await expect(dialog).toContainText("2 of 3 selected");
-  await dialog.getByRole("button", { name: "Import selected" }).click();
+  await expect(dialog).toContainText("2 models · 2 plates");
+  await dialog.getByRole("button", { name: "Import 2 models" }).click();
   await expectUploaded(page, 2);
 
   await api.printsNamed("Pick One", "Pick Two");
   expect((await api.prints()).some((p) => p.name === "Skip Me")).toBe(false);
 });
 
-test("a zip picked together with other files: the files upload, then the zip asks", async ({ page, api }) => {
-  const before = await api.summary();
-  await page.goto("/models");
-  await pickFiles(page, [
-    file("Mixed Plain.stl", stl()),
-    zipFile("Mixed Bundle.zip", { "Mixed Inner A.stl": stl(), "Mixed Inner B.3mf": threeMf() }),
-  ]);
-  const dialog = await unzip(page, ["Mixed Inner A.stl", "Mixed Inner B.3mf"]);
-  await dialog.getByRole("button", { name: "Import selected" }).click();
-  await expectUploaded(page, 3);
-
-  await api.printsNamed("Mixed Plain", "Mixed Inner A", "Mixed Inner B");
-  expect((await api.summary()).model_count).toBe(before.model_count + 3);
-});
-
 test("several zips are asked about one after another", async ({ page, api }) => {
   await page.goto("/models");
   await pickFiles(page, [
-    zipFile("Queue First.zip", { "Queue One.stl": stl() }),
-    zipFile("Queue Second.zip", { "Queue Two.stl": stl() }),
+    zipFile("Queue First.zip", { "Queue One.stl": stl(), "Queue Uno.stl": stl() }),
+    zipFile("Queue Second.zip", { "Queue Two.stl": stl(), "Queue Dos.stl": stl() }),
   ]);
 
-  const dialog = zipDialog(page);
-  await expect(dialog).toContainText("Queue First.zip");
-  await dialog.getByRole("button", { name: "Import as zip" }).click();
-  await expect(dialog).toContainText("Queue Second.zip");
-  await (await unzip(page, ["Queue Two.stl"])).getByRole("button", { name: "Import selected" }).click();
-  await expectUploaded(page, 2);
+  const first = importAs(page, "Queue First.zip");
+  await first.getByRole("button", { name: "Import 1 model" }).click();
+  const second = importAs(page, "Queue Second.zip");
+  await second.getByRole("button", { name: "Per file", exact: true }).click();
+  await second.getByRole("button", { name: "Import 2 models" }).click();
+  await expectUploaded(page, 3);
 
-  await api.printsNamed("Queue First", "Queue Two");
+  await api.printsNamed("Queue First", "Queue Two", "Queue Dos");
 });
 
-test("cancelling the zip choice uploads nothing", async ({ page, api }) => {
+test("cancelling the choice imports nothing", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
-  await pickFiles(page, zipFile("Zip Cancelled.zip", { "Never.stl": stl() }));
-  const dialog = await unzip(page, ["Never.stl"]);
+  await pickFiles(page, zipFile("Zip Cancelled.zip", { "Never.stl": stl(), "Nor This.stl": stl() }));
+  const dialog = importAs(page, "Zip Cancelled.zip");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
   expect((await api.summary()).model_count).toBe(before.model_count);
 });
 
-test("an unreadable zip says so instead of importing", async ({ page, api }) => {
+test("a file that isn't a zip, though named one, says so instead of importing", async ({ page, api }) => {
   const before = await api.summary();
   await page.goto("/models");
   await pickFiles(page, file("Zip Broken.zip", text("this is not a zip archive"), "application/zip"));
-  const dialog = zipDialog(page);
-  await dialog.getByRole("button", { name: "Import and unzip" }).click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
-  // Still on the first step, free to import it whole or close.
-  await expect(dialog.getByRole("button", { name: "Import as zip" })).toBeEnabled();
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText(/Zip Broken\.zip/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("dialog", { name: /^Import / })).toHaveCount(0);
   expect((await api.summary()).model_count).toBe(before.model_count);
 });
 
@@ -167,16 +176,18 @@ test("macOS archive junk is neither listed nor imported", async ({ page, api }) 
     page,
     zipFile("Zip Mac.zip", {
       "Zip Mac/Mac Part.stl": stl(),
+      "Zip Mac/Mac Other.stl": stl(),
       "Zip Mac/.DS_Store": text("junk"),
       "__MACOSX/Zip Mac/._Mac Part.stl": text("resource fork"),
     }),
   );
-  const dialog = await unzip(page, ["Zip Mac/Mac Part.stl"]);
-  await dialog.getByRole("button", { name: "Import selected" }).click();
-  // Just the one model, which opens for editing.
-  await page.waitForURL(/\/models\/[^/?]+\?edit=/);
+  const dialog = importAs(page, "Zip Mac.zip");
+  await expect(dialog).toContainText("2 of 2 selected");
+  await dialog.getByRole("button", { name: "Per file", exact: true }).click();
+  await dialog.getByRole("button", { name: "Import 2 models" }).click();
+  await expectUploaded(page, 2);
 
-  await api.printsNamed("Mac Part");
-  expect((await api.summary()).model_count).toBe(before.model_count + 1);
+  await api.printsNamed("Mac Part", "Mac Other");
+  expect((await api.summary()).model_count).toBe(before.model_count + 2);
   expect(await api.folderAt("__MACOSX")).toBeUndefined();
 });

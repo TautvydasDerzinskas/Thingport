@@ -1,12 +1,11 @@
 # Upload files and ZIPs
 
-The quickest way to add a few models you already have. Everything happens in the browser, and your original files are
-left where they are.
+The quickest way to add a few models you already have. Your original files are left where they are.
 
 **Supported files:** any file you pick. A model (STL, 3MF, STEP/STP, OBJ, glTF as a `.glb`, or a `.gltf` with its
 files), a LightBurn project, a sliced print (G-code, a sliced 3MF), an OpenSCAD script or a CAD file (F3D, FreeCAD,
-SolidWorks and the like) makes a model on its own; a ZIP comes in as it is or unzipped. A picture or a document goes with
-a model: picked on its own, it's named in a toast as not added. An upload can be up to 512 MB by default
+SolidWorks and the like) makes a model on its own; a ZIP or TAR is opened on the server and its files become models. A
+picture or a document goes with a model: picked on its own, it's named in a toast as not added. An upload can be up to 512 MB by default
 ([size limit](#size-limit)).
 
 ![What Add opens, with Import, Upload files, Upload folder and the import queue](images/add-menu.png)
@@ -31,15 +30,22 @@ To put new models straight into an existing folder, open that folder on the **Mo
 
 ## Upload several files at once
 
-Select several files in the picker. Thingport asks how to import them:
+Select several files in the picker. When only one of them can make a model, such as an STL with its PDF and a photo,
+they go straight in as one model. When two or more could each be a model, Thingport asks how to import them:
 
-- **Import as separate prints** makes each file its own model, named after the file. A script or CAD file becomes a
-  model with no 3D files, which you can customize or download. An image or a PDF can't make a model on its own: one
-  toast names what wasn't added, and the others still upload.
-- **Import as one model with several files** puts them all in a single new model, for when the files belong together,
-  like the parts of one print. STL, 3MF, STEP, OBJ and glTF files are added in the order you picked them, a photo goes
-  in its gallery, and anything else, such as a PDF, is attached to the model. The first G-code is the
-  model's prepared print and any others are kept beside it as files (a sliced 3MF is a plate, like any 3MF).
+![The Import as dialog: the files, ticked, a choice of One model or Per file, and what it makes](images/import-as.png)
+
+- **One model** puts them all in a single new model, for when the files belong together, like the parts of one print.
+  STL, 3MF, STEP, OBJ and glTF files are its plates, in the order you picked them, a photo goes in its gallery, and
+  anything else, such as a PDF, is kept with it as a supporting file. The first G-code is the model's prepared print
+  and any others are kept beside it as files (a sliced 3MF is a plate, like any 3MF).
+- **Per file** makes each file its own model, named after the file. A script or CAD file becomes a model with no 3D
+  files, which you can customize or download. An image or a PDF can't make a model on its own: it's skipped, and one
+  toast names it.
+
+The line under the choice counts what it makes: models, plates, supporting files and pictures, and what's skipped.
+Click **skipped** to see which files those are. Untick a file to leave it out, and the counts follow. Thingport starts on
+the choice you made last time.
 
 A model is saved whole or not at all: if the upload fails or the server stops before the model is saved, nothing of it
 is left in your library, so upload it again. If only the answer was lost (the page shows an error, but the server had
@@ -51,7 +57,7 @@ Thingport reads each file as. A name keeps what you gave it, less what a disk ca
 anything past 240 bytes, taken from before the extension. When a model already has a file of that name, the new one is
 numbered, as in `Part (2).stl` or `job (2).gcode.3mf`.
 
-Close the dialog to cancel without uploading anything.
+Close the dialog, or click **Cancel**, to stop without uploading anything.
 
 ## Upload a glTF model
 
@@ -67,38 +73,28 @@ its number, as it does a print file. Files compressed with Draco don't preview y
 
 ## Upload a ZIP
 
-Pick a `.zip` in **Upload files**, on its own or alongside other files. For each ZIP, Thingport asks what to do with it:
+Pick a `.zip`, or a `.tar`, `.tar.gz` or `.tgz`, in **Upload files**. It's uploaded and opened on the server, not in your
+browser, so a big archive is fine up to the [size limit](#size-limit). Junk an archive picks up on the way (`__MACOSX`,
+`.DS_Store`) is left out, and a ZIP that holds nothing but another archive is opened down to it.
 
-![The zip dialog: Import as zip, or Import and unzip](images/zip-choice.png)
+When the files inside could become more than one model, the same **Import as** dialog lists them, all ticked, with a
+third choice where the ZIP has folders:
 
-- **Import as zip** keeps the archive whole, as one model named after it. Use this when the ZIP is the thing you want to
-  keep, for example a designer's release you might download again.
-- **Import and unzip** opens the archive and lists everything in it, all ticked.
+- **One model**, named after the ZIP. Each file keeps its folder inside the model, so `docs/assembly.pdf` stays in
+  `docs`.
+- **Per folder**: each folder that holds a model file becomes a model named after it, with the folders inside it that
+  hold none (`docs`, `photos`). The folders above it become folders in Thingport. Thingport starts on this one when two
+  or more folders each hold a model.
+- **Per file**: each model file becomes a model, in folders matching the ZIP's.
 
-![Choosing which files to import from a zip](images/zip-choose-files.png)
-
-Untick what you don't want, or use **Clear** and tick just the files you need, then click **Import selected**.
-
-When you unzip:
-
-- Each model file becomes its own model. An image can't be a model on its own and is refused, named, so untick
-  images.
-- Folders inside the ZIP become folders in Thingport, however deeply nested. `Desk Organizer/Drawers/drawer.stl`
-  becomes a "drawer" model in a **Drawers** folder inside a **Desk Organizer** folder.
-- Files Thingport can't use on their own, like text files and PDFs, are skipped.
-- Junk that macOS adds to archives (`__MACOSX`, `.DS_Store`) is left out of the list.
-
-If you pick several ZIPs, Thingport asks about each in turn. Files you picked alongside them upload first.
-
-When a ZIP holds a library organized as one model per folder, extract it and use [Upload a folder](upload-folders.md)
-with **Each folder is one model** instead. Unzipping in the browser always makes one model per file.
+A ZIP that holds one model goes straight in. The import runs on the server, so you can leave the page: the bell says
+when it's done, and what wasn't added. A ZIP inside the ZIP is kept as a file of its model. A 7z or RAR archive isn't
+opened: unpack it first.
 
 ## When something goes wrong
 
-- **"Unable to read zip contents"** means the archive is damaged or isn't really a ZIP. You can still choose
-  **Import as zip** to keep it as is.
-- **Very large ZIPs** are unpacked in your browser's memory, which can be slow or fail for multi-gigabyte archives. Put
-  those in the [consume folder](consume-folder.md) instead, which unpacks them on the server.
+- **"The file isn't a zip or tar archive"** means the archive is damaged, or is something else with a `.zip` name.
+- **"This upload has expired"** means the dialog stayed open for over an hour: upload the ZIP again.
 
 ## Size limit
 

@@ -218,6 +218,38 @@ export class FilesRefusedError extends Error {
 /** An upload of files none of which makes a model on its own, such as a document or picture alone: refused, named. */
 export class NothingStandsAloneError extends Error {}
 
+/** How a set of files becomes models (the server's intake/plan.ts): one model, a model per folder, or one per file. */
+export type PlanMode = "one" | "folder" | "files";
+export type PlanCounts = { models: number; plates: number; supporting: number; pictures: number; skipped: number };
+/** One model a plan makes: `name` null for the files at the top, which the way in names; `category` the folders
+ *  above it; `root` its folder, each file's own folder in the model being its path under it. */
+export type PlannedModel = { name: string | null; category: string[]; root: string; files: string[] };
+export type UploadPlan = { models: PlannedModel[]; skipped: string[]; counts: PlanCounts };
+/** The server's dry run of a set of paths: what each mode makes, the mode their shape proposes, and whether to ask. */
+export type UploadDryRun = {
+  default_mode: "one" | "folder";
+  asks: boolean;
+  /** The paths that make a model on their own, and those the server opens as an archive. */
+  stand_alone: string[];
+  archives: string[];
+  plans: Record<PlanMode, UploadPlan>;
+};
+/** An archive staged on the server for its owner, with its files and the dry run over them. */
+export type StagedArchive = UploadDryRun & {
+  id: string;
+  name: string;
+  entries: { path: string; size: number; kind: ContentKind }[];
+};
+/** Where an archive's import is; `failed` names the files no model took. */
+export type ArchiveImport = {
+  state: "staged" | "importing" | "done" | "failed";
+  processed: number;
+  total: number;
+  prints: Print[];
+  failed: string[];
+  error: { detail: string; code?: string } | null;
+};
+
 /** A zip the server won't make: more files, or more bytes, than a zip holds. */
 export class ZipTooLargeError extends Error {
   constructor() {
@@ -858,12 +890,18 @@ export const printsApi = {
       origin?: "generated" | "created";
       /** The tool that built it (origin "created"), by slug: kept on the model as what made it. */
       createdWithTool?: string;
+      /** The model's name, for a model of a folder's files. */
+      name?: string;
+      /** Each file's folder in the model, in the order of `files` (null at its top). */
+      folders?: (string | null)[];
     } = {},
   ): Promise<UploadPrintsResult> => {
     const fd = new FormData();
     for (const file of files) {
       fd.append("files", file);
     }
+    if (opts.name) fd.set("name", opts.name);
+    if (opts.folders?.some(Boolean)) fd.set("folders", JSON.stringify(opts.folders));
     if (opts.title) fd.set("title", opts.title);
     if (opts.notes) fd.set("notes", opts.notes);
     if (opts.tags && opts.tags.length) fd.set("tags", opts.tags.join(","));
@@ -1084,6 +1122,54 @@ export const printsApi = {
     });
     assertOk(res, "Tag update failed");
     return res.json();
+  },
+
+  /** The server's dry run of how these paths become models (POST /upload/plan): nothing is stored. `sizes`, in the
+   *  order of `paths`, tell a picture the gallery takes from one too big for it. */
+  planUpload: async (paths: string[], sizes?: number[]): Promise<UploadDryRun> => {
+    const res = await fetch(`${apiBase()}/upload/plan`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ paths, sizes }),
+    });
+    await assertOkWithMessage(res, "Couldn't plan the upload");
+    return res.json();
+  },
+
+  /** Sends a zip or tar to be read on the server: its files and the dry run over them come back. */
+  stageArchive: async (file: File): Promise<StagedArchive> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${apiBase()}/upload/archive`, { method: "POST", body: fd, headers: authHeaders() });
+    await assertOkWithMessage(res, "Couldn't read the archive");
+    return res.json();
+  },
+
+  /** Starts importing a staged archive's picked files as `mode` makes them; archiveImport says how it's going. */
+  importArchive: async (
+    id: string,
+    body: { entries: string[]; mode: PlanMode; category_id?: string | null },
+  ): Promise<void> => {
+    const res = await fetch(`${apiBase()}/upload/archive/${encodeURIComponent(id)}/import`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(body),
+    });
+    await assertOkWithMessage(res, "Couldn't import the archive");
+  },
+
+  archiveImport: async (id: string): Promise<ArchiveImport> => {
+    const res = await fetch(`${apiBase()}/upload/archive/${encodeURIComponent(id)}`, { headers: authHeaders() });
+    await assertOkWithMessage(res, "Couldn't check the import");
+    return res.json();
+  },
+
+  /** Lets a staged archive go, unimported. Best-effort. */
+  dropArchive: async (id: string): Promise<void> => {
+    await fetch(`${apiBase()}/upload/archive/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    }).catch(() => undefined);
   },
 
   /** One notification for a batch uploaded one request at a time. Best-effort. */

@@ -485,12 +485,13 @@ describe("the upload plan", () => {
     expect(res.status).toBe(200);
     expect(res.body.default_mode).toBe("folder");
     expect(res.body.asks).toBe(true);
-    expect(res.body.plans.one.counts).toEqual({ models: 1, supporting: 2, skipped: 0 });
-    expect(res.body.plans.folder.counts).toEqual({ models: 2, supporting: 1, skipped: 1 });
-    expect(res.body.plans.files.counts).toEqual({ models: 2, supporting: 0, skipped: 2 });
+    expect(res.body.plans.one.counts).toEqual({ models: 1, plates: 2, supporting: 2, pictures: 0, skipped: 0 });
+    expect(res.body.plans.folder.counts).toEqual({ models: 2, plates: 2, supporting: 1, pictures: 0, skipped: 1 });
+    expect(res.body.plans.files.counts).toEqual({ models: 2, plates: 2, supporting: 0, pictures: 0, skipped: 2 });
     expect(res.body.plans.folder.models[0]).toEqual({
       name: "Frog",
       category: [],
+      root: "Frog",
       files: ["Frog/frog.stl", "Frog/docs/guide.pdf"],
     });
   });
@@ -511,8 +512,35 @@ describe("the upload plan", () => {
   it("counts a CAD file beside a mesh as supporting, and none in a model that stands on CAD alone", async () => {
     const plan = async (paths: string[]) =>
       (await request(app).post("/api/upload/plan").set(auth()).send({ paths })).body.plans.one.counts;
-    expect(await plan(["body.stl", "source.f3d"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
-    expect(await plan(["source.f3d", "notes.pdf"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
+    expect(await plan(["body.stl", "source.f3d"])).toMatchObject({ plates: 1, supporting: 1 });
+    expect(await plan(["source.f3d", "notes.pdf"])).toMatchObject({ plates: 0, supporting: 1 });
+    // A scene's buffer packs into its .glb; a picture beside the plates goes to the gallery.
+    expect(await plan(["scene.gltf", "scene.bin", "photo.jpg"])).toMatchObject({
+      plates: 1,
+      supporting: 0,
+      pictures: 1,
+    });
+  });
+
+  it("names the files that make a model on their own, and the archives it would open", async () => {
+    const res = await request(app)
+      .post("/api/upload/plan")
+      .set(auth())
+      .send({ paths: ["Kit/a.stl", "Kit/notes.pdf", "parts.ZIP", "old.7z", "box.scad", "Kit/.DS_Store", "b.tar.gz"] });
+    expect(res.body.stand_alone).toEqual(["Kit/a.stl", "box.scad"]);
+    // A 7z is kept as a file, never opened.
+    expect(res.body.archives).toEqual(["parts.ZIP", "b.tar.gz"]);
+  });
+
+  it("counts a picture over the gallery's limit as supporting when the sizes come along", async () => {
+    const plan = (sizes?: number[]) =>
+      request(app)
+        .post("/api/upload/plan")
+        .set(auth())
+        .send({ paths: ["Benchy.stl", "big.jpg"], sizes });
+    expect((await plan()).body.plans.one.counts).toMatchObject({ supporting: 0, pictures: 1 });
+    expect((await plan([10, 9 * 1024 * 1024])).body.plans.one.counts).toMatchObject({ supporting: 1, pictures: 0 });
+    expect((await plan([10])).status).toBe(400);
   });
 });
 

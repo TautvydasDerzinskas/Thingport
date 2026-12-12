@@ -112,9 +112,8 @@
       "linkPlaceholder": "粘贴模型链接（MakerWorld、Printables、Thingiverse、MyMiniFactory…）",
       "importFailed": "导入失败",
       "uploadFailed": "上传失败：{{files}}",
+      "archiveUnchecked": "无法确定 {{files}} 是否已导入：请先查看你的模型，再重新上传",
       "notAdded_other": "{{files}} 未添加：需要有一个模型与之搭配",
-      "multiplateImportFailedWithMessage": "多文件导入（{{message}}）",
-      "multiplateImportFailed": "多文件导入",
       "imported": "已导入“{{name}}”",
       "profileAdded": "已为“{{name}}”添加打印配置",
       "alreadyInLibrary": "“{{name}}”已在你的模型库中",
@@ -123,23 +122,35 @@
       "makeronlineWaiting": "正在等待 Thingport Grab：用它打开 makeronline.com，模型就会导入",
       "makeronlineListWaiting_other": "{{count}} 个模型正在等待 Thingport Grab：用它打开 makeronline.com，它们就会导入"
     },
-    "zipImport": {
-      "title": "导入 zip 文件",
-      "chooseFilesTitle": "选择文件",
-      "prompt": "要如何处理这个 zip 文件？",
-      "importAsZip": "作为 zip 导入",
-      "importAndUnzip": "解压并导入",
-      "reading": "正在读取 zip 文件…",
+    "importAs": {
+      "title": "导入 {{name}}",
+      "files_other": "{{count}} 个文件",
       "selectedCount": "已选择 {{selected}}/{{total}}",
       "selectAll": "全选",
       "clear": "清除",
-      "noFiles": "此 zip 文件中没有找到文件。",
-      "importSelected": "导入所选",
+      "importAs": "导入方式",
+      "importAsHelp": "一个模型：所有文件放进一个模型。按文件夹：每个含有模型文件的文件夹成为一个模型，旁边的文件随之加入。按文件：每个模型文件各自成为一个模型。没有模型接收的文件会被跳过。",
+      "modes": {
+        "one": "一个模型",
+        "folder": "按文件夹",
+        "files": "按文件"
+      },
+      "count": {
+        "models_other": "{{count}} 个模型",
+        "archives_other": "{{count}} 个压缩包待打开",
+        "plates_other": "{{count}} 个盘",
+        "supporting_other": "{{count}} 个附加文件",
+        "pictures_other": "{{count}} 张图片",
+        "skipped_other": "跳过 {{count}} 个"
+      },
+      "skippedTitle": "已跳过：没有模型接收它们",
+      "nothingTicked": "勾选要导入的文件",
+      "planning": "正在统计…",
+      "planError": "无法统计这些文件会生成什么",
+      "import_other": "导入 {{count}} 个模型",
+      "openArchives_other": "打开 {{count}} 个压缩包",
       "cancel": "取消",
-      "close": "关闭",
-      "readError": "无法读取 zip 文件内容",
-      "importError": "导入失败",
-      "selectAtLeastOne": "请至少选择一个要导入的文件。"
+      "close": "关闭"
     },
     "collectionImport": {
       "title": "导入合集",
@@ -158,25 +169,6 @@
       "importError": "导入失败",
       "selectAtLeastOne": "请至少选择一个要导入的模型。",
       "truncatedNotice": "已加载此合集 {{total}} 个模型中的前 {{loaded}} 个。"
-    },
-    "importMode": {
-      "title": "导入 {{count}} 个文件",
-      "prompt": "要如何导入这些文件？",
-      "separateTitle": "分别导入为独立的模型",
-      "separateDesc": "每个文件各自成为一个模型。单独的文档或图片不会被添加。",
-      "multiplateTitle": "导入为一个包含多个文件的模型",
-      "multiplateDesc": "所有文件放进一个新模型，模型文件按选择顺序作为盘。其他文件随模型保存；图库能显示的图片放进它的图库。",
-      "importing": "正在导入…",
-      "close": "关闭",
-      "importError": "导入失败",
-      "folders": {
-        "title": "导入文件夹（{{count}} 个文件）",
-        "prompt": "要如何导入这些文件夹中的模型？",
-        "separateTitle": "每个模型文件都是一个单独的模型",
-        "separateDesc": "每个 STL、3MF、STEP 或 OBJ 文件都会成为一个单独的模型。每个文件夹都保留为文件夹。",
-        "multiplateTitle": "每个文件夹是一个模型",
-        "multiplateDesc": "包含模型文件的文件夹会成为一个以该文件夹命名的模型。其中的模型文件作为盘添加，图片成为预览图片，其他文件作为附件添加。"
-      }
     },
     "tagInput": {
       "removeTag": "移除 {{tag}}"

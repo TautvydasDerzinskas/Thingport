@@ -13,7 +13,7 @@ import { isSamePage } from "../services/authorProfileUrl";
 import { HttpError } from "../utils/fileUtils";
 import { openRowFile } from "../utils/sendStored";
 import type { OpenedFile } from "../modelFiles/storageFs";
-import { normalizeFileName } from "../files/names";
+import { isJunk, normalizeFileName } from "../files/names";
 import { IMPORT_MAX_BYTES } from "../config";
 import type { McpAccess } from "../services/settingsService";
 import {
@@ -69,6 +69,7 @@ import {
   type FileKind,
   type UploadedFile,
 } from "../services/uploadService";
+import { uploadGroups } from "../intake/upload";
 import { previewImagePath, removePreviewImage, reorderPreviewImages } from "../services/previewImageService";
 import { deletePrint, setPrintTags, updatePrintMeta } from "../services/printEditService";
 import { setPrintCategory } from "../services/printCategoryService";
@@ -736,7 +737,8 @@ const uploadModel: McpToolDefinition = {
     "gallery pictures, any other file a supporting file, the first G-code its prepared print (a sliced 3MF is a " +
     "plate). With no 3D file, its laser and G-code files are its plates; with neither, it has no plates and stands " +
     "on its OpenSCAD scripts or CAD files (customized or downloaded). Documents or pictures alone make no model: " +
-    "they're refused, named. Saved whole or not at all, its photos added after. " +
+    "they're refused, named. A lone zip or tar makes one model of the files in it, each in its folder there. " +
+    "Saved whole or not at all, its photos added after. " +
     `Files and images go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all. Change it later with edit_model.`,
   readOnly: false,
   inputSchema: {
@@ -760,17 +762,27 @@ const uploadModel: McpToolDefinition = {
     );
     return withTempFiles(files, async (uploaded) => {
       const title = (args.title as string | undefined)?.trim() || null;
-      const print = await createUploadedModel(
-        userId,
-        {
-          title,
-          notes: (args.description as string | undefined) || null,
-          tags: (args.tags as string[] | undefined) ?? [],
-          categoryId: (args.category_id as string | undefined) || null,
-          categorySource: args.category_id ? "MANUAL" : null,
-        },
-        uploaded,
-      );
+      // A lone zip or tar is one model of its files, as an upload of it is (intake/upload.ts).
+      // What a computer leaves among files (".DS_Store", a "._" fork) is never part of a model, as in an upload.
+      const kept = uploaded.filter((file) => !isJunk(file.originalname));
+      const [group] = (await uploadGroups(kept, "multiplate")).groups;
+      let print;
+      try {
+        print = await createUploadedModel(
+          userId,
+          {
+            title,
+            notes: (args.description as string | undefined) || null,
+            tags: (args.tags as string[] | undefined) ?? [],
+            categoryId: (args.category_id as string | undefined) || null,
+            categorySource: args.category_id ? "MANUAL" : null,
+          },
+          group.files,
+          { nameHint: group.nameHint },
+        );
+      } finally {
+        await Promise.all(group.temp.map((file) => fs.rm(file, { force: true }).catch(() => undefined)));
+      }
       const imagesAdded = images.length ? (await addUploadedPreviewImages(print.id, images)).length : 0;
       const filed = collectionId ? (await addModelsToCollection(userId, collectionId, [print.id])).collection : null;
       await notifyUpload(userId, [{ id: print.id, name: print.title || print.name }]).catch((err) =>

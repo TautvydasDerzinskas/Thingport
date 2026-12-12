@@ -34,7 +34,8 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   Pinned by `tests/fileKindsPayload.test.ts`, `tests/mcp.test.ts`, `tests/generativeFilter.test.ts` and
   `tests/federationCopy.test.ts`.
 - **One rule for junk.** `isJunk` (`files/names.ts`) decides what a computer left among files. `/upload`, the zip
-  listing, `/import/zip` (before its empty check and its job's total) and the consume folder drop it. Customize and the
+  listing, an uploaded archive's listing, the upload plan, `/import/zip` (before its empty check and its job's total)
+  and the consume folder drop it. Customize and the
   Generative filter go by it too, so a script named with a leading dot isn't one. Pinned by the cases table (A14, C14
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **One archive reader (D4-H).** An import opens a site's archive through `utils/archiveReader.ts`: a zip, or a tar
@@ -48,9 +49,22 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   sorted and made as an upload is (`createUploadedModel`). `/import/zip` takes `mode`: a request without one makes one
   model (D4-F), and a job stored without one makes a model of each entry, as it did when stored. A plain link to a zip
   or tar makes one model of its files (`intake/archive.ts`), opening an archive that holds nothing but another.
-  `POST /upload/plan` is the dry run: each mode's models and counts, the mode a zip's shape proposes (D4-C), and
-  whether to ask (D4-D). Pinned by `tests/intakePlan.test.ts`, the cases table (the Z cells and L zip),
-  `tests/imports.test.ts` ("zip import", "the upload plan") and `tests/importWorker.test.ts`.
+  `POST /upload/plan` is the dry run: each mode's models and counts (a picture over the gallery's limit counted as a
+  supporting file when the sizes come along), the mode a zip's shape proposes (D4-C), and whether to ask (D4-D).
+  Pinned by `tests/intakePlan.test.ts`, the cases table (the Z cells and L zip), `tests/imports.test.ts` ("zip import",
+  "the upload plan") and `tests/importWorker.test.ts`.
+- **Uploads are planned on the server.** The browser never groups files or opens an archive: the web app sends a pick's
+  or a folder's paths to `POST /upload/plan`, asks "Import as" only where they could split (D4-D), and sends a request
+  per planned model, its `name` and each file's `folders` with it. It keeps no kind or extension set: the dry run names
+  the files that make a model alone (`stand_alone`) and the archives it would open (`archives`). A zip or tar no model
+  takes is read on the server (`POST /upload/archive`, `intake/uploadSessions.ts`): staged for its owner alone, listed
+  with each mode's dry run, imported in the background as picked (a big one outlasts a request) and polled; one never
+  imported is dropped after an hour, and boot staging takes what a restart leaves. A lone archive sent to `/upload` or
+  MCP `upload_model` makes one model of its files, and `/upload`'s separate mode is planned per file, a .gltf taking its
+  parts. Pinned by `tests/uploadArchive.test.ts`, `tests/imports.test.ts` ("names the files that make a model on their
+  own"), the cases table (the `web-folders`, `web-files` and `upload-zip` cells, A11, C11 and C12),
+  `frontend/src/components/uploads/uploadFlow.test.ts` and `frontend/src/utils/uploadTree.test.ts` ("is left to the
+  server").
 - **A site's other files are optional.** A provider only offers what a site lists beside a model's files
   (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by the
   kind table's `fromSite` (`fromCatalogue` for a catalogue site, one in `SITE_FILES_CATALOGUE`; a zip offered whole by
@@ -505,8 +519,8 @@ never at a live instance's. It's run at each phase end of a storage change.
 folder, files added to a model, a site's page, links, zip links, repairs and copies, each fed the same shapes of files
 (model files, documents, a script, CAD sources, sliced files, pictures, zips, a glTF scene, a licence, system files).
 `cases.test.ts` runs each cell through its real way in and checks all of what it made: every model, each file's role
-and folder, the photos, and what was refused or left out. The browser's own planning of folder uploads, picks and zips
-is in `frontend/src/utils/uploadTree.test.ts`.
+and folder, the photos, and what was refused or left out. The web app's ways (`web-folders`, `web-files`,
+`upload-zip`) send what `useUploadImport` sends: the server's plan, then its requests.
 
 - **A pull request that changes how files become models** writes its cells' new `today` in the same pull request and
   takes its step off their `changes`. `INTAKE_RECORD=<file>` writes what every cell makes, to look over before it goes

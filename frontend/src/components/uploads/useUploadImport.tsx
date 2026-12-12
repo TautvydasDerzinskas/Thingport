@@ -3,28 +3,16 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { UnauthorizedError } from "../../api/client";
 import type { ImportOutcome, MakerworldProfileScope } from "../../api/imports";
-import { NothingStandsAloneError, printsApi, type Print } from "../../api/prints";
-import { addUploadResult, newUploadTally, uploadToasts, type UploadResult } from "./uploadToasts";
+import { printsApi, type Print } from "../../api/prints";
+import { newUploadTally, uploadToasts } from "./uploadToasts";
 import { useNotifications } from "../Layout/NotificationsContext";
-import {
-  entriesFromFileList,
-  hasModelFolders,
-  isSystemFile,
-  uploadEntriesToCategory,
-  uploadFoldersAsModels,
-} from "../../utils/uploadTree";
-import { buildUploadEntriesFromZip, isZipFile, readZipEntries } from "../../utils/zipUtils";
-import { useZipImportPrompt } from "./ZipImportModal";
+import { entriesFromFileList, isSystemFile, type UploadEntry } from "../../utils/uploadTree";
 import { useCollectionImportPrompt } from "./CollectionImportModal";
-import { useImportModePrompt, type ImportMode } from "./ImportModeModal";
+import { useImportAsPrompt } from "./ImportAsDialog";
+import { createUploadFlow } from "./uploadFlow";
 import { useImportQueue } from "../importQueue/ImportQueueContext";
 import { createImportSubmit, createPromptChain } from "./importSubmit";
 import { useToast } from "../ToastProvider";
-
-// A folder pick always prefixes relativePath with the folder name.
-function isFlatFileSet(entries: { file: File; relativePath: string }[]) {
-  return entries.length > 1 && entries.every((entry) => entry.relativePath === entry.file.name);
-}
 
 type Props = {
   onUploaded: () => void;
@@ -45,12 +33,11 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
   const [uploading, setUploading] = useState(false);
   // Links on their way: the dialog has closed, and nothing else shows it until the server answers.
   const [submitting, setSubmitting] = useState(0);
-  const zipPrompt = useZipImportPrompt();
+  const importAsPrompt = useImportAsPrompt();
   const collectionPrompt = useCollectionImportPrompt();
-  const importModePrompt = useImportModePrompt();
   const showPrompt = useMemo(() => createPromptChain(), []);
   const queue = useImportQueue();
-  const isBusy = uploading || zipPrompt.isOpen || collectionPrompt.isOpen || importModePrompt.isOpen;
+  const isBusy = uploading || importAsPrompt.isOpen || collectionPrompt.isOpen;
 
   // A plain upload has no metadata yet, so open it straight in edit mode.
   const openForEditing = (print: Print) => {
@@ -62,112 +49,38 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     navigate(`/models/${print.id}`);
   };
 
-  const uploadFlatAsMultiplate = async (files: File[]) => {
-    try {
-      const result = await printsApi.upload(files, { category_id: categoryId || undefined, mode: "multiplate" });
-      return { uploaded: result.prints.length, failed: [] as string[], prints: result.prints };
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        onUnauthorized?.();
-        return { uploaded: 0, failed: [] as string[], prints: [] as Print[] };
-      }
-      if (err instanceof NothingStandsAloneError) {
-        return { uploaded: 0, failed: [] as string[], refused: files.map((file) => file.name), prints: [] as Print[] };
-      }
-      const message = err instanceof Error ? err.message.trim() : "";
-      return {
-        uploaded: 0,
-        failed: [
-          message
-            ? t("uploadBar.multiplateImportFailedWithMessage", { message })
-            : t("uploadBar.multiplateImportFailed"),
-        ],
-        prints: [] as Print[],
-      };
-    }
-  };
+  const flow = createUploadFlow({
+    categoryId,
+    t,
+    ask: (config) => showPrompt(() => importAsPrompt.prompt(config)),
+    onUnauthorized,
+  });
 
-  const uploadEntries = async (entries: ReturnType<typeof entriesFromFileList>) => {
+  const uploadEntries = async (entries: UploadEntry[]) => {
     if (!entries.length) return;
     setUploading(true);
-    const normalEntries = entries.filter((entry) => !isZipFile(entry.file.name));
-    const zipEntries = entries.filter((entry) => isZipFile(entry.file.name));
-    // Files that make no model on their own, such as a document or picture, are tallied apart: one toast names them.
-    // Batches upload without a notification per request; they get one summary at the end.
+    // Files that make no model, such as a document or picture alone, are tallied apart: one toast names them.
     const tally = newUploadTally();
-    const applyResult = (result: UploadResult) => addUploadResult(tally, result);
-    if (normalEntries.length) {
-      if (isFlatFileSet(normalEntries)) {
-        await showPrompt(() =>
-          importModePrompt.prompt({
-            label: normalEntries.map((entry) => entry.file.name).join(", "),
-            count: normalEntries.length,
-            onChoose: async (mode: ImportMode) => {
-              if (mode === "multiplate") {
-                applyResult(await uploadFlatAsMultiplate(normalEntries.map((entry) => entry.file)));
-              } else {
-                applyResult(
-                  await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized, { anyFile: true }),
-                );
-              }
-            },
-          }),
-        );
-      } else if (hasModelFolders(normalEntries)) {
-        // Libraries often keep one model per folder, split into several files with its photos alongside.
-        const roots = [...new Set(normalEntries.map((entry) => entry.relativePath.split("/")[0]))];
-        await showPrompt(() =>
-          importModePrompt.prompt({
-            label: roots.join(", "),
-            count: normalEntries.length,
-            variant: "folders",
-            onChoose: async (mode: ImportMode) => {
-              const upload = mode === "multiplate" ? uploadFoldersAsModels : uploadEntriesToCategory;
-              applyResult(await upload(normalEntries, categoryId || null, onUnauthorized));
-            },
-          }),
-        );
-      } else {
-        // A file picked rather than found in a folder goes up whatever it is.
-        const anyFile = normalEntries.every((entry) => entry.relativePath === entry.file.name);
-        const result = await uploadEntriesToCategory(normalEntries, categoryId || null, onUnauthorized, { anyFile });
-        applyResult(result);
+    let signedOut = false;
+    try {
+      await flow.uploadPlanned(entries, tally);
+      if (tally.batched) {
+        await printsApi.uploadSummary(tally.batchPrintIds, tally.batchFailed).catch((err) => {
+          if (err instanceof UnauthorizedError) throw err;
+          console.error("Upload summary failed", err);
+        });
       }
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) throw err;
+      signedOut = true;
+      onUnauthorized?.();
+    } finally {
+      setUploading(false);
     }
-    for (const entry of zipEntries) {
-      let zipData: Record<string, Uint8Array> | null = null;
-      const baseParts = entry.relativePath.split("/").filter(Boolean);
-      baseParts.pop();
-      const basePath = baseParts.join("/");
-      await showPrompt(() =>
-        zipPrompt.prompt({
-          label: entry.file.name,
-          onImportAsZip: async () => {
-            const result = await uploadEntriesToCategory([entry], categoryId || null, onUnauthorized);
-            applyResult(result);
-          },
-          loadEntries: async () => {
-            const result = await readZipEntries(entry.file);
-            zipData = result.data;
-            return result.entries;
-          },
-          onImportSelected: async (selectedPaths: string[]) => {
-            if (!zipData) {
-              const result = await readZipEntries(entry.file);
-              zipData = result.data;
-            }
-            const unzipEntries = buildUploadEntriesFromZip(zipData || {}, selectedPaths, basePath);
-            const result = await uploadEntriesToCategory(unzipEntries, categoryId || null, onUnauthorized);
-            applyResult(result);
-          },
-        }),
-      );
-    }
-    if (tally.batched) {
-      await printsApi.uploadSummary(tally.batchPrintIds, tally.batchFailed).catch((err) => {
-        if (err instanceof UnauthorizedError) onUnauthorized?.();
-        else console.error("Upload summary failed", err);
-      });
+    // Signed out part-way: what came in before still came in, so it's still named.
+    if (signedOut) {
+      for (const toast of uploadToasts(tally, t)) showToast(toast);
+      return;
     }
     void refreshNotifications();
     if (tally.uploaded) {
@@ -175,7 +88,6 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
       if (tally.uploaded === 1 && tally.prints.length === 1) openForEditing(tally.prints[0]);
     }
     for (const toast of uploadToasts(tally, t)) showToast(toast);
-    setUploading(false);
   };
 
   const onFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -225,7 +137,7 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     categoryId,
     t,
     toast: showToast,
-    showZipPrompt: (config) => showPrompt(() => zipPrompt.prompt(config)),
+    chooseImportAs: flow.choose,
     showCollectionPrompt: (config) => showPrompt(() => collectionPrompt.prompt(config)),
     onImported: (imported) => {
       showImportedToast(imported);
@@ -261,9 +173,8 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     submitImportMany: tracked(links.submitImportMany),
     modals: (
       <>
-        {zipPrompt.modal}
+        {importAsPrompt.modal}
         {collectionPrompt.modal}
-        {importModePrompt.modal}
       </>
     ),
   };

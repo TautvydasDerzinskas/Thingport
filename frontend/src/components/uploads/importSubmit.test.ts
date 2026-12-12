@@ -2,10 +2,11 @@ import type { TFunction } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedError } from "../../api/client";
 import { importsApi, type QueueSubmitAnswer } from "../../api/imports";
+import { printsApi, type UploadDryRun, type UploadPlan } from "../../api/prints";
 import type { ToastOptions } from "../ToastProvider";
 import type { CollectionPromptConfig } from "./CollectionImportModal";
 import { createImportSubmit, createPromptChain, type ImportSubmitDeps } from "./importSubmit";
-import type { ZipPromptConfig } from "./ZipImportModal";
+import type { ImportAsConfig } from "./ImportAsDialog";
 
 const MAKERWORLD_MODEL = "https://makerworld.com/en/models/123456-example-model";
 const MAKERWORLD_LIST = "https://makerworld.com/en/collections/12345-example-collection";
@@ -30,7 +31,7 @@ function setup() {
     categoryId: "cat1",
     t: ((key: string, options?: object) => (options ? `${key} ${JSON.stringify(options)}` : key)) as TFunction,
     toast: vi.fn<(options: ToastOptions) => void>(),
-    showZipPrompt: vi.fn<ImportSubmitDeps["showZipPrompt"]>(async () => undefined),
+    chooseImportAs: vi.fn<ImportSubmitDeps["chooseImportAs"]>(async () => null),
     showCollectionPrompt: vi.fn<ImportSubmitDeps["showCollectionPrompt"]>(async () => undefined),
     onImported: vi.fn<ImportSubmitDeps["onImported"]>(),
     onUnauthorized: vi.fn<() => void>(),
@@ -48,11 +49,35 @@ async function shownList(link = PRINTABLES_LIST) {
   return { ...context, config: context.deps.showCollectionPrompt.mock.calls[0][0] as CollectionPromptConfig };
 }
 
-async function shownZip(link = FILE_LINK) {
+const ZIP_ENTRIES = [
+  { path: "Frog/frog.stl", size: 3, kind: "mesh" },
+  { path: "Vase/vase.stl", size: 5, kind: "mesh" },
+];
+const ZIP_PLAN: UploadPlan = {
+  models: [{ name: "Frog", category: [], root: "Frog", files: ["Frog/frog.stl"] }],
+  skipped: [],
+  counts: { models: 1, plates: 1, supporting: 0, pictures: 0, skipped: 0 },
+};
+const zipDryRun = (asks: boolean, plan = ZIP_PLAN): UploadDryRun => ({
+  asks,
+  default_mode: "folder",
+  stand_alone: ["Frog/frog.stl"],
+  archives: [],
+  plans: { one: plan, folder: plan, files: plan },
+});
+
+/** A link to a zip, listed and planned on the server, and handed to the "Import as" choice. */
+async function chosenZip(choose: ImportSubmitDeps["chooseImportAs"], dryRun = zipDryRun(true)) {
   vi.spyOn(importsApi, "inspectLink").mockResolvedValue({ is_zip: true, filename: "files.zip" } as never);
+  const listZipEntries = vi
+    .spyOn(importsApi, "listZipEntries")
+    .mockResolvedValue({ filename: "files.zip", entries: ZIP_ENTRIES });
+  const planUpload = vi.spyOn(printsApi, "planUpload").mockResolvedValue(dryRun);
   const context = setup();
-  await context.submitImport(link, CAPTCHA);
-  return { ...context, config: context.deps.showZipPrompt.mock.calls[0][0] as ZipPromptConfig };
+  context.deps.chooseImportAs.mockImplementation(choose);
+  await context.submitImport(FILE_LINK, CAPTCHA);
+  const config = context.deps.chooseImportAs.mock.calls[0]?.[0] as ImportAsConfig;
+  return { ...context, config, listZipEntries, planUpload };
 }
 
 beforeEach(() => {
@@ -104,7 +129,7 @@ describe("submitImport", () => {
 
     expect(inspect).not.toHaveBeenCalled();
     expect(deps.queue.submitLink).toHaveBeenCalledWith(expect.objectContaining({ url: MAKERWORLD_MODEL, ...CAPTCHA }));
-    expect(deps.showZipPrompt).not.toHaveBeenCalled();
+    expect(deps.chooseImportAs).not.toHaveBeenCalled();
   });
 
   it("leaves the job's toast to the queue, and doesn't jump", async () => {
@@ -245,49 +270,82 @@ describe("a link that may be a zip", () => {
     const { deps, submitImport } = setup();
     await submitImport(FILE_LINK, CAPTCHA);
     expect(deps.queue.submitLink).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_LINK, ...CAPTCHA }));
-    expect(deps.showZipPrompt).not.toHaveBeenCalled();
+    expect(deps.chooseImportAs).not.toHaveBeenCalled();
   });
 
-  it("asks when it is, and imports it whole", async () => {
-    const { deps, config } = await shownZip();
-    expect(config.label).toBe("files.zip");
-    expect(deps.queue.submitLink).not.toHaveBeenCalled();
-
-    await config.onImportAsZip();
-
-    expect(deps.queue.submitLink).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_LINK, ...CAPTCHA }));
-  });
-
-  it("asks when it is, and imports what's picked", async () => {
-    const listZipEntries = vi
-      .spyOn(importsApi, "listZipEntries")
-      .mockResolvedValue({ entries: [{ path: "a" }] } as never);
-    const { deps, config } = await shownZip();
-
-    await expect(config.loadEntries()).resolves.toEqual([{ path: "a" }]);
-    await config.onImportSelected(["a"]);
+  it("is listed and planned on the server, then imported as picked, with no saved sign-in", async () => {
+    const { deps, config, listZipEntries, planUpload } = await chosenZip(async () => ({
+      mode: "folder",
+      paths: ["Frog/frog.stl"],
+      plan: ZIP_PLAN,
+    }));
 
     expect(listZipEntries).toHaveBeenCalledWith(expect.objectContaining({ url: FILE_LINK }));
+    expect(planUpload).toHaveBeenCalledWith(["Frog/frog.stl", "Vase/vase.stl"], [3, 5]);
+    expect(config).toMatchObject({ name: "files.zip", entries: ZIP_ENTRIES, dryRun: zipDryRun(true) });
     expect(deps.queue.submitZip).toHaveBeenCalledWith({
       url: FILE_LINK,
       category_id: "cat1",
-      entries: ["a"],
+      entries: ["Frog/frog.stl"],
       filename: "files.zip",
-      mode: "files",
+      mode: "folder",
       ...CAPTCHA,
     });
     expect(deps.queue.submitZip.mock.calls[0][0]).not.toHaveProperty("makerworld_cookie");
+    expect(deps.queue.submitLink).not.toHaveBeenCalled();
   });
 
-  it("leaves a failed import to the prompt, and a sign-out to whoever handles it", async () => {
-    const { deps, config } = await shownZip();
-    deps.queue.submitLink.mockRejectedValueOnce(new Error("Nope"));
-    await expect(config.onImportAsZip()).rejects.toThrow("Nope");
-
-    deps.queue.submitZip.mockRejectedValueOnce(new UnauthorizedError());
-    await expect(config.onImportSelected(["a"])).resolves.toBeUndefined();
+  it("replans the ticked files with their sizes, a sign-out shown", async () => {
+    const { deps, config, planUpload } = await chosenZip(async () => null);
+    planUpload.mockRejectedValueOnce(new UnauthorizedError());
+    await expect(config.replan(["Vase/vase.stl"])).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(planUpload).toHaveBeenLastCalledWith(["Vase/vase.stl"], [5]);
     expect(deps.onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports nothing when the dialog is closed", async () => {
+    const { deps } = await chosenZip(async () => null);
+    expect(deps.queue.submitZip).not.toHaveBeenCalled();
     expect(deps.toast).not.toHaveBeenCalled();
+  });
+
+  it("names a zip nothing in which makes a model, and imports nothing", async () => {
+    const nothing: UploadPlan = { models: [], skipped: ["readme.txt"], counts: { ...ZIP_PLAN.counts, models: 0 } };
+    const { deps } = await chosenZip(async () => ({ mode: "one", paths: ["readme.txt"], plan: nothing }));
+    expect(deps.queue.submitZip).not.toHaveBeenCalled();
+    expect(toasts(deps)).toEqual([expect.objectContaining({ severity: "warning" })]);
+    expect(toasts(deps)[0].message).toContain("files.zip");
+  });
+
+  it("sends a zip holding nothing but another as a link, which opens it down to its files", async () => {
+    vi.spyOn(importsApi, "inspectLink").mockResolvedValue({ is_zip: true, filename: "outer.zip" } as never);
+    vi.spyOn(importsApi, "listZipEntries").mockResolvedValue({
+      filename: "outer.zip",
+      entries: [{ path: "inner.zip", size: 9, kind: "archive" }],
+    });
+    const none: UploadPlan = { models: [], skipped: ["inner.zip"], counts: { ...ZIP_PLAN.counts, models: 0 } };
+    vi.spyOn(printsApi, "planUpload").mockResolvedValue({
+      ...zipDryRun(false, none),
+      stand_alone: [],
+      archives: ["inner.zip"],
+    });
+    const { deps, submitImport } = setup();
+    await submitImport(FILE_LINK, CAPTCHA);
+    expect(deps.chooseImportAs).not.toHaveBeenCalled();
+    expect(deps.queue.submitZip).not.toHaveBeenCalled();
+    expect(deps.queue.submitLink).toHaveBeenCalledWith({ url: FILE_LINK, category_id: "cat1", ...CAPTCHA });
+  });
+
+  it("offers the dialog back when listing it fails, and hands a sign-out on", async () => {
+    vi.spyOn(importsApi, "inspectLink").mockResolvedValue({ is_zip: true, filename: "files.zip" } as never);
+    vi.spyOn(importsApi, "listZipEntries").mockRejectedValueOnce(new Error("Too big"));
+    const { deps, submitImport } = setup();
+    await submitImport(FILE_LINK, CAPTCHA);
+    expect(toasts(deps)).toEqual([expect.objectContaining({ message: "Too big", severity: "error" })]);
+
+    vi.spyOn(importsApi, "listZipEntries").mockRejectedValueOnce(new UnauthorizedError());
+    await submitImport(FILE_LINK, CAPTCHA);
+    expect(deps.onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
 

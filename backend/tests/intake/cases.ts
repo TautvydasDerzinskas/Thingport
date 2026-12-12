@@ -22,6 +22,8 @@ export type Family = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "L" | "Z";
 export type Way =
   | "upload"
   | "upload-separate"
+  | "web-folders"
+  | "web-files"
   | "mcp-upload"
   | "consume-files"
   | "consume-folders"
@@ -33,7 +35,8 @@ export type Way =
   | "copy"
   | "link"
   | "zip-link"
-  | "zip-entries";
+  | "zip-entries"
+  | "upload-zip";
 
 /** The files of each shape, by path. */
 export const SHAPES = {
@@ -133,7 +136,7 @@ export const CASES: Case[] = [
   { family: "A", shape: "10", way: "upload", today: ["✕ 400 photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "A", shape: "10b", way: "upload", today: ["Vase: P Vase.stl, 1 photo"] },
   { family: "A", shape: "10c", way: "upload", today: ["Vase: P Vase.stl, S broken.png"] },
-  { family: "A", shape: "11", way: "upload", today: ["Design: P Design.zip"], changes: [STEP.serverPlans] },
+  { family: "A", shape: "11", way: "upload", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
   { family: "A", shape: "12", way: "upload", today: ["scene: P scene.glb"] },
   { family: "A", shape: "13", way: "upload", today: ["Frog: P Frog.stl, S LICENSE (original).txt"] },
   { family: "A", shape: "14", way: "upload", today: ["Frog: P Frog.stl"] },
@@ -149,35 +152,54 @@ export const CASES: Case[] = [
   { family: "A", shape: "10", way: "mcp-upload", today: ["✕ photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "A", shape: "10b", way: "mcp-upload", today: ["Vase: P Vase.stl, 1 photo"] },
   { family: "A", shape: "10c", way: "mcp-upload", today: ["Vase: P Vase.stl, S broken.png"] },
-  { family: "A", shape: "11", way: "mcp-upload", today: ["Design: P Design.zip"], changes: [STEP.serverPlans] },
+  { family: "A", shape: "11", way: "mcp-upload", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
   { family: "A", shape: "12", way: "mcp-upload", today: ["scene: P scene.glb"] },
   { family: "A", shape: "13", way: "mcp-upload", today: ["Frog: P Frog.stl, S LICENSE (original).txt"] },
-  { family: "A", shape: "14", way: "mcp-upload", today: ["Frog: P Frog.stl, P ._Frog.stl, S .DS_Store, S Thumbs.db, S desktop.ini"], changes: [STEP.serverPlans] },
+  { family: "A", shape: "14", way: "mcp-upload", today: ["Frog: P Frog.stl"] },
   { family: "A", shape: "15", way: "mcp-upload", today: ["Benchy: P Benchy.stl, P part.STL"] },
 
-  // B: a model per folder: the consume folder in folder mode, with each design in a folder of its own. The
-  // web app's folder upload plans its folders in the browser: uploadTree.test.ts.
+  // B: a model per folder: the consume folder in folder mode, with each design in a folder of its own, and the web
+  // app's folder upload "Per folder": the server's plan, then a request per model (useUploadImport), a zip no model
+  // takes read as an archive of its own.
   { family: "B", shape: "1", way: "consume-folders", today: ["Design: P Benchy.stl"] },
   { family: "B", shape: "2", way: "consume-folders", today: ["Design: P Base.3mf, P Lid.stl"] },
   { family: "B", shape: "3", way: "consume-folders", today: ["Design: P Frog.stl, S Assembly.pdf, S notes.txt"] },
   { family: "B", shape: "4", way: "consume-folders", today: ["Frog: P frog.stl, S docs/guide.pdf, 1 photo", "Vase: P vase.stl"] },
   { family: "B", shape: "4b", way: "consume-folders", today: ["STL (in Model): P body.stl, P lid.stl", "left: Model/Images/photo.jpg, Model/readme.pdf"] },
   { family: "B", shape: "5", way: "consume-folders", today: ["left: Design/Manual.pdf, Design/readme.txt"] },
-  { family: "B", shape: "6", way: "consume-folders", today: ["Design: S box.scad"], changes: [STEP.serverPlans] },
-  { family: "B", shape: "7", way: "consume-folders", today: ["Design: S Bracket.f3d, S Clamp.iges"], changes: [STEP.serverPlans] },
-  { family: "B", shape: "8", way: "consume-folders", today: ["Design: P Benchy.gcode.3mf, PP Tower.gcode"], changes: [STEP.serverPlans] },
+  { family: "B", shape: "6", way: "consume-folders", today: ["Design: S box.scad"] },
+  { family: "B", shape: "7", way: "consume-folders", today: ["Design: S Bracket.f3d, S Clamp.iges"] },
+  { family: "B", shape: "8", way: "consume-folders", today: ["Design: P Benchy.gcode.3mf, PP Tower.gcode"] },
   { family: "B", shape: "9", way: "consume-folders", today: ["Design: P Benchy.gcode.3mf, P Benchy.stl, PP Benchy_PETG.gcode, S Benchy_PLA.gcode"], changes: [STEP.whole] },
   { family: "B", shape: "10", way: "consume-folders", today: ["left: Design/art.svg, Design/photo.png"] },
   { family: "B", shape: "10b", way: "consume-folders", today: ["Design: P Vase.stl, 1 photo"] },
   { family: "B", shape: "10c", way: "consume-folders", today: ["Design: P Vase.stl, S broken.png"] },
-  { family: "B", shape: "11", way: "consume-folders", today: ["stl (in Design/Design): P body.stl", "source (in Design/Design): P source.zip", "left: Design/Design/LICENSE.txt"], changes: [STEP.serverPlans] },
+  { family: "B", shape: "11", way: "consume-folders", today: ["stl (in Design/Design): P body.stl", "left: Design/Design/LICENSE.txt, Design/Design/source.zip"] },
   { family: "B", shape: "12", way: "consume-folders", today: ["Design: P scene.glb"] },
   { family: "B", shape: "13", way: "consume-folders", today: ["Design: P Frog.stl, S LICENSE (original).txt"] },
   { family: "B", shape: "14", way: "consume-folders", today: ["Design: P Frog.stl"] },
   { family: "B", shape: "15", way: "consume-folders", today: ["Design: P Benchy.stl, P part.STL"] },
+  { family: "B", shape: "1", way: "web-folders", today: ["Design: P Benchy.stl"] },
+  { family: "B", shape: "2", way: "web-folders", today: ["Design: P Base.3mf, P Lid.stl"] },
+  { family: "B", shape: "3", way: "web-folders", today: ["Design: P Frog.stl, S Assembly.pdf, S notes.txt"] },
+  { family: "B", shape: "4", way: "web-folders", today: ["Frog: P frog.stl, S docs/guide.pdf, 1 photo", "Vase: P vase.stl"] },
+  { family: "B", shape: "4b", way: "web-folders", today: ["STL (in Model): P body.stl, P lid.stl", "left: Model/Images/photo.jpg, Model/readme.pdf"] },
+  { family: "B", shape: "5", way: "web-folders", today: ["left: Design/Manual.pdf, Design/readme.txt"] },
+  { family: "B", shape: "6", way: "web-folders", today: ["Design: S box.scad"] },
+  { family: "B", shape: "7", way: "web-folders", today: ["Design: S Bracket.f3d, S Clamp.iges"] },
+  { family: "B", shape: "8", way: "web-folders", today: ["Design: P Benchy.gcode.3mf, PP Tower.gcode"] },
+  { family: "B", shape: "9", way: "web-folders", today: ["Design: P Benchy.gcode.3mf, P Benchy.stl, PP Benchy_PETG.gcode, S Benchy_PLA.gcode"] },
+  { family: "B", shape: "10", way: "web-folders", today: ["left: Design/art.svg, Design/photo.png"] },
+  { family: "B", shape: "10b", way: "web-folders", today: ["Design: P Vase.stl, 1 photo"] },
+  { family: "B", shape: "10c", way: "web-folders", today: ["Design: P Vase.stl, S broken.png"] },
+  { family: "B", shape: "11", way: "web-folders", today: ["Design (in Design): P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
+  { family: "B", shape: "12", way: "web-folders", today: ["Design: P scene.glb"] },
+  { family: "B", shape: "13", way: "web-folders", today: ["Design: P Frog.stl, S LICENSE (original).txt"] },
+  { family: "B", shape: "14", way: "web-folders", today: ["Design: P Frog.stl"] },
+  { family: "B", shape: "15", way: "web-folders", today: ["Design: P Benchy.stl, P part.STL"] },
 
-  // C: a model per file: an upload of separate files (the web app sends one request per file instead,
-  // planned in the browser: uploadTree.test.ts), and the consume folder in file mode.
+  // C: a model per file: an upload of separate files, the web app's "Per file" (the server's plan, then a request per
+  // model, a zip no model takes read as an archive of its own), and the consume folder in file mode.
   { family: "C", shape: "1", way: "upload-separate", today: ["Benchy: P Benchy.stl"] },
   { family: "C", shape: "2", way: "upload-separate", today: ["Lid: P Lid.stl", "Base: P Base.3mf"] },
   { family: "C", shape: "3", way: "upload-separate", today: ["Frog: P Frog.stl", "left: Assembly.pdf, notes.txt"] },
@@ -188,27 +210,42 @@ export const CASES: Case[] = [
   { family: "C", shape: "9", way: "upload-separate", today: ["Benchy: P Benchy.stl", "Benchy.gcode: P Benchy.gcode.3mf", "Benchy_PLA: P Benchy_PLA.gcode", "Benchy_PETG: P Benchy_PETG.gcode"] },
   { family: "C", shape: "10", way: "upload-separate", today: ["✕ 400 photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "C", shape: "10b", way: "upload-separate", today: ["Vase: P Vase.stl", "left: photo.jpg"] },
-  { family: "C", shape: "11", way: "upload-separate", today: ["Design: P Design.zip"], changes: [STEP.serverPlans] },
-  { family: "C", shape: "12", way: "upload-separate", today: ["✕ 400 scene.gltf needs scene.bin, which wasn't uploaded with it"], changes: [STEP.serverPlans] },
+  { family: "C", shape: "11", way: "upload-separate", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
+  { family: "C", shape: "12", way: "upload-separate", today: ["scene: P scene.glb"] },
   { family: "C", shape: "13", way: "upload-separate", today: ["Frog: P Frog.stl", "left: LICENSE.txt"] },
   { family: "C", shape: "14", way: "upload-separate", today: ["Frog: P Frog.stl"] },
   { family: "C", shape: "15", way: "upload-separate", today: ["Benchy: P Benchy.stl", "part: P part.STL"] },
+  { family: "C", shape: "1", way: "web-files", today: ["Benchy: P Benchy.stl"] },
+  { family: "C", shape: "2", way: "web-files", today: ["Lid: P Lid.stl", "Base: P Base.3mf"] },
+  { family: "C", shape: "3", way: "web-files", today: ["Frog: P Frog.stl", "left: Assembly.pdf, notes.txt"] },
+  { family: "C", shape: "5", way: "web-files", today: ["left: Manual.pdf, readme.txt"] },
+  { family: "C", shape: "6", way: "web-files", today: ["box: S box.scad"] },
+  { family: "C", shape: "7", way: "web-files", today: ["Bracket: S Bracket.f3d", "Clamp: S Clamp.iges"] },
+  { family: "C", shape: "8", way: "web-files", today: ["Benchy.gcode: P Benchy.gcode.3mf", "Tower: P Tower.gcode"] },
+  { family: "C", shape: "9", way: "web-files", today: ["Benchy: P Benchy.stl", "Benchy.gcode: P Benchy.gcode.3mf", "Benchy_PLA: P Benchy_PLA.gcode", "Benchy_PETG: P Benchy_PETG.gcode"] },
+  { family: "C", shape: "10", way: "web-files", today: ["left: photo.png, art.svg"] },
+  { family: "C", shape: "10b", way: "web-files", today: ["Vase: P Vase.stl", "left: photo.jpg"] },
+  { family: "C", shape: "11", way: "web-files", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
+  { family: "C", shape: "12", way: "web-files", today: ["scene: P scene.glb"] },
+  { family: "C", shape: "13", way: "web-files", today: ["Frog: P Frog.stl", "left: LICENSE.txt"] },
+  { family: "C", shape: "14", way: "web-files", today: ["Frog: P Frog.stl"] },
+  { family: "C", shape: "15", way: "web-files", today: ["Benchy: P Benchy.stl", "part: P part.STL"] },
   { family: "C", shape: "1", way: "consume-files", today: ["Benchy: P Benchy.stl"] },
   { family: "C", shape: "2", way: "consume-files", today: ["Base: P Base.3mf", "Lid: P Lid.stl"] },
   { family: "C", shape: "3", way: "consume-files", today: ["Frog: P Frog.stl", "left: Assembly.pdf, notes.txt"] },
   { family: "C", shape: "5", way: "consume-files", today: ["left: Manual.pdf, readme.txt"] },
-  { family: "C", shape: "6", way: "consume-files", today: ["box: S box.scad"], changes: [STEP.serverPlans] },
-  { family: "C", shape: "7", way: "consume-files", today: ["Bracket: S Bracket.f3d", "Clamp: S Clamp.iges"], changes: [STEP.serverPlans] },
-  { family: "C", shape: "8", way: "consume-files", today: ["Benchy.gcode: P Benchy.gcode.3mf", "Tower: P Tower.gcode"], changes: [STEP.serverPlans] },
-  { family: "C", shape: "9", way: "consume-files", today: ["Benchy.gcode: P Benchy.gcode.3mf", "Benchy: P Benchy.stl", "Benchy_PETG: P Benchy_PETG.gcode", "Benchy_PLA: P Benchy_PLA.gcode"], changes: [STEP.serverPlans] },
+  { family: "C", shape: "6", way: "consume-files", today: ["box: S box.scad"] },
+  { family: "C", shape: "7", way: "consume-files", today: ["Bracket: S Bracket.f3d", "Clamp: S Clamp.iges"] },
+  { family: "C", shape: "8", way: "consume-files", today: ["Benchy.gcode: P Benchy.gcode.3mf", "Tower: P Tower.gcode"] },
+  { family: "C", shape: "9", way: "consume-files", today: ["Benchy.gcode: P Benchy.gcode.3mf", "Benchy: P Benchy.stl", "Benchy_PETG: P Benchy_PETG.gcode", "Benchy_PLA: P Benchy_PLA.gcode"] },
   { family: "C", shape: "10", way: "consume-files", today: ["left: art.svg, photo.png"] },
   { family: "C", shape: "10b", way: "consume-files", today: ["Vase: P Vase.stl", "left: photo.jpg"] },
-  { family: "C", shape: "11", way: "consume-files", today: ["body (in Design/stl): P body.stl", "source (in Design): P source.zip", "left: Design/LICENSE.txt"], changes: [STEP.serverPlans] },
+  { family: "C", shape: "11", way: "consume-files", today: ["body (in Design/stl): P body.stl", "left: Design/LICENSE.txt, Design/source.zip"] },
   { family: "C", shape: "12", way: "consume-files", today: ["scene: P scene.glb"] },
   { family: "C", shape: "13", way: "consume-files", today: ["Frog: P Frog.stl", "left: LICENSE.txt"] },
   { family: "C", shape: "14", way: "consume-files", today: ["Frog: P Frog.stl"] },
   { family: "C", shape: "15", way: "consume-files", today: ["Benchy: P Benchy.stl", "part: P part.STL"] },
-  { family: "C", shape: "4", way: "consume-files", today: ["frog (in Frog): P frog.stl", "vase (in Vase): P vase.stl", "left: Frog/docs/guide.pdf, Frog/photos/a.jpg"], changes: [STEP.serverPlans] },
+  { family: "C", shape: "4", way: "consume-files", today: ["frog (in Frog): P frog.stl", "vase (in Vase): P vase.stl", "left: Frog/docs/guide.pdf, Frog/photos/a.jpg"] },
 
   // D: added to a model that has Base.stl: Edit model's Add files and the SDK's addFiles (POST /print/:id/plates),
   // one file at a time (POST /print/:id/files), and MCP add_model_files.
@@ -298,7 +335,7 @@ export const CASES: Case[] = [
   { family: "G", shape: "9", way: "copy", today: ["Benchy: P Benchy.stl, P Benchy.gcode.3mf, PP Benchy_PLA.gcode, S Benchy_PETG.gcode"], changes: [STEP.whole] },
   { family: "G", shape: "10", way: "copy", today: ["✕ upload: 400 photo.png and art.svg can't make a model on their own: add a model, script or CAD file with them"] },
   { family: "G", shape: "10b", way: "copy", today: ["Vase: P Vase.stl, 1 photo"] },
-  { family: "G", shape: "11", way: "copy", today: ["Design: P Design.zip"] },
+  { family: "G", shape: "11", way: "copy", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
   { family: "G", shape: "12", way: "copy", today: ["scene: P scene.glb"] },
   { family: "G", shape: "13", way: "copy", today: ["Frog: P Frog.stl, S LICENSE (original).txt"] },
   { family: "G", shape: "14", way: "copy", today: ["Frog: P Frog.stl"] },
@@ -319,8 +356,9 @@ export const CASES: Case[] = [
   { family: "L", shape: "zip", way: "link", today: ["Design: P Frog.stl, S Assembly.pdf"] },
   { family: "L", shape: "page", way: "link", today: ["Benchy: P Benchy.stl"] },
 
-  // Z: a link to a zip holding the shape's files: one model of what it holds (POST /import), or with every entry
-  // ticked and no mode, one model too (POST /import/zip, as Grab's "Choose files" sends it; D4-F).
+  // Z: a zip holding the shape's files: a link to it, one model of what it holds (POST /import), or with every entry
+  // ticked and no mode, one model too (POST /import/zip, as Grab's "Choose files" sends it; D4-F); and the zip picked
+  // in the web app, read on the server and imported as its dry run proposes (POST /upload/archive).
   { family: "Z", shape: "1", way: "zip-link", today: ["Design: P Benchy.stl"] },
   { family: "Z", shape: "2", way: "zip-link", today: ["Design: P Base.3mf, P Lid.stl"] },
   { family: "Z", shape: "3", way: "zip-link", today: ["Design: P Frog.stl, S Assembly.pdf, S notes.txt"] },
@@ -351,6 +389,21 @@ export const CASES: Case[] = [
   { family: "Z", shape: "13", way: "zip-entries", today: ["Design: P Frog.stl, S LICENSE (original).txt"] },
   { family: "Z", shape: "14", way: "zip-entries", today: ["Design: P Frog.stl"] },
   { family: "Z", shape: "15", way: "zip-entries", today: ["Design: P Benchy.stl, P part.STL"] },
+  { family: "Z", shape: "1", way: "upload-zip", today: ["Design: P Benchy.stl"] },
+  { family: "Z", shape: "2", way: "upload-zip", today: ["Design: P Base.3mf, P Lid.stl"] },
+  { family: "Z", shape: "3", way: "upload-zip", today: ["Design: P Frog.stl, S Assembly.pdf, S notes.txt"] },
+  { family: "Z", shape: "5", way: "upload-zip", today: ["✕ import failed: Manual.pdf and readme.txt can't make a model on their own: add a model, script or CAD file with them"] },
+  { family: "Z", shape: "6", way: "upload-zip", today: ["Design: S box.scad"] },
+  { family: "Z", shape: "7", way: "upload-zip", today: ["Design: S Bracket.f3d, S Clamp.iges"] },
+  { family: "Z", shape: "8", way: "upload-zip", today: ["Design: P Benchy.gcode.3mf, PP Tower.gcode"] },
+  { family: "Z", shape: "9", way: "upload-zip", today: ["Design: P Benchy.gcode.3mf, P Benchy.stl, PP Benchy_PETG.gcode, S Benchy_PLA.gcode"] },
+  { family: "Z", shape: "10", way: "upload-zip", today: ["✕ import failed: art.svg and photo.png can't make a model on their own: add a model, script or CAD file with them"] },
+  { family: "Z", shape: "10b", way: "upload-zip", today: ["Design: P Vase.stl, 1 photo"] },
+  { family: "Z", shape: "11", way: "upload-zip", today: ["Design: P stl/body.stl, S LICENSE (original).txt, S source.zip"] },
+  { family: "Z", shape: "12", way: "upload-zip", today: ["Design: P scene.glb"] },
+  { family: "Z", shape: "13", way: "upload-zip", today: ["Design: P Frog.stl, S LICENSE (original).txt"] },
+  { family: "Z", shape: "14", way: "upload-zip", today: ["Design: P Frog.stl"] },
+  { family: "Z", shape: "15", way: "upload-zip", today: ["Design: P Benchy.stl, P part.STL"] },
 ];
 
 export const caseName = (cell: Case) => `${cell.family}${cell.shape} ${cell.way}`;

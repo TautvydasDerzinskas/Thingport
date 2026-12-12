@@ -8,22 +8,23 @@ way to bring in an organized library from the browser. Your originals stay where
 1. Click **Add** at the top right, then **Upload folder**.
 2. Pick the folder. You pick one folder at a time; everything inside it, however deep, comes along. Your browser may
    ask you to confirm uploading that many files. That's the browser checking, not Thingport.
-3. If the folder contains model files (STL, 3MF, STEP, OBJ or glTF), Thingport asks how to import them:
+3. If two or more of its files could each be a model, Thingport asks how to import them, with the same **Import as**
+   dialog as [several files](upload-files.md#upload-several-files-at-once): **Per folder**, **Per file** or **One
+   model**, and a line counting what each makes.
 
-   ![Choosing how to import a folder](images/folder-import-mode.png)
+   ![Choosing how to import a folder](images/import-as.png)
 
-4. Keep the tab open until you see **Uploaded N models**. Files upload one after another, so a big tree takes a while.
+4. Keep the tab open until you see **Uploaded N models**. Models upload one after another, so a big tree takes a while.
 
 The folder you picked becomes a folder in Thingport too. To put the whole tree inside an existing folder, open that
 folder on the **Models** page before you upload.
 
 Hidden files and system clutter (anything starting with a dot, `.DS_Store`, `Thumbs.db`, `desktop.ini`) are skipped.
 
-## Each model file is a separate model
+## Per file
 
-Every model file becomes its own model, named after the file, and every directory becomes a folder. An image can't
-be a model on its own and is refused, named. Text files, PDFs and other files that can't be a model on their own are
-skipped.
+Every model file becomes its own model, named after the file, and every directory becomes a folder. Text files, PDFs,
+images and other files that can't be a model on their own are skipped, and one toast names them.
 
 ```text
 Miniatures/                         Folders: Miniatures › Dragons, Miniatures › Knights
@@ -32,23 +33,26 @@ Miniatures/                         Folders: Miniatures › Dragons, Miniatures 
   Knights/knight.stl
 ```
 
-## Each folder is one model
+A `.gltf` takes the `.bin` and textures beside it and below it, so they don't become models or photos of their own.
 
-Each folder that directly contains model files becomes **one** model, named after the folder:
+## Per folder
 
-- its STL, 3MF, STEP, OBJ and glTF files become the model's files, in name order; a `.gltf` is packed with the
-  `.bin` and textures it uses into one `.glb`, wherever they sit below it, so a `textures` folder doesn't become
-  models or photos of its own
+Each folder that holds a model file becomes **one** model, named after the folder:
+
+- its STL, 3MF, STEP, OBJ and glTF files become the model's plates; a `.gltf` is packed with the `.bin` and textures
+  it uses into one `.glb`
+- the folders inside it that hold no model file join it, keeping their names: a `docs` or `photos` folder stays a
+  folder of the model
 - its images (PNG, JPG, WebP or BMP, up to 8 MB) become the model's photos, and the first one becomes the thumbnail
   if the model files don't carry one
-- everything else, like a PDF manual, a readme or slicer settings, is attached to the model
+- everything else, like a PDF manual, a readme or slicer settings, is kept with the model as a supporting file
 
 The folders above it become folders in Thingport.
 
 ```text
 Printer Upgrades/                    Folder: Printer Upgrades
-  Cable Chain/chain link.stl   →     Models: "Cable Chain" with 2 files and 1 photo
-  Cable Chain/end mount.stl                  "Fan Duct" with 1 file and print settings.txt attached
+  Cable Chain/chain link.stl   →     Models: "Cable Chain" with 2 plates and 1 photo
+  Cable Chain/end mount.stl                  "Fan Duct" with 1 plate and print settings.txt kept with it
   Cable Chain/photo.png
   Fan Duct/fan duct.3mf
   Fan Duct/print settings.txt
@@ -57,14 +61,20 @@ Printer Upgrades/                    Folder: Printer Upgrades
 A few details worth knowing:
 
 - If model files sit directly in the folder you picked, that folder itself becomes the model.
-- Files in a folder without any model files are uploaded one per file, as in the other mode.
+- Folders side by side never join: `Model/STL/` and `Model/Images/` aren't one model. A file in no model's folder is
+  skipped, and named.
 - This is the right choice for downloads from model sites that you unpacked into a folder each. Every download ends up
   as one tidy model.
 
+## One model
+
+Everything you picked goes into one model, named after the folder, each file keeping its folder inside it.
+
 ## ZIPs inside the folder
 
-ZIPs aren't counted with the folder's other files. After the folder upload, Thingport asks about each ZIP it found, just
-like [uploading a ZIP](upload-files.md#upload-a-zip). If you unzip it, its contents go into the folder where the ZIP was.
+A ZIP or TAR that sits with a model's files is kept with that model, as a file. One that no model takes, such as a
+folder of downloads, is opened on the server like [an uploaded ZIP](upload-files.md#upload-a-zip), and its models go in
+the folder where it was.
 
 ## Uploading the same folder again
 
@@ -74,7 +84,7 @@ the new subfolder, with the matching folder open on the **Models** page.
 
 ## Big libraries
 
-Folder upload runs in your browser and needs the tab open until it finishes. For tens of thousands of files, or a
+Folder upload sends its files from your browser and needs the tab open until it finishes. For tens of thousands of files, or a
 library that already lives on your server or NAS, use the [consume folder](consume-folder.md) instead. It does the
 same job on the server, with no browser involved.
 
