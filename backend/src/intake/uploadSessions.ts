@@ -12,6 +12,7 @@ import {
   listArchiveEntries,
   withoutArchiveExtension,
 } from "../utils/archiveReader";
+import { createLogger } from "../logger";
 import { HttpError } from "../utils/fileUtils";
 import { WRAPPED_DEPTH } from "./archive";
 import { dryRun, type DryRun, type PlanMode } from "./plan";
@@ -19,6 +20,8 @@ import { dryRun, type DryRun, type PlanMode } from "./plan";
 // An uploaded zip or tar is read on the server: staged once, listed, planned, and then imported as the person picked
 // (D4). Each is staged in this boot's staging folder, so what a crash or restart leaves goes at the next start
 // (Staging 2); one never imported goes after STAGED_FOR, and its import's outcome is kept for DONE_FOR to be read.
+
+const log = createLogger("upload-sessions");
 
 const STAGED_FOR = 60 * 60_000;
 const DONE_FOR = 10 * 60_000;
@@ -93,13 +96,13 @@ async function listed(archive: string, depth = 0): Promise<{ archive: string; en
       (await extractArchiveEntryToFile(archive, byPath.get(only)!.raw, inner, IMPORT_MAX_BYTES)) !== null &&
       (await archiveKind(inner)) !== null;
     if (opened) {
-      await remove(archive);
       try {
-        return await listed(inner, depth + 1);
+        const read = await listed(inner, depth + 1);
+        await remove(archive);
+        return read;
       } catch (err) {
-        // The caller holds the outer path, gone by now: this one is ours to remove.
-        await remove(inner);
-        throw err;
+        // One that can't be read past its signature (a damaged tar) is listed as the file it is, as above.
+        log.warn("couldn't read an archive inside an upload", { error: err });
       }
     }
     await remove(inner);

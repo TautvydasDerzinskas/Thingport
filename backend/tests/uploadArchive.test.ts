@@ -107,6 +107,15 @@ describe("an uploaded archive", () => {
     expect(res.body.plans.one.counts.models).toBe(0);
   });
 
+  it("lists an inner tar that can't be read past its signature as the file it is", async () => {
+    const owner = await kit.user();
+    const damaged = tar([{ name: "frog.stl", body: await contentOf("frog.stl", kit.nonce()) }]);
+    damaged.write("0000000\0", 148, "latin1"); // a checksum that doesn't add up
+    const res = await stage(owner, "wrap.zip", await zip(`damaged:${kit.nonce()}`, { "inner.tar": damaged }));
+    expect(res.status).toBe(200);
+    expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.tar"]);
+  });
+
   it("refuses a file that isn't an archive, and one with no files in it", async () => {
     const owner = await kit.user();
     const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));
