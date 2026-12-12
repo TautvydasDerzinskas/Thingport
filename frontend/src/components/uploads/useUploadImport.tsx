@@ -77,7 +77,11 @@ export function useUploadImport({ onUploaded, categoryId, onUnauthorized, onTryA
     } finally {
       setUploading(false);
     }
-    if (signedOut) return;
+    // Signed out part-way: what came in before still came in, so it's still named.
+    if (signedOut) {
+      for (const toast of uploadToasts(tally, t)) showToast(toast);
+      return;
+    }
     void refreshNotifications();
     if (tally.uploaded) {
       onUploaded();

@@ -91,10 +91,14 @@ async function listed(archive: string, depth = 0): Promise<{ archive: string; en
   const kept = only ? normalizeFileName(path.posix.basename(only)) : "";
   if (only && !others.length && isOpenedArchiveName(kept) && depth < WRAPPED_DEPTH) {
     const inner = await stagingPath("upload", path.posix.extname(kept));
-    // An inner "archive" that isn't one is listed as the file it is.
-    const opened =
-      (await extractArchiveEntryToFile(archive, byPath.get(only)!.raw, inner, IMPORT_MAX_BYTES)) !== null &&
-      (await archiveKind(inner)) !== null;
+    // An inner "archive" that isn't one, or can't be taken out whole, is listed as the file it is.
+    const opened = await extractArchiveEntryToFile(archive, byPath.get(only)!.raw, inner, IMPORT_MAX_BYTES).then(
+      async (written) => written !== null && (await archiveKind(inner)) !== null,
+      (err: unknown) => {
+        log.warn("couldn't take an archive out of an upload", { error: err });
+        return false;
+      },
+    );
     if (opened) {
       try {
         const read = await listed(inner, depth + 1);

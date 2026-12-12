@@ -119,6 +119,18 @@ describe("an uploaded archive", () => {
     expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.tar"]);
   });
 
+  it("lists an inner archive that can't be taken out whole as the file it is", async () => {
+    const owner = await kit.user();
+    // Compressible, so it's deflated; then its compressed bytes are broken, past the zip's own headers.
+    const inner = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), Buffer.alloc(64 * 1024)]);
+    const wrapped = Buffer.from(await zip(`broken:${kit.nonce()}`, { "inner.zip": inner }));
+    const dataAt = 30 + wrapped.readUInt16LE(26) + wrapped.readUInt16LE(28);
+    wrapped.fill(0xff, dataAt, dataAt + 8);
+    const res = await stage(owner, "wrap.zip", wrapped);
+    expect(res.status).toBe(200);
+    expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.zip"]);
+  });
+
   it("refuses a file that isn't an archive, and one with no files in it", async () => {
     const owner = await kit.user();
     const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));

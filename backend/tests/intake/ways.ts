@@ -7,7 +7,6 @@ import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { isJunk, keptFileName, normalizeFileName, numberedName, type NormalName } from "../../src/files/names";
 import { folderInModel, type PlannedModel } from "../../src/intake/plan";
-import { isOpenedArchiveName } from "../../src/utils/archiveReader";
 import { DEFAULT_MCP_TOOL_NAMES } from "../../src/mcp/tools";
 import { consumeFolder, NOT_IMPORTED_DIR, setConsumeSettings } from "../../src/services/consumeService";
 import { binary, html, json, type FetchHandler } from "../providers/support";
@@ -401,7 +400,11 @@ async function categoryAt(app: Express, account: Account, segments: readonly str
 /** A pick or a folder as the web app sends it (useUploadImport): the server's plan in `mode`, then one request per
  *  model, filed in its folders' library folder, each file in its folder in the model. */
 async function webUpload(app: Express, account: Account, tree: FileTree, seed: string, mode: "folder" | "files") {
-  const files = await filesOf(tree, seed);
+  // A folder's files go in name order, as the web app sorts them (uploadFlow.ts); a pick of loose files as picked.
+  const read = await filesOf(tree, seed);
+  const files = read.some((file) => file.path.includes("/"))
+    ? read.toSorted((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" }))
+    : read;
   const planned = await request(app)
     .post("/api/upload/plan")
     .set(auth(account))
@@ -410,9 +413,10 @@ async function webUpload(app: Express, account: Account, tree: FileTree, seed: s
   const { models, skipped } = planned.body.plans[mode] as { models: PlannedModel[]; skipped: string[] };
   const bytes = new Map(files.map((file) => [file.path, file.bytes]));
   const refused: string[] = [];
-  // A zip or tar no model takes is read as an archive of its own; anything else no model takes is left out.
-  const archives = skipped.filter(isOpenedArchiveName);
-  const left = skipped.filter((file) => !isOpenedArchiveName(file));
+  // A zip or tar no model takes is read as an archive of its own, as the plan names them; anything else is left out.
+  const opened = new Set(planned.body.archives as string[]);
+  const archives = skipped.filter((file) => opened.has(file));
+  const left = skipped.filter((file) => !opened.has(file));
   for (const model of models) {
     const req = request(app).post("/api/upload").set(auth(account)).field("mode", "multiplate");
     const name = model.name ?? (model.root ? path.posix.basename(model.root) : undefined);
