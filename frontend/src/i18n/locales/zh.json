@@ -564,7 +564,8 @@
         "achievementUnlocked": "解锁成就：{{name}} · {{tier}}",
         "achievementsUnlocked_other": "解锁了 {{count}} 个成就",
         "achievementsCredited_other": "你目前已获得 {{count}} 个成就",
-        "storageFreed": "已释放 {{size}} 存储空间"
+        "storageFreed": "已释放 {{size}} 存储空间",
+        "supportingFilesRemoved_other": "管理员从你的模型中删除了 {{count}} 个附加文件（{{size}}）"
       }
     },
     "search": {
@@ -1493,6 +1494,11 @@
             "title": "多余图片",
             "detail": "每个模型只保留前几张图片",
             "help": "删除每个模型前几张之后的图片，封面始终保留。之后导入和重新同步也会保留相同的数量（每个模型保留的图片数）。"
+          },
+          "supporting": {
+            "title": "附加文件",
+            "detail": "模型旁的说明、CAD、图片和压缩包",
+            "help": "保存在模型的盘旁边的文件：说明、CAD 源文件、图片、压缩包等。选择要删除的类型和格式。盘和切片文件始终不受影响，没有盘的模型会保留最后一个脚本或 CAD 文件，每位所有者都会收到删除了哪些文件的通知。"
           }
         },
         "cantUndo": "无法撤销",
@@ -1519,6 +1525,44 @@
           "running": "已经在释放空间",
           "moving": "模型文件正在移动，请等其完成后再试",
           "checking": "正在检查相同文件，请等其完成后再试"
+        },
+        "confirmSupportingTitle_other": "删除 {{files}} 个附加文件？",
+        "confirmSupportingMessage_other": "来自 {{models}} 个模型的 {{size}} 将被永久删除。所有者会收到通知。",
+        "confirmSupportingAction": "删除文件",
+        "supporting": {
+          "kind": "类型",
+          "format": "格式",
+          "none": "没有附加文件",
+          "noExtension": "无扩展名",
+          "importedOnly": "仅限导入时保存的",
+          "importedOnlyHelp": "开启时，只删除导入时从模型网站保存的文件。关闭时，他人添加的文件也会删除。",
+          "addedStay": "他人添加的文件会保留",
+          "addedGo": "他人添加的文件也会删除",
+          "pick": "选择要删除的类型",
+          "loadFailed": "无法读取附加文件",
+          "untouched": "盘和他人添加的文件始终不受影响。",
+          "untouchedAll": "盘和切片文件始终不受影响。",
+          "dryRun_other": "将删除 {{files}} 个文件，{{size}}，",
+          "fromModels_other": "来自 {{models}} 个模型。",
+          "kept_other": "{{files}} 个文件保留：没有盘的模型会保留最后一个脚本或 CAD 文件。",
+          "personFiles_other": "{{files}} 个文件 · {{size}}",
+          "morePeople_other": "另有 {{count}} 人",
+          "kinds": {
+            "mesh": "模型文件",
+            "laser": "激光文件",
+            "sliced": "切片文件",
+            "cad": "CAD 源文件",
+            "script": "脚本",
+            "picture": "图片",
+            "document": "文档",
+            "licence": "许可证",
+            "archive": "压缩包",
+            "scene-part": "场景部件",
+            "cg-scene": "动画和 CG 场景",
+            "program": "程序",
+            "junk": "系统文件",
+            "other": "其他文件"
+          }
         }
       },
       "website": {
@@ -2267,7 +2311,8 @@
         "achievementsOff": "成就已关闭",
         "photosTrimmed_other": "多余图片，保留 {{count}} 张",
         "photosKept_other": "每个模型 {{count}} 张图片",
-        "photosKeptAll": "全部图片"
+        "photosKeptAll": "全部图片",
+        "supportingFiles": "附加文件（{{kinds}}）"
       },
       "rendering": {
         "heading": "渲染",

@@ -613,7 +613,10 @@
         "achievementsCredited_few": "Iki šiol pelnėte {{count}} pasiekimus",
         "achievementsCredited_many": "Iki šiol pelnėte {{count}} pasiekimo",
         "achievementsCredited_other": "Iki šiol pelnėte {{count}} pasiekimų",
-        "storageFreed": "Saugykloje atlaisvinta {{size}}"
+        "storageFreed": "Saugykloje atlaisvinta {{size}}",
+        "supportingFilesRemoved_one": "Administratorius ištrynė {{count}} papildomą failą ({{size}}) iš jūsų modelių",
+        "supportingFilesRemoved_few": "Administratorius ištrynė {{count}} papildomus failus ({{size}}) iš jūsų modelių",
+        "supportingFilesRemoved_other": "Administratorius ištrynė {{count}} papildomų failų ({{size}}) iš jūsų modelių"
       }
     },
     "search": {
@@ -1650,6 +1653,11 @@
             "title": "Papildomos nuotraukos",
             "detail": "Palikti tik pirmąsias kiekvieno modelio nuotraukas",
             "help": "Ištrina kiekvieno modelio nuotraukas po pirmųjų kelių, viršelis visada paliekamas. Vėliau importuojant ir sinchronizuojant paliekama tiek pat („Nuotraukų vienam modeliui“)."
+          },
+          "supporting": {
+            "title": "Papildomi failai",
+            "detail": "Instrukcijos, CAD, paveikslėliai ir archyvai šalia modelių",
+            "help": "Failai šalia modelių plokščių: instrukcijos, CAD šaltiniai, paveikslėliai, archyvai ir panašūs. Pasirinkite, kokių rūšių ir formatų failus ištrinti. Plokštės ir paruošti spaudiniai niekada neliečiami, modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą, o kiekvienam savininkui pranešama, kas ištrinta."
           }
         },
         "cantUndo": "Negrįžtama",
@@ -1680,6 +1688,58 @@
           "running": "Vieta jau atlaisvinama",
           "moving": "Modelių failai perkeliami – bandykite dar kartą, kai tai bus baigta",
           "checking": "Tikrinami vienodi failai – bandykite dar kartą, kai tai bus baigta"
+        },
+        "confirmSupportingTitle_one": "Ištrinti {{files}} papildomą failą?",
+        "confirmSupportingTitle_few": "Ištrinti {{files}} papildomus failus?",
+        "confirmSupportingTitle_other": "Ištrinti {{files}} papildomų failų?",
+        "confirmSupportingMessage_one": "{{size}} iš {{models}} modelio, ištrinama visam laikui. Jo savininkui bus pranešta, kas ištrinta.",
+        "confirmSupportingMessage_few": "{{size}} iš {{models}} modelių, ištrinama visam laikui. Jų savininkams bus pranešta, kas ištrinta.",
+        "confirmSupportingMessage_other": "{{size}} iš {{models}} modelių, ištrinama visam laikui. Jų savininkams bus pranešta, kas ištrinta.",
+        "confirmSupportingAction": "Ištrinti failus",
+        "supporting": {
+          "kind": "Rūšis",
+          "format": "Formatas",
+          "none": "Papildomų failų nėra",
+          "noExtension": "Be plėtinio",
+          "importedOnly": "Tik išsaugoti importuojant",
+          "importedOnlyHelp": "Įjungus trinami tik failai, kuriuos importas išsaugojo iš modelio svetainės. Išjungus – ir žmonių pridėti failai.",
+          "addedStay": "Žmonių pridėti failai lieka",
+          "addedGo": "Žmonių pridėti failai irgi trinami",
+          "pick": "Pasirinkite, kokių rūšių failus ištrinti",
+          "loadFailed": "Nepavyko perskaityti papildomų failų",
+          "untouched": "Plokštės ir žmonių pridėti failai niekada neliečiami.",
+          "untouchedAll": "Plokštės ir paruošti spaudiniai niekada neliečiami.",
+          "dryRun_one": "Būtų ištrintas {{files}} failas, {{size}},",
+          "dryRun_few": "Būtų ištrinti {{files}} failai, {{size}},",
+          "dryRun_other": "Būtų ištrinta {{files}} failų, {{size}},",
+          "fromModels_one": "iš {{models}} modelio.",
+          "fromModels_few": "iš {{models}} modelių.",
+          "fromModels_other": "iš {{models}} modelių.",
+          "kept_one": "{{files}} failas lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "kept_few": "{{files}} failai lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "kept_other": "{{files}} failų lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "personFiles_one": "{{files}} failas · {{size}}",
+          "personFiles_few": "{{files}} failai · {{size}}",
+          "personFiles_other": "{{files}} failų · {{size}}",
+          "morePeople_one": "Dar {{count}} asmuo",
+          "morePeople_few": "Dar {{count}} asmenys",
+          "morePeople_other": "Dar {{count}} asmenų",
+          "kinds": {
+            "mesh": "Modelių failai",
+            "laser": "Lazerio failai",
+            "sliced": "Supjaustyti failai",
+            "cad": "CAD šaltiniai",
+            "script": "Scenarijai",
+            "picture": "Paveikslėliai",
+            "document": "Dokumentai",
+            "licence": "Licencijos",
+            "archive": "Archyvai",
+            "scene-part": "Scenos dalys",
+            "cg-scene": "Animacijos ir CG scenos",
+            "program": "Programos",
+            "junk": "Sistemos failai",
+            "other": "Kiti failai"
+          }
         }
       },
       "website": {
@@ -2488,7 +2548,8 @@
         "photosKept_one": "{{count}} nuotrauka vienam modeliui",
         "photosKept_few": "{{count}} nuotraukos vienam modeliui",
         "photosKept_other": "{{count}} nuotraukų vienam modeliui",
-        "photosKeptAll": "Visos nuotraukos"
+        "photosKeptAll": "Visos nuotraukos",
+        "supportingFiles": "Papildomi failai ({{kinds}})"
       },
       "rendering": {
         "heading": "Atvaizdavimas",

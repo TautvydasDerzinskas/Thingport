@@ -9,6 +9,7 @@ import { createNotification } from "./notificationService";
 import { setPhotosPerModel, type PhotoKeep } from "./settingsService";
 import { photosByModel, takeInventory } from "./storageInventory";
 import { withModel } from "../modelFiles/lane";
+import { removeSupportingFiles, type SupportingFilter } from "./supportingCleanup";
 
 // Administration → Storage → Free up space: the clean-ups an admin picks, one after another in the background, with
 // each one's progress for the dialog to follow. Every step is one file, so stopping part-way (a restart) leaves the
@@ -17,7 +18,7 @@ import { withModel } from "../modelFiles/lane";
 const log = createLogger("storage-cleanup");
 
 /** In the order they run: older versions go before the current previews are packed, so none is packed for nothing. */
-export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos"] as const;
+export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos", "supporting"] as const;
 export type CleanupTaskKey = (typeof CLEANUP_TASKS)[number];
 
 export type CleanupTask = {
@@ -37,6 +38,8 @@ export type StorageCleanupRun = {
   tasks: CleanupTask[];
   /** How many photos each model keeps, when "photos" is one of them. */
   keepPhotos: PhotoKeep | null;
+  /** Which supporting files go, when "supporting" is one of them. */
+  supporting: SupportingFilter | null;
 };
 
 let current: StorageCleanupRun | null = null;
@@ -45,11 +48,12 @@ export function currentStorageCleanup(): StorageCleanupRun | null {
   return current;
 }
 
-/** Starts the clean-ups asked for; null while one is already going. `onDone` runs once it's over, whatever happened. */
+/** Starts the clean-ups asked for; null while one is already going. Photos run only with how many to keep, supporting
+ *  files only with which. `onDone` runs once it's over, whatever happened. */
 export function startStorageCleanup(
   userId: string | null,
   keys: CleanupTaskKey[],
-  keepPhotos: PhotoKeep | null,
+  { keepPhotos = null, supporting = null }: { keepPhotos?: PhotoKeep | null; supporting?: SupportingFilter | null },
   onDone?: () => void,
 ): StorageCleanupRun | null {
   if (current?.running) return null;
@@ -57,10 +61,14 @@ export function startStorageCleanup(
     running: true,
     startedAt: new Date().toISOString(),
     finishedAt: null,
-    tasks: CLEANUP_TASKS.filter((key) => keys.includes(key) && (key !== "photos" || keepPhotos !== null)).map(
-      (key) => ({ key, status: "queued", done: 0, total: 0, failed: 0, freed: 0 }),
-    ),
+    tasks: CLEANUP_TASKS.filter(
+      (key) =>
+        keys.includes(key) &&
+        (key !== "photos" || keepPhotos !== null) &&
+        (key !== "supporting" || supporting !== null),
+    ).map((key) => ({ key, status: "queued", done: 0, total: 0, failed: 0, freed: 0 })),
     keepPhotos,
+    supporting,
   };
   current = run;
   void execute(run, userId).finally(() => onDone?.());
@@ -70,14 +78,15 @@ export function startStorageCleanup(
 async function execute(run: StorageCleanupRun, userId: string | null): Promise<void> {
   try {
     // Read once, before anything changes: the old versions and slicer copies there are now.
-    const inventory = await takeInventory();
+    const inventory = run.tasks.some(({ key }) => key === "old" || key === "slicer") ? await takeInventory() : null;
     for (const task of run.tasks) {
       task.status = "running";
       try {
-        if (task.key === "old") await removeAll(task, inventory.oldFiles);
-        else if (task.key === "slicer") await removeAll(task, inventory.slicerFiles);
+        if (task.key === "old") await removeAll(task, inventory?.oldFiles ?? []);
+        else if (task.key === "slicer") await removeAll(task, inventory?.slicerFiles ?? []);
         else if (task.key === "compress") await compressPreviews(task);
         else if (task.key === "photos" && run.keepPhotos !== null) await trimPhotos(task, run.keepPhotos);
+        else if (task.key === "supporting" && run.supporting) await removeSupportingFiles(task, run.supporting, userId);
         task.status = "done";
       } catch (err) {
         log.error("clean-up failed", { task: task.key, error: err });

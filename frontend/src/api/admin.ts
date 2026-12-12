@@ -166,7 +166,7 @@ export const SITE_FILES_LIMIT_OPTIONS = ["off", 25, 100, 500, "any"] as const;
 export type SiteFilesLimit = (typeof SITE_FILES_LIMIT_OPTIONS)[number];
 
 /** In the order they run. */
-export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos"] as const;
+export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos", "supporting"] as const;
 export type CleanupTaskKey = (typeof CLEANUP_TASKS)[number];
 
 export type StorageCleanupTask = {
@@ -184,7 +184,34 @@ export type StorageCleanup = {
   started_at: string;
   finished_at: string | null;
   keep_photos: PhotoKeep | null;
+  supporting: SupportingFilter | null;
   tasks: StorageCleanupTask[];
+};
+
+/** Which supporting files a clean-up deletes: those whose kind and format (extension, "" for none) are both listed;
+ *  with `imported_only`, only those an import kept. */
+export type SupportingFilter = { kinds: string[]; formats: string[]; imported_only: boolean };
+
+export type SupportingOverview = {
+  /** Every supporting file there is, whoever put it there. */
+  all: { files: number; bytes: number };
+  /** Every supporting file `imported_only` allows, by kind, each with its formats, most bytes first. */
+  kinds: {
+    kind: string;
+    /** The server's English name, for a kind this app has none for. */
+    label: string;
+    files: number;
+    bytes: number;
+    formats: { format: string; files: number; bytes: number }[];
+  }[];
+  /** What the filter would delete; `kept` are files it takes that stay, a plate-less model's last script or CAD file. */
+  run: {
+    files: number;
+    bytes: number;
+    models: number;
+    people: { user_id: string; name: string; files: number; bytes: number }[];
+    kept: number;
+  };
 };
 
 /** Freeing space refused; `code` is the server's reason (e.g. "storage_moving"), for the page to say in its language. */
@@ -276,12 +303,27 @@ export const adminApi = {
     return (await res.json()).cleanup;
   },
 
-  /** Refused with a StorageCleanupError while one is running, or files are being moved or checked. */
-  startStorageCleanup: async (tasks: CleanupTaskKey[], keepPhotos: PhotoKeep | null): Promise<StorageCleanup> => {
+  /** The supporting files there are to pick from, and what `filter` would delete. */
+  previewSupportingCleanup: async (filter: SupportingFilter): Promise<SupportingOverview> => {
+    const res = await fetch(`${apiBase()}/admin/storage/cleanup/supporting`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(filter),
+    });
+    assertOk(res, "Failed to read the supporting files");
+    return res.json();
+  },
+
+  /** Refused with a StorageCleanupError while one is running, or files are being moved or checked. Photos need how
+   *  many each model keeps, supporting files which go. */
+  startStorageCleanup: async (
+    tasks: CleanupTaskKey[],
+    choices: { keepPhotos: PhotoKeep | null; supporting: SupportingFilter | null },
+  ): Promise<StorageCleanup> => {
     const res = await fetch(`${apiBase()}/admin/storage/cleanup`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ tasks, keep_photos: keepPhotos }),
+      body: JSON.stringify({ tasks, keep_photos: choices.keepPhotos, supporting: choices.supporting }),
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {

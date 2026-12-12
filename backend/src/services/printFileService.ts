@@ -17,7 +17,7 @@ import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
-import { canRemove, standAloneFiles } from "../modelFiles/standAlone";
+import { standAloneFiles } from "../modelFiles/standAlone";
 import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
@@ -377,22 +377,23 @@ async function saveStagedFileIn(
   return saved;
 }
 
-/** Refuses a removal (`filename` null) or a rename of one of the model's files that would leave a model with no plates
- *  nothing to stand on (P0 1): its last script or CAD file deleted, or renamed to something else (".box.scad" is junk).
+/** Refuses a removal of some of the model's files or a rename of one that would leave a model with no plates nothing to
+ *  stand on (P0 1): its last scripts or CAD files deleted, or the last renamed to something else (".box.scad" is junk).
  *  Read in the model's turn, so no other change takes the second-last meanwhile. */
-async function refuseLosingLastStanding(printId: string, fileId: string, filename: string | null): Promise<void> {
+async function refuseLosingLastStanding(
+  printId: string,
+  change: { removing: ReadonlySet<string> } | { renaming: string; to: string },
+): Promise<void> {
   const [plates, files] = await Promise.all([
     prisma.plate.findMany({ where: { printId }, select: { id: true, filename: true, position: true } }),
     prisma.printFile.findMany({ where: { printId }, select: { id: true, filename: true, role: true, folder: true } }),
   ]);
-  const losesIt =
-    filename === null
-      ? canRemove({ plates, files }, { id: fileId, role: "file" }) === "last-stand-alone-file"
-      : !plates.length &&
-        standAloneFiles({ plates, files }).some((file) => file.id === fileId) &&
-        !standAloneFiles({ plates, files: files.map((file) => (file.id === fileId ? { ...file, filename } : file)) })
-          .length;
-  if (losesIt) {
+  if (plates.length) return;
+  const after =
+    "removing" in change
+      ? files.filter((file) => !change.removing.has(file.id))
+      : files.map((file) => (file.id === change.renaming ? { ...file, filename: change.to } : file));
+  if (standAloneFiles({ plates, files }).length && !standAloneFiles({ plates, files: after }).length) {
     throw new HttpError(
       409,
       "A model with no plates keeps its last script or CAD file; delete the model instead",
@@ -419,7 +420,7 @@ export async function renameFileMovingIn(
   if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
   const target = keptFileName(normalizeFileName(name), record.folder);
   if (target === record.filename) return { renamed: record, moved: "stayed" };
-  if (record.role === "SUPPORTING") await refuseLosingLastStanding(printId, record.id, target);
+  if (record.role === "SUPPORTING") await refuseLosingLastStanding(printId, { renaming: record.id, to: target });
   // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
   const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
@@ -582,19 +583,27 @@ export async function deleteSupportingFile(userId: string, printId: string, file
 
 /** deleteSupportingFile, in a turn of the model's lane, whose owner was checked before it. */
 export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId: string): Promise<Print> {
-  assertLane(lane, printId);
-  const record = await prisma.printFile.findUnique({ where: { id: fileId } });
-  if (!record || record.printId !== printId || record.role !== "SUPPORTING") {
-    throw new HttpError(404, "Supporting file not found");
-  }
-  // A model with no plates keeps a script or CAD source to stand on (P0 1); read in the turn, so no other removal
-  // takes the second-last meanwhile.
-  await refuseLosingLastStanding(printId, fileId, null);
-  // The file goes once the row's removal commits (Journal 5).
-  await removeWithRows(lane, printId, "delete-file", [managedPrintFilePath(record)], (tx) =>
-    tx.printFile.delete({ where: { id: fileId } }),
-  );
+  await deleteSupportingFilesIn(lane, printId, [fileId]);
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+}
+
+/** Deletes some of the model's supporting files at once, in a turn of its lane: all of them or, refused, none. A model
+ *  with no plates keeps a script or CAD source to stand on (P0 1). Hands back the rows that went. */
+export async function deleteSupportingFilesIn(
+  lane: Lane,
+  printId: string,
+  fileIds: readonly string[],
+): Promise<PrintFile[]> {
+  assertLane(lane, printId);
+  const ids = new Set(fileIds);
+  const records = await prisma.printFile.findMany({ where: { id: { in: [...ids] }, printId, role: "SUPPORTING" } });
+  if (!ids.size || records.length !== ids.size) throw new HttpError(404, "Supporting file not found");
+  await refuseLosingLastStanding(printId, { removing: ids });
+  // The files go once the rows' removal commits (Journal 5).
+  await removeWithRows(lane, printId, "delete-file", records.map(managedPrintFilePath), (tx) =>
+    tx.printFile.deleteMany({ where: { id: { in: [...ids] } } }),
+  );
+  return records;
 }
 
 /** Where the row's file is, or null for a path that leads out of storage: nothing to keep, and nothing to look for. */

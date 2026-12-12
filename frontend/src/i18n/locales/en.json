@@ -585,7 +585,9 @@
         "achievementsUnlocked_other": "{{count}} achievements unlocked",
         "achievementsCredited_one": "You've earned {{count}} achievement so far",
         "achievementsCredited_other": "You've earned {{count}} achievements so far",
-        "storageFreed": "Freed {{size}} of storage"
+        "storageFreed": "Freed {{size}} of storage",
+        "supportingFilesRemoved_one": "An admin deleted {{count}} supporting file ({{size}}) from your models",
+        "supportingFilesRemoved_other": "An admin deleted {{count}} supporting files ({{size}}) from your models"
       }
     },
     "search": {
@@ -1564,6 +1566,11 @@
             "title": "Extra photos",
             "detail": "Keep only the first few of each model's photos",
             "help": "Deletes each model's photos after the first few, the cover always kept. Imports and re-syncs then keep the same number (Photos kept per model)."
+          },
+          "supporting": {
+            "title": "Supporting files",
+            "detail": "Guides, CAD, pictures and archives kept beside models",
+            "help": "Files kept beside models' plates: guides, CAD sources, pictures, archives and the like. Pick the kinds and formats to delete. Plates and prepared prints are never touched, a model with no plates keeps its last script or CAD file, and each owner is told what went."
           }
         },
         "cantUndo": "Can't be undone",
@@ -1592,6 +1599,51 @@
           "running": "Space is already being freed",
           "moving": "Model files are being moved; try again once that's done",
           "checking": "Identical files are being checked; try again once that's done"
+        },
+        "confirmSupportingTitle_one": "Delete {{files}} supporting file?",
+        "confirmSupportingTitle_other": "Delete {{files}} supporting files?",
+        "confirmSupportingMessage_one": "{{size}} from {{models}} model, deleted for good. Its owner is told what went.",
+        "confirmSupportingMessage_other": "{{size}} from {{models}} models, deleted for good. Their owners are told what went.",
+        "confirmSupportingAction": "Delete files",
+        "supporting": {
+          "kind": "Kind",
+          "format": "Format",
+          "none": "No supporting files",
+          "noExtension": "No extension",
+          "importedOnly": "Only kept from imports",
+          "importedOnlyHelp": "On, only files an import kept from a model's site go. Off, files people added go too.",
+          "addedStay": "Files people added stay",
+          "addedGo": "Files people added go too",
+          "pick": "Pick the kinds to delete",
+          "loadFailed": "Couldn't read the supporting files",
+          "untouched": "Plates, and files people added, are never touched.",
+          "untouchedAll": "Plates and prepared prints are never touched.",
+          "dryRun_one": "Would delete {{files}} file, {{size}},",
+          "dryRun_other": "Would delete {{files}} files, {{size}},",
+          "fromModels_one": "from {{models}} model.",
+          "fromModels_other": "from {{models}} models.",
+          "kept_one": "{{files}} file stays: a model with no plates keeps its last script or CAD file.",
+          "kept_other": "{{files}} files stay: a model with no plates keeps its last script or CAD file.",
+          "personFiles_one": "{{files}} file · {{size}}",
+          "personFiles_other": "{{files}} files · {{size}}",
+          "morePeople_one": "{{count}} more person",
+          "morePeople_other": "{{count}} more people",
+          "kinds": {
+            "mesh": "Model files",
+            "laser": "Laser files",
+            "sliced": "Sliced files",
+            "cad": "CAD sources",
+            "script": "Scripts",
+            "picture": "Pictures",
+            "document": "Documents",
+            "licence": "Licences",
+            "archive": "Archives",
+            "scene-part": "Scene parts",
+            "cg-scene": "Animation and CG scenes",
+            "program": "Programs",
+            "junk": "System files",
+            "other": "Other files"
+          }
         }
       },
       "website": {
@@ -2363,7 +2415,8 @@
         "photosTrimmed_other": "Extra photos, keeping {{count}}",
         "photosKept_one": "{{count}} photo per model",
         "photosKept_other": "{{count}} photos per model",
-        "photosKeptAll": "All photos"
+        "photosKeptAll": "All photos",
+        "supportingFiles": "Supporting files ({{kinds}})"
       },
       "rendering": {
         "heading": "Rendering",

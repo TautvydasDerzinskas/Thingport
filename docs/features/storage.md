@@ -72,6 +72,12 @@ prints, slicer copies, and everything else (Studio designs, tag pictures, icons 
   opened in one, which takes a few seconds.
 - **Extra photos**: deletes each model's photos after the first 1, 3, 5 or 10, the cover always kept. This can't be
   undone, so it's never ticked for you and asks first. It also sets **Photos kept per model** to the same number.
+- **Supporting files**: deletes the files kept beside models (guides, CAD sources, pictures, archives and the like) of
+  the kinds and formats you pick; none is picked at first, and a picked kind's formats are all on until you untick
+  one. With **Only kept from imports** on, the default, files people added stay. Before it runs it shows how many files
+  and how much space would go, from how many models, and whose they are. Plates and prepared prints are never touched,
+  and a model with no plates keeps its last script or CAD file. This can't be undone, so it's never ticked for you and
+  asks first; each owner is told how many of their files went.
 
 The first three are ticked when there's anything to free. The clean-ups run in the background one after another, each
 with its progress, and closing the dialog doesn't stop them; a notification says how much was freed. They can't run

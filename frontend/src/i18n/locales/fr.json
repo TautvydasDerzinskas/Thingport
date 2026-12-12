@@ -603,7 +603,10 @@
         "achievementsCredited_one": "Vous avez obtenu {{count}} succès jusqu’ici",
         "achievementsCredited_many": "Vous avez obtenu {{count}} succès jusqu’ici",
         "achievementsCredited_other": "Vous avez obtenu {{count}} succès jusqu’ici",
-        "storageFreed": "{{size}} de stockage libérés"
+        "storageFreed": "{{size}} de stockage libérés",
+        "supportingFilesRemoved_one": "Un administrateur a supprimé {{count}} fichier annexe ({{size}}) de vos modèles",
+        "supportingFilesRemoved_other": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles",
+        "supportingFilesRemoved_many": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles"
       },
       "minutesAgo_many": "il y a {{count}} minutes",
       "hoursAgo_many": "il y a {{count}} heures",
@@ -1635,6 +1638,11 @@
             "title": "Photos en trop",
             "detail": "Ne garder que les premières photos de chaque modèle",
             "help": "Supprime les photos de chaque modèle au-delà des premières, la couverture toujours gardée. Les imports et nouvelles synchronisations en gardent ensuite autant (Photos par modèle)."
+          },
+          "supporting": {
+            "title": "Fichiers annexes",
+            "detail": "Guides, CAO, images et archives gardés à côté des modèles",
+            "help": "Fichiers gardés à côté des plateaux des modèles : guides, sources CAO, images, archives et autres. Choisissez les types et formats à supprimer. Les plateaux et les impressions préparées ne sont jamais touchés, un modèle sans plateau garde son dernier script ou fichier CAO, et chaque propriétaire est prévenu de ce qui a été supprimé."
           }
         },
         "cantUndo": "Irréversible",
@@ -1665,6 +1673,58 @@
           "running": "Libération de l’espace déjà en cours",
           "moving": "Les fichiers des modèles sont en cours de déplacement ; réessayez une fois terminé",
           "checking": "Les fichiers identiques sont en cours de vérification ; réessayez une fois terminé"
+        },
+        "confirmSupportingTitle_one": "Supprimer {{files}} fichier annexe ?",
+        "confirmSupportingTitle_other": "Supprimer {{files}} fichiers annexes ?",
+        "confirmSupportingTitle_many": "Supprimer {{files}} fichiers annexes ?",
+        "confirmSupportingMessage_one": "{{size}} de {{models}} modèle, supprimés définitivement. Son propriétaire est prévenu de ce qui a été supprimé.",
+        "confirmSupportingMessage_other": "{{size}} de {{models}} modèles, supprimés définitivement. Leurs propriétaires sont prévenus de ce qui a été supprimé.",
+        "confirmSupportingMessage_many": "{{size}} de {{models}} modèles, supprimés définitivement. Leurs propriétaires sont prévenus de ce qui a été supprimé.",
+        "confirmSupportingAction": "Supprimer les fichiers",
+        "supporting": {
+          "kind": "Type",
+          "format": "Format",
+          "none": "Aucun fichier annexe",
+          "noExtension": "Sans extension",
+          "importedOnly": "Seulement ceux gardés à l’import",
+          "importedOnlyHelp": "Activé, seuls les fichiers qu’un import a gardés depuis le site d’un modèle sont supprimés. Désactivé, ceux ajoutés par quelqu’un le sont aussi.",
+          "addedStay": "Les fichiers ajoutés par quelqu’un restent",
+          "addedGo": "Les fichiers ajoutés par quelqu’un sont supprimés aussi",
+          "pick": "Choisissez les types à supprimer",
+          "loadFailed": "Impossible de lire les fichiers annexes",
+          "untouched": "Les plateaux, et les fichiers ajoutés par quelqu’un, ne sont jamais touchés.",
+          "untouchedAll": "Les plateaux et les impressions préparées ne sont jamais touchés.",
+          "dryRun_one": "Supprimerait {{files}} fichier, {{size}},",
+          "dryRun_other": "Supprimerait {{files}} fichiers, {{size}},",
+          "dryRun_many": "Supprimerait {{files}} fichiers, {{size}},",
+          "fromModels_one": "de {{models}} modèle.",
+          "fromModels_other": "de {{models}} modèles.",
+          "fromModels_many": "de {{models}} modèles.",
+          "kept_one": "{{files}} fichier reste : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "kept_other": "{{files}} fichiers restent : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "kept_many": "{{files}} fichiers restent : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "personFiles_one": "{{files}} fichier · {{size}}",
+          "personFiles_other": "{{files}} fichiers · {{size}}",
+          "personFiles_many": "{{files}} fichiers · {{size}}",
+          "morePeople_one": "{{count}} autre personne",
+          "morePeople_other": "{{count}} autres personnes",
+          "morePeople_many": "{{count}} autres personnes",
+          "kinds": {
+            "mesh": "Fichiers de modèle",
+            "laser": "Fichiers laser",
+            "sliced": "Fichiers tranchés",
+            "cad": "Sources CAO",
+            "script": "Scripts",
+            "picture": "Images",
+            "document": "Documents",
+            "licence": "Licences",
+            "archive": "Archives",
+            "scene-part": "Parties de scène",
+            "cg-scene": "Scènes d’animation et de CG",
+            "program": "Programmes",
+            "junk": "Fichiers système",
+            "other": "Autres fichiers"
+          }
         }
       },
       "website": {
@@ -2459,7 +2519,8 @@
         "photosKept_one": "{{count}} photo par modèle",
         "photosKept_other": "{{count}} photos par modèle",
         "photosKept_many": "{{count}} photos par modèle",
-        "photosKeptAll": "Toutes les photos"
+        "photosKeptAll": "Toutes les photos",
+        "supportingFiles": "Fichiers annexes ({{kinds}})"
       },
       "rendering": {
         "heading": "Rendu",

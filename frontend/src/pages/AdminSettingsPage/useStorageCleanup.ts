@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { adminApi, type CleanupTaskKey, type PhotoKeep, type StorageCleanup } from "../../api/admin";
+import {
+  adminApi,
+  type CleanupTaskKey,
+  type PhotoKeep,
+  type StorageCleanup,
+  type SupportingFilter,
+} from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 
 const POLL_INTERVAL_MS = 1000;
+
+/** What the picked clean-ups need: how many photos each model keeps, and which supporting files go. */
+export type CleanupChoices = { keepPhotos: PhotoKeep | null; supporting: SupportingFilter | null };
 
 /** The clean-up running (or last run), followed while it runs; `onFinished` once one this page saw running ends. */
 export function useStorageCleanup(onFinished: () => void, onUnauthorized?: () => void) {
@@ -62,8 +71,8 @@ export function useStorageCleanup(onFinished: () => void, onUnauthorized?: () =>
   }, [running, onUnauthorized]);
 
   /** Throws a StorageCleanupError when the server refuses (one running already, files being moved or checked). */
-  const start = useCallback(async (tasks: CleanupTaskKey[], keepPhotos: PhotoKeep | null) => {
-    const started = await adminApi.startStorageCleanup(tasks, keepPhotos);
+  const start = useCallback(async (tasks: CleanupTaskKey[], choices: CleanupChoices) => {
+    const started = await adminApi.startStorageCleanup(tasks, choices);
     starts.current++;
     setCleanup(started);
   }, []);

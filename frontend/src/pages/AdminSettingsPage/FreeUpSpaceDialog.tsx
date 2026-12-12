@@ -15,6 +15,7 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { alpha, useTheme } from "@mui/material/styles";
+import AttachFileIcon from "@mui/icons-material/AttachFile";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CleaningServicesOutlinedIcon from "@mui/icons-material/CleaningServicesOutlined";
 import CloseIcon from "@mui/icons-material/Close";
@@ -40,6 +41,9 @@ import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
 import { useToast } from "../../components/ToastProvider";
 import { formatFileSize } from "../../utils/fileSize";
+import SupportingFilesPanel from "./SupportingFilesPanel";
+import type { CleanupChoices } from "./useStorageCleanup";
+import { useSupportingCleanup } from "./useSupportingCleanup";
 
 type Props = {
   /** null where storage couldn't be measured: then there's nothing to free from here, only a run's progress to show. */
@@ -48,7 +52,7 @@ type Props = {
   cleanup: StorageCleanup | null;
   /** The saved "Photos kept per model", which the photos clean-up starts from. */
   keepSetting: PhotoKeep | null;
-  onStart: (tasks: CleanupTaskKey[], keepPhotos: PhotoKeep | null) => Promise<void>;
+  onStart: (tasks: CleanupTaskKey[], choices: CleanupChoices) => Promise<void>;
   onClose: () => void;
   onUnauthorized?: () => void;
 };
@@ -58,10 +62,23 @@ const ICONS: Record<CleanupTaskKey, React.ReactNode> = {
   compress: <CompressIcon />,
   slicer: <LayersOutlinedIcon />,
   photos: <PhotoLibraryOutlinedIcon />,
+  supporting: <AttachFileIcon />,
 };
 
-// Photos are gone for good, so they're never ticked for the admin.
-const DEFAULT_ON: Record<CleanupTaskKey, boolean> = { old: true, compress: true, slicer: true, photos: false };
+// Photos and supporting files are gone for good, so they're never ticked for the admin.
+const DEFAULT_ON: Record<CleanupTaskKey, boolean> = {
+  old: true,
+  compress: true,
+  slicer: true,
+  photos: false,
+  supporting: false,
+};
+
+// Where a row's text starts: its padding, the 36 px icon and the gap after it.
+const TEXT_INDENT = 24 + 36 + 14;
+
+// Deleted for good: these carry "Can't be undone", and each asks before it starts.
+const FOR_GOOD: ReadonlySet<CleanupTaskKey> = new Set(["photos", "supporting"]);
 
 // The server's reasons for refusing a start, by their keys under adminSettings.freeSpace.refused.
 const REFUSALS: Record<string, string | undefined> = {
@@ -95,19 +112,31 @@ function TaskIcon({ children }: { children: React.ReactNode }) {
  * Closing it doesn't stop one that's running; opening it again shows how far it got.
  */
 export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart, onClose, onUnauthorized }: Props) {
-  const { t } = useTranslation(["app", "common"]);
+  const { t, i18n } = useTranslation(["app", "common"]);
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const confirm = useConfirm();
   const toast = useToast();
   const [keep, setKeep] = React.useState<PhotoKeep>(keepSetting ?? 3);
   const [starting, setStarting] = React.useState(false);
+  const supporting = useSupportingCleanup(onUnauthorized);
 
+  // Supporting files free what the dry run of the picks says, nothing until a kind is picked and it's in.
   const frees = (key: CleanupTaskKey): number =>
-    !usage ? 0 : key === "photos" ? usage.freeable.photos[keep] : usage.freeable[key];
+    key === "supporting"
+      ? supporting.filter && supporting.overview
+        ? supporting.overview.run.bytes
+        : 0
+      : !usage
+        ? 0
+        : key === "photos"
+          ? usage.freeable.photos[keep]
+          : usage.freeable[key];
   // Whether there's anything to free at all: for photos, keeping only one, so the switch stays usable to pick fewer.
   const available = (key: CleanupTaskKey): boolean =>
-    !!usage && (key === "photos" ? usage.freeable.photos[PHOTO_KEEP_OPTIONS[0]] : usage.freeable[key]) > 0;
+    key === "supporting"
+      ? (supporting.overview?.all.bytes ?? 0) > 0
+      : !!usage && (key === "photos" ? usage.freeable.photos[PHOTO_KEEP_OPTIONS[0]] : usage.freeable[key]) > 0;
   const [selected, setSelected] = React.useState<Record<CleanupTaskKey, boolean>>(
     () => Object.fromEntries(CLEANUP_TASKS.map((key) => [key, DEFAULT_ON[key]])) as Record<CleanupTaskKey, boolean>,
   );
@@ -122,7 +151,7 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
   const freed = run?.tasks.reduce((sum, task) => sum + task.freed, 0) ?? 0;
 
   const start = async () => {
-    if (selected.photos && frees("photos") > 0) {
+    if (chosen.includes("photos")) {
       const ok = await confirm({
         title: t("adminSettings.freeSpace.confirmPhotosTitle"),
         message: t("adminSettings.freeSpace.confirmPhotosMessage", { count: keep }),
@@ -131,9 +160,29 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
       });
       if (!ok) return;
     }
+    const going = chosen.includes("supporting") ? supporting.overview?.run : undefined;
+    if (going) {
+      const ok = await confirm({
+        title: t("adminSettings.freeSpace.confirmSupportingTitle", {
+          count: going.files,
+          files: going.files.toLocaleString(i18n.language),
+        }),
+        message: t("adminSettings.freeSpace.confirmSupportingMessage", {
+          count: going.models,
+          models: going.models.toLocaleString(i18n.language),
+          size: formatFileSize(going.bytes),
+        }),
+        confirmLabel: t("adminSettings.freeSpace.confirmSupportingAction"),
+        destructive: true,
+      });
+      if (!ok) return;
+    }
     setStarting(true);
     try {
-      await onStart(chosen, chosen.includes("photos") ? keep : null);
+      await onStart(chosen, {
+        keepPhotos: chosen.includes("photos") ? keep : null,
+        supporting: chosen.includes("supporting") ? supporting.filter : null,
+      });
       setShowProgress(true);
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -162,7 +211,8 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
       <DialogContent dividers sx={{ p: 0 }}>
         {rowKeys.map((key, index) => {
           const task = run?.tasks.find((candidate) => candidate.key === key);
-          const amount = frees(key);
+          // Supporting files not picked show all there is of them.
+          const amount = key === "supporting" && !selected.supporting ? supporting.total : frees(key);
           return (
             <Box key={key}>
               {index > 0 && <Divider />}
@@ -176,7 +226,7 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
                   >
                     {t(`adminSettings.freeSpace.tasks.${key}.title`)}
                     <HelpTip text={t(`adminSettings.freeSpace.tasks.${key}.help`)} />
-                    {key === "photos" && (
+                    {FOR_GOOD.has(key) && (
                       <Chip
                         size="small"
                         icon={<WarningAmberOutlinedIcon />}
@@ -229,6 +279,12 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
                   </>
                 )}
               </Stack>
+              {key === "supporting" && !run && selected.supporting && available(key) && (
+                // Under the row, in line with its text: the row's icon, size and switch stay with its title.
+                <Box sx={{ pl: `${TEXT_INDENT}px`, pr: 3, pb: 1.75, mt: -0.75 }}>
+                  <SupportingFilesPanel state={supporting} disabled={starting} />
+                </Box>
+              )}
             </Box>
           );
         })}
@@ -254,7 +310,8 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
             <Button
               variant="contained"
               startIcon={<CleaningServicesOutlinedIcon />}
-              disabled={!chosen.length || starting}
+              // A dry run still on its way would start what the admin hasn't seen.
+              disabled={!chosen.length || starting || (selected.supporting && !supporting.current)}
               onClick={() => void start()}
             >
               {total > 0

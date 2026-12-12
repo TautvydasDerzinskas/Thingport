@@ -145,6 +145,15 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `tests/makeronlineImport.test.ts` ("MakerOnline's extras (Q11)"), `tests/makerworldGrabHandover.test.ts` ("by the
   Include supporting files switch of the import the CAPTCHA stopped"), and in Grab by
   `providers/makeronline/background.test.ts` and `providers/makeronline/signInPage.test.ts` ("within time limits").
+- **A clean-up of supporting files deletes what its dry run showed.** Free up space's "Supporting files"
+  (`services/supportingCleanup.ts`) deletes `SUPPORTING` files whose kind and format (`formatOfStored`) the admin both
+  listed, and while "only kept from imports" is on only those with an `importedFrom`: never a plate, the prepared print
+  or `LICENSE.txt`, and never the last script or CAD file of a model with no plates, which keeps the first
+  `standAloneFiles` gives when the filter takes them all. The dry run (`POST /api/admin/storage/cleanup/supporting`) and
+  the run are one plan; the run reads each model again in a turn of its lane and deletes the planned files that still
+  match in one journalled removal (`deleteSupportingFilesIn`, Journal 5), or none of them, counted as failed. It's for
+  admins, runs only when asked (no kind is picked at first), tells each owner but the admin what went and logs the
+  filter with what it planned. Pinned by `tests/supportingCleanup.test.ts`.
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
   (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says

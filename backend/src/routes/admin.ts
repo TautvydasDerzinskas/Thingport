@@ -28,6 +28,12 @@ import {
   type StorageCleanupRun,
 } from "../services/storageCleanup";
 import { currentStorageMove } from "../services/storageMoveService";
+import {
+  previewSupportingCleanup,
+  type SupportingFilter,
+  type SupportingOverview,
+} from "../services/supportingCleanup";
+import { KINDS, type Kind } from "../files/kinds";
 import { currentFileReuseBackfill } from "../services/fileReuseBackfill";
 import { PHOTO_KEEP_OPTIONS, type PhotoKeep } from "../services/settingsService";
 import { deleteUser, deleteUserModels, permissionsOver, setUserRole } from "../services/userAdminService";
@@ -145,9 +151,50 @@ function storageCleanupOut(run: StorageCleanupRun | null) {
     started_at: run.startedAt,
     finished_at: run.finishedAt,
     keep_photos: run.keepPhotos,
+    supporting: run.supporting && supportingFilterOut(run.supporting),
     tasks: run.tasks,
   };
 }
+
+const KIND_NAMES: ReadonlySet<string> = new Set(KINDS.map((row) => row.kind));
+// Which supporting files a clean-up takes: a file goes when its kind and its format (its extension, "" for none) are
+// both listed, and while imported_only is on, only one an import kept.
+const supportingSchema = z.object({
+  kinds: z.array(z.string().refine((kind) => KIND_NAMES.has(kind), "Unknown kind")).max(KINDS.length),
+  formats: z.array(z.string().max(40)).max(1000),
+  imported_only: z.boolean(),
+});
+const supportingFilterOf = (body: z.infer<typeof supportingSchema>): SupportingFilter => ({
+  kinds: body.kinds as Kind[],
+  formats: body.formats,
+  importedOnly: body.imported_only,
+});
+const supportingFilterOut = (filter: SupportingFilter) => ({
+  kinds: filter.kinds,
+  formats: filter.formats,
+  imported_only: filter.importedOnly,
+});
+const supportingOverviewOut = ({ all, kinds, run }: SupportingOverview) => ({
+  all,
+  kinds,
+  run: {
+    files: run.files,
+    bytes: run.bytes,
+    models: run.models,
+    people: run.people.map(({ userId, ...each }) => ({ user_id: userId, ...each })),
+    kept: run.kept,
+  },
+});
+
+// Free up space's supporting files: the kinds and formats there are, and what a filter would delete. A read, sent as a
+// POST for its filter's lists.
+router.post(
+  "/storage/cleanup/supporting",
+  asyncHandler(async (req, res) => {
+    const filter = supportingFilterOf(parseBody(supportingSchema, req.body));
+    res.json(supportingOverviewOut(await previewSupportingCleanup(filter)));
+  }),
+);
 
 // Free up space: the clean-ups picked in Administration → Storage, run in the background; the page follows them here.
 router.get(
@@ -164,6 +211,7 @@ const cleanupSchema = z.object({
     .refine((value): value is PhotoKeep => (PHOTO_KEEP_OPTIONS as readonly number[]).includes(value))
     .nullable()
     .optional(),
+  supporting: supportingSchema.nullable().optional(),
 });
 router.post(
   "/storage/cleanup",
@@ -172,6 +220,13 @@ router.post(
     if (body.tasks.includes("photos") && !body.keep_photos) {
       throw new HttpError(400, "Say how many photos each model keeps", "keep_photos_required");
     }
+    const supporting =
+      body.tasks.includes("supporting") && body.supporting ? supportingFilterOf(body.supporting) : null;
+    if (body.tasks.includes("supporting") && (!supporting?.kinds.length || !supporting.formats.length)) {
+      throw new HttpError(400, "Say which kinds and formats of supporting files go", "supporting_required");
+    }
+    // What it would delete, for the log: read before anything else is checked, so nothing starts meanwhile unchecked.
+    const planned = supporting && (await previewSupportingCleanup(supporting)).run;
     if (currentStorageCleanup()?.running) {
       throw new HttpError(409, "Space is already being freed", "storage_cleanup_running");
     }
@@ -182,11 +237,24 @@ router.post(
       throw new HttpError(409, "Identical files are being checked; try again once that's done", "file_reuse_running");
     }
     const keepPhotos = (body.keep_photos as PhotoKeep | null | undefined) ?? null;
-    startStorageCleanup(req.userId!, body.tasks, keepPhotos, forgetStorageUsage);
+    startStorageCleanup(req.userId!, body.tasks, { keepPhotos, supporting }, forgetStorageUsage);
     void createLog({
       userId: req.userId!,
       action: "storage_cleanup_started",
-      details: { tasks: body.tasks, ...(body.tasks.includes("photos") ? { keep_photos: keepPhotos } : {}) },
+      details: {
+        tasks: body.tasks,
+        ...(body.tasks.includes("photos") ? { keep_photos: keepPhotos } : {}),
+        ...(supporting && planned
+          ? {
+              supporting: {
+                ...supportingFilterOut(supporting),
+                files: planned.files,
+                bytes: planned.bytes,
+                models: planned.models,
+              },
+            }
+          : {}),
+      },
     });
     res.json({ cleanup: storageCleanupOut(currentStorageCleanup()) });
   }),
