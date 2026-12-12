@@ -343,6 +343,45 @@ describe("a zip or tar", () => {
     expect(next.failed).toEqual(["dragon-kit.zip (Disk full)"]);
   });
 
+  it("whose start's answer was lost is followed when the server started it, and named failed when it didn't", async () => {
+    stageArchive.mockResolvedValue(staged(kitPlan));
+    importArchive.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    archiveImport
+      .mockResolvedValueOnce({ state: "importing", processed: 0, total: 1, prints: [], failed: [], error: null })
+      .mockResolvedValueOnce({
+        state: "done",
+        processed: 1,
+        total: 1,
+        prints: [printOf("dragon")],
+        failed: [],
+        error: null,
+      });
+    const { flow, tally } = setup();
+    await flow.uploadPlanned(lonePick(), tally);
+    expect(tally).toMatchObject({ uploaded: 1, failed: [] });
+    expect(dropArchive).not.toHaveBeenCalled();
+
+    importArchive.mockRejectedValueOnce(new Error("readme.md isn't in dragon-kit.zip"));
+    archiveImport.mockResolvedValueOnce({
+      state: "staged",
+      processed: 0,
+      total: 0,
+      prints: [],
+      failed: [],
+      error: null,
+    });
+    const refused = newUploadTally();
+    await flow.uploadPlanned(lonePick(), refused);
+    expect(refused.failed).toEqual(["dragon-kit.zip (readme.md isn't in dragon-kit.zip)"]);
+    expect(dropArchive).toHaveBeenCalledWith("s1");
+
+    importArchive.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    archiveImport.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const lost = newUploadTally();
+    await flow.uploadPlanned(lonePick(), lost);
+    expect(lost).toMatchObject({ failed: [], unchecked: ["dragon-kit.zip"] });
+  });
+
   it("whose import the server took, but couldn't be asked about after, is named as unchecked, not failed", async () => {
     stageArchive.mockResolvedValue(staged(kitPlan));
     archiveImport.mockRejectedValue(new Error("Bad gateway"));

@@ -99,6 +99,27 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
     }
   };
 
+  /** Starts the staged archive's import. A start whose answer didn't come may still have started: the session says.
+   *  One still staged wasn't, and is let go; one that can't be asked is lost track of (ArchiveStatusLost). */
+  const startImport = async (id: string, body: Parameters<typeof printsApi.importArchive>[1]) => {
+    try {
+      await printsApi.importArchive(id, body);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) throw err;
+      let state;
+      try {
+        ({ state } = await printsApi.archiveImport(id));
+      } catch (check) {
+        if (check instanceof UnauthorizedError) throw check;
+        throw new ArchiveStatusLost("", { cause: err });
+      }
+      if (state === "staged") {
+        void printsApi.dropArchive(id);
+        throw err;
+      }
+    }
+  };
+
   /** A zip or tar: read on the server, planned there, and imported there in the background (D4). Its library folder
    *  is made only once it's to be imported. */
   const importArchive = async (file: File, tally: UploadTally, categoryOf: () => Promise<string | null>) => {
@@ -142,7 +163,7 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
       return;
     }
     try {
-      await printsApi.importArchive(id, { entries: choice.paths, mode: choice.mode, category_id: category });
+      await startImport(id, { entries: choice.paths, mode: choice.mode, category_id: category });
       const outcome = await archiveOutcome(id);
       if (outcome.state === "failed") {
         addUploadResult(tally, { uploaded: 0, failed: [failureLabel(file.name, outcome.error?.detail)] });
