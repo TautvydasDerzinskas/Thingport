@@ -1,0 +1,154 @@
+import { gzipSync } from "node:zlib";
+import request from "supertest";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+import { resetArchiveSessionsForTest, sweepArchiveSessionsForTest } from "../src/intake/uploadSessions";
+import { useStorageKit, type KitUser } from "./harness";
+import { tar } from "./helpers/tar";
+import { contentOf, zipOf, type FileTree } from "./intake/files";
+
+// An uploaded zip or tar is read on the server (D4): staged, listed with each mode's dry run, then imported as picked,
+// in the background, with its owner asking how it's going.
+
+const app = createApp();
+const kit = useStorageKit(app);
+
+afterEach(async () => {
+  await resetArchiveSessionsForTest();
+});
+
+const auth = (user: KitUser) => ({ Authorization: `Bearer ${user.token}` });
+
+async function stage(user: KitUser, name: string, bytes: Buffer) {
+  return request(app).post("/api/upload/archive").set(auth(user)).attach("file", bytes, name);
+}
+
+async function finished(user: KitUser, id: string) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const res = await request(app).get(`/api/upload/archive/${id}`).set(auth(user));
+    if (res.status !== 200 || res.body.state !== "importing") return res;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("The import didn't finish");
+}
+
+const KIT: FileTree = {
+  "Dragon/dragon-body.stl": null,
+  "Dragon/dragon-wings.stl": null,
+  "Dragon/assembly.pdf": null,
+  "Stand/stand.3mf": null,
+  "Stand/stand-photo.jpg": null,
+  "readme.txt": null,
+};
+
+describe("an uploaded archive", () => {
+  it("is listed with each mode's dry run, proposing a model per folder for two folders of models", async () => {
+    const owner = await kit.user();
+    const res = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: "dragon-kit.zip", default_mode: "folder", asks: true });
+    expect(res.body.entries.map((entry: { path: string; kind: string }) => [entry.path, entry.kind])).toEqual([
+      ["Dragon/assembly.pdf", "document"],
+      ["Dragon/dragon-body.stl", "mesh"],
+      ["Dragon/dragon-wings.stl", "mesh"],
+      ["Stand/stand-photo.jpg", "picture"],
+      ["Stand/stand.3mf", "mesh"],
+      ["readme.txt", "document"],
+    ]);
+    expect(res.body.plans.one.counts).toEqual({ models: 1, plates: 3, supporting: 2, pictures: 1, skipped: 0 });
+    expect(res.body.plans.folder.counts).toEqual({ models: 2, plates: 3, supporting: 1, pictures: 1, skipped: 1 });
+    expect(res.body.plans.files.counts).toEqual({ models: 3, plates: 3, supporting: 0, pictures: 0, skipped: 3 });
+  });
+
+  it("imports as picked, in the background, and says what it made and what it left", async () => {
+    const owner = await kit.user();
+    const staged = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    const entries = staged.body.entries.map((entry: { path: string }) => entry.path);
+    const started = await request(app)
+      .post(`/api/upload/archive/${staged.body.id}/import`)
+      .set(auth(owner))
+      .send({ entries, mode: "folder" });
+    expect(started.status).toBe(202);
+    const done = await finished(owner, staged.body.id);
+    expect(done.body).toMatchObject({ state: "done", failed: ["readme.txt"], error: null });
+    expect(done.body.prints.map((print: { name: string }) => print.name).toSorted()).toEqual(["Dragon", "Stand"]);
+    const notice = await prisma.notification.findFirst({ where: { userId: owner.id }, orderBy: { createdAt: "desc" } });
+    expect(notice).not.toBeNull();
+    const again = await request(app)
+      .post(`/api/upload/archive/${staged.body.id}/import`)
+      .set(auth(owner))
+      .send({ entries, mode: "folder" });
+    expect(again.status).toBe(409);
+  });
+
+  it("reads a gzipped tar, and opens one archive that holds nothing but another", async () => {
+    const owner = await kit.user();
+    const seed = kit.nonce();
+    const inner = tar([{ name: "Frog/frog.stl", body: await contentOf("frog.stl", seed) }]);
+    const res = await stage(owner, "frog.tgz", gzipSync(tar([{ name: "frog.tar", body: inner }])));
+    expect(res.status).toBe(200);
+    expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["Frog/frog.stl"]);
+    expect(res.body.asks).toBe(false);
+  });
+
+  it("refuses a file that isn't an archive, and one with no files in it", async () => {
+    const owner = await kit.user();
+    const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));
+    expect([notOne.status, notOne.body.code]).toEqual([415, "not_an_archive"]);
+    const empty = await stage(owner, "empty.zip", await zipOf({ ".DS_Store": null }, kit.nonce()));
+    expect(empty.status).toBe(400);
+  });
+
+  it("is its owner's alone, takes only its own entries, and goes once dropped or left too long", async () => {
+    const owner = await kit.user();
+    const other = await kit.user();
+    const staged = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    const id = staged.body.id as string;
+    expect((await request(app).get(`/api/upload/archive/${id}`).set(auth(other))).status).toBe(404);
+    const stranger = await request(app)
+      .post(`/api/upload/archive/${id}/import`)
+      .set(auth(owner))
+      .send({ entries: ["../secret.stl"], mode: "one" });
+    expect(stranger.status).toBe(400);
+    expect((await request(app).delete(`/api/upload/archive/${id}`).set(auth(owner))).status).toBe(204);
+    expect((await request(app).get(`/api/upload/archive/${id}`).set(auth(owner))).status).toBe(404);
+
+    const left = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    await sweepArchiveSessionsForTest(2 * 60 * 60_000);
+    expect((await request(app).get(`/api/upload/archive/${left.body.id}`).set(auth(owner))).status).toBe(404);
+  });
+});
+
+describe("an upload request", () => {
+  it("keeps each file's folder in its model, under the name sent", async () => {
+    const owner = await kit.user();
+    const seed = kit.nonce();
+    const res = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .field("name", "Dragon")
+      .field("folders", JSON.stringify([null, "docs"]))
+      .attach("files", await contentOf("body.stl", seed), "body.stl")
+      .attach("files", await contentOf("guide.pdf", seed), "guide.pdf");
+    expect(res.status).toBe(200);
+    const [print] = res.body.prints;
+    expect(print.name).toBe("Dragon");
+    const files = await prisma.printFile.findMany({ where: { printId: print.id } });
+    expect(files.map((file) => [file.folder, file.filename])).toEqual([["docs", "guide.pdf"]]);
+  });
+
+  it("refuses folders that don't match the files, or climb out of the model", async () => {
+    const owner = await kit.user();
+    const seed = kit.nonce();
+    const send = (folders: unknown) =>
+      request(app)
+        .post("/api/upload")
+        .set(auth(owner))
+        .field("folders", JSON.stringify(folders))
+        .attach("files", Buffer.from(String(seed)), "body.stl");
+    expect((await send([])).status).toBe(400);
+    expect((await send(["../up"])).status).toBe(400);
+  });
+});

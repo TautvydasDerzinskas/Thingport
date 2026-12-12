@@ -16,7 +16,8 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { sendStored } from "../utils/sendStored";
 import { modelUpload } from "../uploadMiddleware";
 import { resolvePlateFilePath } from "../services/printCreation";
-import { createUploadedModel } from "../services/uploadService";
+import { createUploadedModel, type UploadedFile } from "../services/uploadService";
+import { uploadFolders, uploadGroups } from "../intake/upload";
 import { plateStillNames, plateThumbPath, relocatePrintsForToken } from "../services/printService";
 import { assignCategory, setPrintCategory } from "../services/printCategoryService";
 import { mergeModels } from "../services/modelMergeService";
@@ -65,7 +66,15 @@ import {
 } from "../services/licenseService";
 import { readableCollection, readablePrintOutById, readablePrintWhere, withOwners } from "../services/socialService";
 import { resetPrintSource } from "../services/printFileService";
-import { couldSplit, defaultMode, type IntakePlan, PLAN_MODES, planIntake, supportingFiles } from "../intake/plan";
+import { dryRun, PLAN_MODES } from "../intake/plan";
+import {
+  archiveSession,
+  dropArchiveSession,
+  type RunArchiveImport,
+  stageArchive,
+  startArchiveImport,
+} from "../intake/uploadSessions";
+import { extractZipEntriesToPrints } from "../services/zipService";
 import { normalizeZipEntryPath } from "../files/names";
 import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH } from "../utils/archiveReader";
 
@@ -117,9 +126,15 @@ router.post(
   modelUpload.array("files"),
   asyncHandler(async (req, res) => {
     const uploaded = (req.files as Express.Multer.File[]) || [];
-    // What a computer leaves among files (".DS_Store", a "._" fork, Thumbs.db) is never a model or part of one.
-    const files = uploaded.filter((f) => !isJunk(f.originalname));
     const body = req.body as Record<string, string | undefined>;
+    // Each file's folder in its model, in the order the files were sent: a folder upload's model keeps its folders.
+    const folders = uploadFolders(body.folders, uploaded.length);
+    // What a computer leaves among files (".DS_Store", a "._" fork, Thumbs.db) is never a model or part of one.
+    const files: UploadedFile[] = uploaded.flatMap((f, at) =>
+      isJunk(f.originalname)
+        ? []
+        : [{ path: f.path, originalname: f.originalname, mimetype: f.mimetype, folder: folders[at] }],
+    );
     // A browser uploading a batch one request at a time sends notify=false, then one summary at the end.
     const notify = body.notify !== "false";
     // What the model is, for the notification: the customizer and the tools say so, since nothing in the
@@ -150,19 +165,29 @@ router.post(
       const printsOut = [];
       // Files that make no model on their own, each named with why (D4-B), when others in the request do.
       const skipped: { name: string; reason: string }[] = [];
-      // One model per file, or one holding them all.
-      const groups = files.length === 1 || mode === "separate" ? files.map((f) => [f]) : [files];
-      for (const group of groups) {
+      const name = body.name?.trim() || undefined;
+      const planned = await uploadGroups(files, mode, name);
+      if (!planned.groups.length) throw nothingStandsAlone(files.map((f) => normalizeFileName(f.originalname)));
+      for (const f of planned.skipped) {
+        const kept = normalizeFileName(f.originalname);
+        skipped.push({ name: kept, reason: nothingStandsAlone([kept]).message });
+        pending.delete(f);
+      }
+      for (const group of planned.groups) {
         let print;
         try {
-          print = await createUploadedModel(req.userId!, meta, group);
+          print = await createUploadedModel(req.userId!, meta, group.files, { nameHint: group.nameHint });
         } catch (err) {
           // One model per file: a file that stands on nothing is skipped while others still make theirs.
-          if (groups.length === 1 || !(err instanceof HttpError) || err.code !== "nothing_stands_alone") throw err;
-          for (const f of group) skipped.push({ name: normalizeFileName(f.originalname), reason: err.message });
+          if (planned.groups.length === 1 || !(err instanceof HttpError) || err.code !== "nothing_stands_alone") {
+            throw err;
+          }
+          for (const f of group.from) skipped.push({ name: normalizeFileName(f.originalname), reason: err.message });
           continue;
+        } finally {
+          await Promise.all(group.temp.map((one) => fs.promises.rm(one, { force: true }).catch(() => undefined)));
         }
-        for (const f of group) pending.delete(f);
+        for (const f of group.from) pending.delete(f);
         created.push({ id: print.id, name: print.title || print.name });
         printsOut.push(await printOutById(req.userId!, print.id));
       }
@@ -231,27 +256,89 @@ router.post(
 const uploadPlanSchema = z.object({
   paths: z.array(z.string().max(ARCHIVE_MAX_PATH)).min(1).max(ARCHIVE_MAX_ENTRIES),
 });
-const planOut = ({ models, skipped }: IntakePlan) => ({
-  models: models.map((model) => ({ name: model.name, category: model.category, files: model.files })),
-  skipped,
-  counts: {
-    models: models.length,
-    // The files beside what each model stands on: documents, pictures and the like.
-    supporting: models.flatMap((model) => supportingFiles(model.files)).length,
-    skipped: skipped.length,
-  },
-});
 router.post(
   "/upload/plan",
   asyncHandler(async (req, res) => {
     const body = parseBody(uploadPlanSchema, req.body);
     const paths = body.paths.flatMap((raw) => normalizeZipEntryPath(raw) ?? []);
     if (!paths.length) throw new HttpError(400, "No files to plan");
-    res.json({
-      default_mode: defaultMode(paths),
-      asks: couldSplit(paths),
-      plans: Object.fromEntries(PLAN_MODES.map((mode) => [mode, planOut(planIntake(paths, mode))])),
-    });
+    res.json(dryRun(paths));
+  }),
+);
+
+// An uploaded zip or tar, read on the server (intake/uploadSessions.ts): staged and listed with each mode's dry run,
+// then imported as picked, in the background since a big one outlasts a request; the page asks how it's going.
+router.post(
+  "/upload/archive",
+  modelUpload.array("file"),
+  asyncHandler(async (req, res) => {
+    const sent = (req.files as Express.Multer.File[]) || [];
+    try {
+      if (sent.length !== 1) throw new HttpError(400, "Send one zip or tar archive");
+      res.json(await stageArchive(req.userId!, sent[0].path, sent[0].originalname));
+    } finally {
+      for (const f of sent) if (fs.existsSync(f.path)) fs.rmSync(f.path, { force: true });
+    }
+  }),
+);
+
+const archiveImportSchema = z.object({
+  entries: z.array(z.string().max(ARCHIVE_MAX_PATH)).min(1).max(ARCHIVE_MAX_ENTRIES),
+  mode: z.enum(PLAN_MODES),
+  category_id: z.string().nullish(),
+});
+
+/** An archive's import for its owner, told as an upload is: one notification naming what came in and what didn't. */
+const runArchiveImport =
+  (userId: string): RunArchiveImport =>
+  async (archive, request, onProgress) => {
+    try {
+      const { prints, failed } = await extractZipEntriesToPrints(
+        userId,
+        archive,
+        request.entries,
+        { mode: request.mode, categoryId: request.categoryId, zipName: request.zipName },
+        (processed, total) => onProgress(processed, total),
+      );
+      const made = prints.map((print) => ({ id: print.id, name: print.title || print.name }));
+      await notifyUpload(userId, made, { names: failed.map((file) => path.posix.basename(file)) }).catch((err) =>
+        console.error("Upload notification failed:", err),
+      );
+      return { printIds: prints.map((print) => print.id), failed };
+    } catch (err) {
+      const reason = err instanceof HttpError ? err.message : undefined;
+      await notifyUpload(userId, [], { names: [request.zipName], count: 1, reason }).catch((e) =>
+        console.error("Upload notification failed:", e),
+      );
+      throw err;
+    }
+  };
+
+router.post(
+  "/upload/archive/:id/import",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(archiveImportSchema, req.body);
+    const entries = body.entries.flatMap((raw) => normalizeZipEntryPath(raw) ?? []);
+    const request = { entries, mode: body.mode, categoryId: body.category_id ?? null };
+    startArchiveImport(req.userId!, req.params.id, request, runArchiveImport(req.userId!));
+    res.status(202).json({ ok: true });
+  }),
+);
+
+router.get(
+  "/upload/archive/:id",
+  asyncHandler(async (req, res) => {
+    const { printIds, ...session } = archiveSession(req.userId!, req.params.id);
+    const loaded = session.state === "done" ? await printOutsByIds(req.userId!, printIds) : new Map();
+    res.json({ ...session, prints: printIds.flatMap((id) => loaded.get(id) ?? []) });
+  }),
+);
+
+router.delete(
+  "/upload/archive/:id",
+  asyncHandler(async (req, res) => {
+    await dropArchiveSession(req.userId!, req.params.id);
+    res.status(204).end();
   }),
 );
 

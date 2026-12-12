@@ -1,7 +1,8 @@
 import path from "node:path";
-import { kindOfStored, standAloneOf } from "../files/kinds";
+import { kindOfStored, LEGACY, standAloneOf } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 import { isGltfName } from "../services/gltfPacker";
+import { PICTURE_MAX_BYTES } from "../uploadMiddleware";
 
 // How a set of files becomes models (D4): one model, a model per folder, or a model per file. It reads paths alone, so
 // a dry run (POST /upload/plan) counts what the import then makes. Junk is dropped without a word; a file no model
@@ -40,12 +41,28 @@ export function standsAlone(file: string): boolean {
   return standAloneOf(kindOfStored(path.posix.basename(file))) !== false;
 }
 
-/** A model's files beside what it stands on (D4-A): its plates, or with none its scripts and CAD files. A CAD file
- *  beside a mesh is one of them. */
-export function supportingFiles(files: readonly string[]): string[] {
-  const roles = files.map((file) => standAloneOf(kindOfStored(path.posix.basename(file))));
-  const stands = roles.includes("plate") ? "plate" : "p0";
-  return files.filter((_, at) => roles[at] !== stands);
+export type RoleCounts = { plates: number; supporting: number; pictures: number };
+
+/** What a model's files become, as an upload sorts them (sortUpload): its renderable meshes are its plates, or with
+ *  none its laser and sliced files; a raster picture up to the gallery's limit is a picture; the rest are supporting
+ *  files, apart from what a plate-less model stands on (its scripts and CAD files, D4-A) and a scene's parts, which
+ *  pack into its .glb. A size left out counts as within the limit. */
+export function roleCounts(files: readonly string[], sizes?: ReadonlyMap<string, number>): RoleCounts {
+  const ext = (file: string) => path.posix.extname(normalizeFileName(path.posix.basename(file))).toLowerCase();
+  const kind = (file: string) => kindOfStored(path.posix.basename(file));
+  const renderable = files.filter((file) => LEGACY.renderable.has(ext(file)));
+  const plates = renderable.length ? renderable : files.filter((file) => standAloneOf(kind(file)) === "plate");
+  const packs = files.some(isScene);
+  const rest = files.filter(
+    (file) =>
+      !plates.includes(file) &&
+      !(packs && kind(file) === "scene-part") &&
+      !(!plates.length && standAloneOf(kind(file)) === "p0"),
+  );
+  const pictures = rest.filter(
+    (file) => LEGACY.photo.has(ext(file)) && (sizes?.get(file) ?? 0) <= PICTURE_MAX_BYTES,
+  ).length;
+  return { plates: plates.length, supporting: rest.length - pictures, pictures };
 }
 
 /** The folders that hold a file that stands alone, each a model in "folder" mode, by path. */
@@ -166,4 +183,32 @@ export function folderInModel(file: string, model: Pick<PlannedModel, "root">): 
   const folder = folderOf(file);
   const under = model.root ? folder.slice(model.root.length + 1) : folder;
   return under || null;
+}
+
+export type PlanCounts = RoleCounts & { models: number; skipped: number };
+export type DryRun = {
+  default_mode: "one" | "folder";
+  asks: boolean;
+  plans: Record<PlanMode, { models: PlannedModel[]; skipped: string[]; counts: PlanCounts }>;
+};
+
+/** What each mode would make of the paths, the mode their shape proposes (D4-C), and whether to ask (D4-D): the
+ *  answer to a dry run, of an upload's paths or an archive's entries (with their sizes). */
+export function dryRun(paths: readonly string[], sizes?: ReadonlyMap<string, number>): DryRun {
+  const plans = Object.fromEntries(
+    PLAN_MODES.map((mode) => {
+      const { models, skipped } = planIntake(paths, mode);
+      const roles = models.map((model) => roleCounts(model.files, sizes));
+      const sum = (key: keyof RoleCounts) => roles.reduce((total, one) => total + one[key], 0);
+      const counts = {
+        models: models.length,
+        plates: sum("plates"),
+        supporting: sum("supporting"),
+        pictures: sum("pictures"),
+        skipped: skipped.length,
+      };
+      return [mode, { models, skipped, counts }];
+    }),
+  ) as DryRun["plans"];
+  return { default_mode: defaultMode(paths), asks: couldSplit(paths), plans };
 }

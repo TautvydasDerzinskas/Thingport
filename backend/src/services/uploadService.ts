@@ -117,10 +117,8 @@ export async function sortUpload(
   files: UploadedFile[],
 ): Promise<{ plates: UploadedFile[]; photos: UploadedFile[]; supporting: UploadedFile[] }> {
   const kindOf = (f: UploadedFile) => kindOfStored(normalizeFileName(f.originalname));
-  // A zip stays a plate until the server plans how archives become models.
-  const zip = (f: UploadedFile) => path.extname(normalizeFileName(f.originalname)).toLowerCase() === ".zip";
   const renderable = files.filter(isRenderable);
-  const plates = renderable.length ? renderable : files.filter((f) => standAloneOf(kindOf(f)) === "plate" || zip(f));
+  const plates = renderable.length ? renderable : files.filter((f) => standAloneOf(kindOf(f)) === "plate");
   if (!plates.length && !files.some((f) => standAloneOf(kindOf(f)) === "p0")) {
     throw nothingStandsAlone(files.map((f) => normalizeFileName(f.originalname)));
   }

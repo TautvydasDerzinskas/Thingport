@@ -485,12 +485,13 @@ describe("the upload plan", () => {
     expect(res.status).toBe(200);
     expect(res.body.default_mode).toBe("folder");
     expect(res.body.asks).toBe(true);
-    expect(res.body.plans.one.counts).toEqual({ models: 1, supporting: 2, skipped: 0 });
-    expect(res.body.plans.folder.counts).toEqual({ models: 2, supporting: 1, skipped: 1 });
-    expect(res.body.plans.files.counts).toEqual({ models: 2, supporting: 0, skipped: 2 });
+    expect(res.body.plans.one.counts).toEqual({ models: 1, plates: 2, supporting: 2, pictures: 0, skipped: 0 });
+    expect(res.body.plans.folder.counts).toEqual({ models: 2, plates: 2, supporting: 1, pictures: 0, skipped: 1 });
+    expect(res.body.plans.files.counts).toEqual({ models: 2, plates: 2, supporting: 0, pictures: 0, skipped: 2 });
     expect(res.body.plans.folder.models[0]).toEqual({
       name: "Frog",
       category: [],
+      root: "Frog",
       files: ["Frog/frog.stl", "Frog/docs/guide.pdf"],
     });
   });
@@ -511,8 +512,14 @@ describe("the upload plan", () => {
   it("counts a CAD file beside a mesh as supporting, and none in a model that stands on CAD alone", async () => {
     const plan = async (paths: string[]) =>
       (await request(app).post("/api/upload/plan").set(auth()).send({ paths })).body.plans.one.counts;
-    expect(await plan(["body.stl", "source.f3d"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
-    expect(await plan(["source.f3d", "notes.pdf"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
+    expect(await plan(["body.stl", "source.f3d"])).toMatchObject({ plates: 1, supporting: 1 });
+    expect(await plan(["source.f3d", "notes.pdf"])).toMatchObject({ plates: 0, supporting: 1 });
+    // A scene's buffer packs into its .glb; a picture beside the plates goes to the gallery.
+    expect(await plan(["scene.gltf", "scene.bin", "photo.jpg"])).toMatchObject({
+      plates: 1,
+      supporting: 0,
+      pictures: 1,
+    });
   });
 });
 

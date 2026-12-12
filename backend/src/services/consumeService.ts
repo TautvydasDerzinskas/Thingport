@@ -786,10 +786,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   const standsAs = (item: Item) => standAloneOf(kindOfStored(path.basename(item.rel)));
 
   const importEach = async (item: Item) => {
-    // A zip inside a zip stays a plate until the server plans how archives become models.
-    const zip = extOf(item.rel) === ".zip";
-    // A picture or document on its own makes no model (D4-B): it's set aside.
-    if (!zip && !standsAs(item)) return notImported(item);
+    // A picture, document or archive on its own makes no model (D4-B): it's set aside. A zip inside a zip beside other
+    // files is one of those files (D4-H).
+    if (!standsAs(item)) return notImported(item);
     const copies: string[] = [];
     const key = modelKey(userId, [item]);
     const counted = (printId: string) => {
