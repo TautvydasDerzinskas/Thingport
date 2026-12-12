@@ -1,6 +1,7 @@
 import path from "node:path";
 import { kindOfStored, standAloneOf } from "../files/kinds";
-import { isJunk } from "../files/names";
+import { isJunk, normalizeFileName } from "../files/names";
+import { isGltfName } from "../services/gltfPacker";
 
 // How a set of files becomes models (D4): one model, a model per folder, or a model per file. It reads paths alone, so
 // a dry run (POST /upload/plan) counts what the import then makes. Junk is dropped without a word; a file no model
@@ -60,7 +61,8 @@ function homeOf(file: string, roots: ReadonlySet<string>): string | undefined {
   }
 }
 
-const isScene = (file: string) => path.posix.extname(file).toLowerCase() === ".gltf";
+// By the name it would be kept as, as standsAlone reads it: a trailing space or dot doesn't hide a scene.
+const isScene = (file: string) => isGltfName(normalizeFileName(path.posix.basename(file)));
 
 /** What each .gltf takes beside it in "files" mode: the scene parts and pictures in its folder and below, each going to
  *  the scene of the nearest folder above it that holds one, and to none where that folder holds two. */

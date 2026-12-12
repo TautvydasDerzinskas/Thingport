@@ -453,6 +453,20 @@ describe("zip import", () => {
     ]);
   });
 
+  it("packs a scene whose entry name ends in a space with its buffer, as it would be kept", async () => {
+    const scene = JSON.stringify({ asset: { version: "2.0" }, buffers: [{ byteLength: 4, uri: "scene.bin" }] });
+    const zip = new JSZip();
+    zip.file("scene.gltf ", scene);
+    zip.file("scene.bin", Buffer.from([1, 2, 3, 4]));
+    const zipPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "thingport-test-")), "spaced.zip");
+    fs.writeFileSync(zipPath, await zip.generateAsync({ type: "nodebuffer" }));
+    const { prints, failed } = await extractZipEntriesToPrints(userId, zipPath, ["scene.gltf ", "scene.bin"], {
+      mode: "files",
+    });
+    expect(failed).toEqual([]);
+    expect(await filesOf(prints[0].id)).toMatchObject({ plates: ["scene.glb"], files: [] });
+  });
+
   it("makes one model, named after the zip, of entries a request sent without a mode", async () => {
     const entries = ["Frog.stl", "docs/Assembly.pdf"];
     const { prints } = await extractZipEntriesToPrints(userId, await zipOf(entries), entries, {

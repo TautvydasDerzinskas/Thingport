@@ -60,9 +60,15 @@ export async function withGltfPacked<T extends UploadedFile>(
   files: T[],
   options: PackOptions = {},
 ): Promise<{ files: T[]; glbs: string[] }> {
-  if (!files.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
+  // A scene whose name sent doesn't read as a .gltf (a trailing space or dot, which a zip can bring) packs under the
+  // name it would be kept as.
+  const sent = files.map((file) => {
+    const kept = normalizeFileName(file.originalname);
+    return !isGltfName(file.originalname) && isGltfName(kept) ? { ...file, originalname: kept } : file;
+  });
+  if (!sent.some((f) => isGltfName(f.originalname))) return { files, glbs: [] };
   // By its path where it has a folder, so a scene's references resolve in its own folder, never in another's.
-  const named = files.map((file) => ({
+  const named = sent.map((file) => ({
     name: file.folder ? path.posix.join(file.folder, file.originalname) : file.originalname,
     path: file.path,
     file,
@@ -79,7 +85,7 @@ export async function withGltfPacked<T extends UploadedFile>(
     }),
     options,
   );
-  const glbs = left.filter((f) => !files.includes(f.file)).map((f) => f.path);
+  const glbs = left.filter((f) => !sent.includes(f.file)).map((f) => f.path);
   return { files: left.map((f) => f.file), glbs };
 }
 

@@ -79,6 +79,13 @@ describe("the intake planner", () => {
     });
   });
 
+  it("knows a .gltf by its name as it's kept, though the zip gave it a trailing space", () => {
+    expect(shown(["scene.gltf ", "scene.bin"], "files")).toEqual({
+      models: [["scene", "", ["scene.gltf ", "scene.bin"]]],
+      skipped: [],
+    });
+  });
+
   it("gives each scene the parts of its own folder, where another scene sits in a folder inside it", () => {
     expect(shown(["main.gltf", "main.bin", "variants/alt.gltf", "variants/alt.bin"], "files").models).toEqual([
       ["main", "", ["main.gltf", "main.bin"]],
