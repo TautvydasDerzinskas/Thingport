@@ -203,6 +203,7 @@ describe("Free up space's supporting files", () => {
     expect(personOf(await preview({ ...body, imported_only: false }), owner)).toMatchObject({ files: 1 });
     await run({ ...body, imported_only: false });
     expect(await namesOf(model.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 
   it("keeps the last CAD file of a model with no plates, and counts it as kept", async () => {
@@ -244,6 +245,9 @@ describe("Free up space's supporting files", () => {
       tasks: ["supporting"],
       supporting: { kinds: ["cad"], formats: [".f3z"], imported_only: true, files: expect.any(Number) },
     });
+    expect(await namesOf(theirs.print.id)).toEqual([]);
+    expect(await namesOf(mine.print.id)).toEqual([]);
+    expect(await checkLibraryInvariants({ userIds: [owner.id, admin.id] })).toEqual([]);
   });
 
   it("leaves all of a model's files as they were when their removal fails, each counted as failed", async () => {

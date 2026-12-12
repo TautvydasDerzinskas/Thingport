@@ -94,7 +94,8 @@ export function useSupportingCleanup(onUnauthorized?: () => void) {
   return {
     /** null until the first answer. */
     overview: answer?.overview ?? null,
-    failed,
+    /** The last ask failed, and the dry run shown isn't of the picks: a pick back to one it is of shows it again. */
+    failed: failed && !current,
     kinds,
     formats,
     importedOnly,
