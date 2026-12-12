@@ -31,6 +31,15 @@ export function uploadFolders(raw: string | undefined, count: number): (string |
   });
 }
 
+/** The path with " (n)" before its name's first dot, so a name read from its end keeps what it is:
+ *  "Kit/body.stl" → "Kit/body (2).stl", "job.gcode.3mf" → "job (2).gcode.3mf". */
+export function numberedPath(at: string, n: number): string {
+  const slash = at.lastIndexOf("/") + 1;
+  const name = at.slice(slash);
+  const dot = name.indexOf(".", 1);
+  return dot > 0 ? `${at.slice(0, slash)}${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${at} (${n})`;
+}
+
 /**
  * How one upload request's files become models (D4). A lone archive is one model of its files, as a link to one is
  * (D4-F). "multiplate" is one model of them all; "separate" is planned as a model per file, so a .gltf takes the parts
@@ -66,9 +75,8 @@ export async function uploadGroups(
   for (const file of files) {
     const base = normalizeFileName(file.originalname);
     const at = file.folder ? path.posix.join(file.folder, base) : base;
-    const ext = path.posix.extname(at);
     let key = at;
-    for (let n = 2; byPath.has(key); n += 1) key = `${at.slice(0, at.length - ext.length)} (${n})${ext}`;
+    for (let n = 2; byPath.has(key); n += 1) key = numberedPath(at, n);
     byPath.set(key, file);
   }
   const plan = planIntake([...byPath.keys()], "files");
