@@ -52,6 +52,7 @@ import {
 } from "../providers/index.generated";
 import { PROVIDERS, withLinkAuth } from "../providers/registry";
 import type { ProviderLists } from "../providers/types";
+import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH } from "../utils/archiveReader";
 
 const router = Router();
 router.use(requireAuth);
@@ -380,7 +381,10 @@ async function assertNoActiveJob(userId: string): Promise<void> {
 // What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for. A
 // request that doesn't say how its entries become models makes one model of them (D4-F).
 const zipExtractRequestSchema = importRequestSchema.extend({
-  entries: z.array(z.string()).transform((entries) => entries.filter((entry) => !isJunk(entry))),
+  entries: z
+    .array(z.string().max(ARCHIVE_MAX_PATH))
+    .max(ARCHIVE_MAX_ENTRIES)
+    .transform((entries) => entries.filter((entry) => !isJunk(entry))),
   mode: z.enum(PLAN_MODES).default("one"),
 });
 

@@ -633,7 +633,7 @@ export async function createPrint(
   nameHint: string,
   plateInputs: NewPlateInput[],
   { describe = true, classify = true, files = [], clientKey, sources }: CreateOptions = {},
-): Promise<{ print: Print; plates: Plate[] }> {
+): Promise<{ print: Print; plates: Plate[]; replayed: boolean }> {
   // A generator script holds no geometry until something runs it, so it is never a plate: it comes along as a
   // SUPPORTING file instead. Split here rather than in each caller, so a script reaches a model the same way
   // whether it was imported, uploaded beside it, or unpacked from a provider's zip.
@@ -696,7 +696,8 @@ export async function createPrint(
 
     const key = clientKey ?? importKeys.getStore();
     // A key used before names the model it made: its turn is taken again, to answer with it or finish settling it.
-    const id = (key && (await modelOfKey(key, userId))) || newRowId();
+    const prior = key ? await modelOfKey(key, userId) : null;
+    const id = prior || newRowId();
     const plan: NewModelPlan = {
       id,
       userId,
@@ -718,13 +719,15 @@ export async function createPrint(
     await afterCreate(userId, made, plan, { describe, classify });
     // As they are now, in one snapshot so the revision is the plates': what followed the commit records on them (a
     // shared copy's check, a thumbnail), the commit raised the revision past the row it wrote, and a rename may follow.
-    return prisma.$transaction(
+    const snapshot = await prisma.$transaction(
       async (tx) => ({
         print: await tx.print.findUniqueOrThrow({ where: { id } }),
         plates: await tx.plate.findMany({ where: { printId: id }, orderBy: { position: "asc" } }),
       }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
     );
+    // Whether the key had made it before: what a caller adds after the create may be there already.
+    return { ...snapshot, replayed: prior !== null };
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();

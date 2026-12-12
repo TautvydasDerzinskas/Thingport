@@ -7,6 +7,7 @@ import { isJunk, normalizeFileName, normalizeZipEntryPath } from "../files/names
 import { stagingPath } from "../modelFiles/staging";
 import {
   archiveKind,
+  archiveRefusal,
   extractArchiveEntryToFile,
   isOpenedArchiveName,
   listArchiveEntries,
@@ -81,7 +82,9 @@ function keepSweeping(): void {
  *  opened down to it (D4-H). Returns the archive that holds them, which may be one taken out of the one given. */
 async function listed(archive: string, depth = 0): Promise<{ archive: string; entries: ArchiveEntry[] }> {
   const byPath = new Map<string, { raw: string; size: number }>();
-  for (const entry of await listArchiveEntries(archive)) {
+  for (const entry of await listArchiveEntries(archive).catch((err: unknown) => {
+    throw archiveRefusal(err);
+  })) {
     const name = normalizeZipEntryPath(entry.name);
     if (entry.isDirectory || !name || isJunk(name)) continue;
     // Two entries can normalize to one path ("a.stl" and "./a.stl"); the one named exactly that wins.

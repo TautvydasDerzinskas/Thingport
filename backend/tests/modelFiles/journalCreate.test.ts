@@ -9,7 +9,9 @@ import { reconcileAtBoot } from "../../src/modelFiles/journal";
 import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
 import { copyPrintToLibrary } from "../../src/services/modelCopyService";
+import { createUploadedModel } from "../../src/services/uploadService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
+import { uniqueImage } from "../helpers/fileReuse";
 import { disputeTransactions } from "../helpers/transactions";
 
 // A new model is stored whole or not at all (Journal 1): one operation places its files and one commit writes its row,
@@ -171,6 +173,24 @@ describe("a new model", () => {
     const third = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
     expect(third.print.id).toBe(first.print.id);
     expect(await modelsNamed(owner.id, title)).toHaveLength(1);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("adds a keyed upload's photos once, when its create is asked again after it went through", async () => {
+    const owner = await kit.user();
+    const title = `Keyed photo ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const upload = async () => [
+      { path: temp("Part.stl", `${SOLID}${kit.nonce()}`), originalname: "Part.stl", mimetype: "model/stl" },
+      { path: temp("photo.png", await uniqueImage()), originalname: "photo.png", mimetype: "image/png" },
+    ];
+    const first = await createUploadedModel(owner.id, { title }, await upload(), { clientKey });
+    const again = await createUploadedModel(owner.id, { title }, await upload(), { clientKey });
+
+    expect(again.id).toBe(first.id);
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(1);
+    // Nor kept beside it as a file instead.
+    expect(await prisma.printFile.count({ where: { printId: first.id } })).toBe(0);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 

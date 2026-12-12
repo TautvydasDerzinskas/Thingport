@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { IMPORT_MAX_BYTES } from "../config";
+import { HttpError } from "./fileUtils";
 import { extractZipEntryToFile, listZipEntries, type ZipEntryInfo } from "./zipReader";
 import { walkTar } from "./tarReader";
 
@@ -14,9 +15,13 @@ export type ArchiveEntryInfo = ZipEntryInfo;
 export const ARCHIVE_MAX_ENTRIES = 20_000;
 /** An entry's path longer than this is left out: no folder Thingport makes is that deep. */
 export const ARCHIVE_MAX_PATH = 1024;
-/** A tar is read through to reach each entry, so one that unpacks to more than this is refused whole: a small .tgz
- *  can unpack to far more than it weighs. */
+/** An archive that unpacks to more than this, or ARCHIVE_MAX_RATIO times its own size where that's more, is refused
+ *  whole: a small .tgz or zip can unpack to far more than it weighs. A tar is counted as it's read through, every byte;
+ *  a zip by the sizes its entries declare, which the zip reader holds each one to. */
 export const ARCHIVE_MAX_UNPACKED = 4 * IMPORT_MAX_BYTES;
+/** No honest archive unpacks to more than this many times its size (deflate's limit is near 1,000), so a big one may
+ *  unpack to that much, past ARCHIVE_MAX_UNPACKED. */
+export const ARCHIVE_MAX_RATIO = 32;
 
 /** The names archives the reader opens end in, each told by its contents too (archiveKind). */
 export const OPENED_ARCHIVE_EXTENSIONS = [".zip", ".tar", ".tar.gz", ".tgz"] as const;
@@ -25,6 +30,20 @@ export class ArchiveTooLargeError extends Error {
   constructor(message = `The archive holds more than ${ARCHIVE_MAX_ENTRIES} files`) {
     super(message);
   }
+}
+
+/** What an archive the reader turned away tells whoever sent it: past the caps (413), or not one it can read (400), a
+ *  zip that's damaged or encrypted among them. The disk's own failures, and refusals already said, stay as they are. */
+export function archiveRefusal(err: unknown): unknown {
+  if (err instanceof ArchiveTooLargeError) return new HttpError(413, err.message, "archive_too_large");
+  if (err instanceof HttpError || !(err instanceof Error) || typeof (err as NodeJS.ErrnoException).code === "string") {
+    return err;
+  }
+  return new HttpError(
+    400,
+    "The archive can't be read: it's damaged, encrypted, or not a zip or tar",
+    "archive_unreadable",
+  );
 }
 
 /** Counts a tar's entries, refusing it past the cap. */
@@ -41,6 +60,19 @@ function unpackCap(maxUnpacked: number) {
     maxBytes: maxUnpacked,
     tooLarge: () => new ArchiveTooLargeError("The archive unpacks to more than Thingport reads"),
   };
+}
+
+/** What the archive at `filePath` may unpack to in all: `given`, else the caps above. */
+async function unpackLimit(filePath: string, given: number | undefined): Promise<number> {
+  if (given !== undefined) return given;
+  const { size } = await fs.stat(filePath);
+  return Math.max(ARCHIVE_MAX_UNPACKED, ARCHIVE_MAX_RATIO * size);
+}
+
+/** Refuses a zip whose plain files unpack to more than `limit` in all, by the sizes they declare. */
+function holdZipTo(entries: readonly ArchiveEntryInfo[], limit: number): void {
+  const total = entries.reduce((sum, entry) => sum + (entry.isDirectory ? 0 : entry.size), 0);
+  if (total > limit) throw unpackCap(limit).tooLarge();
 }
 
 /** `name` less the archive extension the reader opens it by ("Base/32mm.tar.gz" gives "Base/32mm"). */
@@ -81,13 +113,16 @@ function staysInside(name: string): boolean {
 /** The archive's plain files and folders, in order. Throws for a file that isn't a zip or a tar, or one past the caps. */
 export async function listArchiveEntries(
   filePath: string,
-  { maxUnpacked = ARCHIVE_MAX_UNPACKED }: { maxUnpacked?: number } = {},
+  { maxUnpacked }: { maxUnpacked?: number } = {},
 ): Promise<ArchiveEntryInfo[]> {
   const kind = await archiveKind(filePath);
+  const limit = await unpackLimit(filePath, maxUnpacked);
   if (kind === "zip") {
     const entries = await listZipEntries(filePath);
     if (entries.length > ARCHIVE_MAX_ENTRIES) throw new ArchiveTooLargeError();
-    return entries.filter((entry) => staysInside(entry.name));
+    const inside = entries.filter((entry) => staysInside(entry.name));
+    holdZipTo(inside, limit);
+    return inside;
   }
   if (kind !== "tar") throw new Error("Not an archive Thingport opens");
   const entries: ArchiveEntryInfo[] = [];
@@ -100,7 +135,7 @@ export async function listArchiveEntries(
       const isDirectory = entry.type === "directory" || entry.name.endsWith("/");
       entries.push({ name: entry.name, size: isDirectory ? 0 : entry.size, isDirectory });
     },
-    unpackCap(maxUnpacked),
+    unpackCap(limit),
   );
   return entries;
 }
@@ -122,15 +157,16 @@ export async function extractArchiveEntryToFile(
 export async function extractArchiveEntriesToFiles(
   filePath: string,
   wanted: readonly { name: string; destPath: string; maxBytes: number }[],
-  { maxUnpacked = ARCHIVE_MAX_UNPACKED }: { maxUnpacked?: number } = {},
+  { maxUnpacked }: { maxUnpacked?: number } = {},
 ): Promise<(number | null)[]> {
   const written: (number | null)[] = wanted.map(() => null);
   const kind = await archiveKind(filePath);
+  const limit = await unpackLimit(filePath, maxUnpacked);
   if (kind === "zip") {
     // Only what the listing offers: a link stored in the zip is never read as a file.
-    const plain = new Set(
-      (await listZipEntries(filePath)).filter((entry) => !entry.isDirectory).map((entry) => entry.name),
-    );
+    const listed = (await listZipEntries(filePath)).filter((entry) => !entry.isDirectory && staysInside(entry.name));
+    holdZipTo(listed, limit);
+    const plain = new Set(listed.map((entry) => entry.name));
     for (const [at, one] of wanted.entries()) {
       if (!plain.has(one.name)) continue;
       if (staysInside(one.name))
@@ -153,7 +189,7 @@ export async function extractArchiveEntriesToFiles(
       written[at] = await body.copyTo(wanted[at].destPath, wanted[at].maxBytes);
       return left.size ? undefined : "stop";
     },
-    unpackCap(maxUnpacked),
+    unpackCap(limit),
   );
   return written;
 }

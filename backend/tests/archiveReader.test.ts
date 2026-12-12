@@ -103,6 +103,21 @@ describe("a tar", () => {
     await expect(listArchiveEntries(file("long.tar", longName))).rejects.toThrow(/damaged/);
   });
 
+  it("refuses a zip whose files unpack past the cap, by the sizes they declare", async () => {
+    const zipped = new JSZip();
+    zipped.file("a.stl", "x".repeat(3000));
+    zipped.file("b.stl", "y");
+    const big = file("big.zip", await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+    await expect(listArchiveEntries(big, { maxUnpacked: 2000 })).rejects.toThrow(/unpacks to more/);
+    await expect(
+      extractArchiveEntriesToFiles(big, [{ name: "b.stl", destPath: path.join(dir, "zip-b.stl"), maxBytes: 10 }], {
+        maxUnpacked: 2000,
+      }),
+    ).rejects.toThrow(/unpacks to more/);
+    // Within the caps it's read as ever.
+    expect((await listArchiveEntries(big)).map((entry) => entry.name)).toEqual(["a.stl", "b.stl"]);
+  });
+
   it("refuses a header whose size is no size, and counts what a skipped header's body unpacks to", async () => {
     for (const rawSize of ["zzzzzzzzzzz\0", "-1000000000\0"]) {
       const bad = file("bad-size.tar", tar([{ name: "a.stl", body: "a", rawSize }]));

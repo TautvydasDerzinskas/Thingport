@@ -158,7 +158,7 @@ async function createModelFrom(
     .toSorted((a, b) => (a.kind === b.kind ? byFolderAndName(a, b) : a.kind === "script" ? -1 : 1));
   const nameHint = named ?? path.parse(plateInputs[0]?.filename ?? standing[0].filename).name;
   // The rest saved in the same create: the first sliced file is the prepared print, any others supporting (D4-J).
-  const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
+  const { print, replayed } = await createPrint(userId, meta, nameHint, plateInputs, {
     files: supporting.map((f) => ({
       tempFilePath: f.path,
       filename: f.originalname,
@@ -168,9 +168,13 @@ async function createModelFrom(
     clientKey,
     describe,
   });
+  // A repeat of a create that went through (its answer lost, or a step after it failed and was retried) finds the photos
+  // it added there, and doesn't add them again.
+  const photosIn =
+    replayed && (await prisma.previewImage.count({ where: { printId: print.id, generated: false } })) > 0;
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
   // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.
-  if (photos.length) {
+  if (photos.length && !photosIn) {
     const shown: boolean[] = [];
     try {
       await addUploadedPreviewImages(
@@ -195,7 +199,7 @@ async function createModelFrom(
     }
   }
 
-  if (record) {
+  if (record && !replayed) {
     void recordActivity(userId, "upload", print.id, print.name);
     void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
   }

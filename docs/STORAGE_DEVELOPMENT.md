@@ -39,9 +39,12 @@ below, in the same pull request, with the test that pins it.
   Generative filter go by it too, so a script named with a leading dot isn't one. Pinned by the cases table (A14, C14
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **One archive reader (D4-H).** An import opens a site's archive through `utils/archiveReader.ts`: a zip, or a tar
-  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps. Only plain
-  files and folders whose paths stay inside it are listed or read: a link, a device, an absolute path or `..` never
-  is. A 7z or a rar isn't opened; it's kept as a file. Pinned by `tests/archiveReader.test.ts` and
+  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps: 20,000
+  entries, and what it unpacks to in all (`ARCHIVE_MAX_UNPACKED`, or 32 times its own size where that's more; a tar
+  counted as it's read, a zip by the sizes its entries declare). Only plain files and folders whose paths stay inside
+  it are listed or read: a link, a device, an absolute path or `..` never is. A 7z or a rar isn't opened; it's kept as
+  a file. An upload's or a link's archive it turns away is refused saying why: past the caps (413), or damaged or
+  encrypted (400). Pinned by `tests/archiveReader.test.ts`, `tests/uploadArchive.test.ts` and
   `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
 - **One planner (D4).** How one's own files become models is planned by `intake/plan.ts`, on their paths alone: one
   model, a model per folder (a folder holding a file that stands alone, the folders inside it with none joining it,

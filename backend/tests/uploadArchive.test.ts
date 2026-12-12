@@ -168,6 +168,21 @@ describe("an uploaded archive", () => {
     expect(empty.status).toBe(400);
   });
 
+  it("says it can't read a damaged zip, staged or uploaded alone, rather than failing on the server", async () => {
+    const owner = await kit.user();
+    // A zip by its first bytes, with no directory at its end.
+    const damaged = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), Buffer.alloc(64, 7)]);
+    const staged = await stage(owner, "broken.zip", damaged);
+    expect([staged.status, staged.body.code]).toEqual([400, "archive_unreadable"]);
+    const uploaded = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .attach("files", damaged, "broken.zip");
+    expect([uploaded.status, uploaded.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
   it("is its owner's alone, takes only its own entries, and goes once dropped or left too long", async () => {
     const owner = await kit.user();
     const other = await kit.user();
@@ -254,6 +269,22 @@ describe("an upload request", () => {
     expect(res.status).toBe(200);
     const plates = await prisma.plate.findMany({ where: { printId: res.body.prints[0].id } });
     expect(plates.map((plate) => plate.filename)).toEqual(["body.stl"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
+  it("plans a library's worth of paths, past the default size of a request's body", async () => {
+    const owner = await kit.user();
+    // Some 3,000 files: about 200 kB of paths and sizes.
+    const paths = Array.from(
+      { length: 3000 },
+      (_, at) => `Library/Creator ${at % 30}/Model ${at % 600}/part ${at}.stl`,
+    );
+    const res = await request(app)
+      .post("/api/upload/plan")
+      .set(auth(owner))
+      .send({ paths, sizes: paths.map(() => 1000) });
+    expect(res.status).toBe(200);
+    expect(res.body.plans.folder.counts.models).toBe(600);
     expect(await whole(owner)).toEqual([]);
   });
 });
