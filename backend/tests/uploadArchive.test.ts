@@ -14,11 +14,26 @@ import { contentOf, zipOf, type FileTree } from "./intake/files";
 // An uploaded zip or tar is read on the server (D4): staged, listed with each mode's dry run, then imported as picked,
 // in the background, with its owner asking how it's going.
 
+// A model's save whose outcome goes unread, at the given call.
+const saving = vi.hoisted(() => ({ unsettledAt: 0, calls: 0 }));
+vi.mock("../src/services/uploadService", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/services/uploadService")>();
+  const { OperationUnsettledError } = await import("../src/modelFiles/journal");
+  return {
+    ...original,
+    createUploadedModel: (...args: Parameters<typeof original.createUploadedModel>) =>
+      ++saving.calls === saving.unsettledAt
+        ? Promise.reject(new OperationUnsettledError())
+        : original.createUploadedModel(...args),
+  };
+});
+
 const app = createApp();
 const kit = useStorageKit(app);
 
 afterEach(async () => {
   await resetArchiveSessionsForTest();
+  Object.assign(saving, { unsettledAt: 0, calls: 0 });
 });
 
 const auth = (user: KitUser) => ({ Authorization: `Bearer ${user.token}` });
@@ -86,6 +101,20 @@ describe("an uploaded archive", () => {
       .set(auth(owner))
       .send({ entries, mode: "folder" });
     expect(again.status).toBe(409);
+  });
+
+  it("keeps the models made when another's save goes unread, naming that one's files", async () => {
+    const owner = await kit.user();
+    const staged = await stage(owner, "dragon-kit.zip", await zipOf(KIT, kit.nonce()));
+    saving.unsettledAt = saving.calls + 1;
+    const started = await request(app)
+      .post(`/api/upload/archive/${staged.body.id}/import`)
+      .set(auth(owner))
+      .send({ entries: ["Dragon/dragon-body.stl", "Stand/stand.3mf"], mode: "files" });
+    expect(started.status).toBe(202);
+    const done = await finished(owner, staged.body.id);
+    expect(done.body).toMatchObject({ state: "done", failed: ["Dragon/dragon-body.stl"] });
+    expect(done.body.prints.map((print: { name: string }) => print.name)).toEqual(["stand"]);
   });
 
   it("reads a gzipped tar, and opens one archive that holds nothing but another", async () => {
