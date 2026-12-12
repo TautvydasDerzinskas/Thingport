@@ -185,28 +185,39 @@ async function createModelFrom(
   // finds those that went in, and adds the rest.
   if (photos.length) {
     const key = clientKey ?? currentImportKey();
+    const fileKey = (at: number) => (key ? `${key}:photo-file:${at}` : undefined);
+    // One the first go kept as a file stays one: the gallery isn't offered it again.
+    const kept = replayed
+      ? await keyedSaves(
+          print.id,
+          photos.map((_, at) => fileKey(at)!),
+        )
+      : new Set<string>();
+    const offered = [...photos.keys()].filter((at) => !kept.has(fileKey(at)!));
     const shown: boolean[] = [];
+    let answered = 0;
     try {
       await addUploadedPreviewImages(
         print.id,
         (async function* () {
-          for (const f of photos) yield await fs.readFile(f.path);
+          for (const at of offered) yield await fs.readFile(photos[at].path);
         })(),
         {
-          uploadIds: key ? photos.map((_, at) => `${key}:photo:${at}`) : undefined,
-          onImageResult: (imageId) => shown.push(imageId !== null),
+          uploadIds: key ? offered.map((at) => `${key}:photo:${at}`) : undefined,
+          onImageResult: (imageId) => {
+            shown[offered[answered++]] = imageId !== null;
+          },
         },
       );
     } catch (error) {
       log.warn("couldn't add an upload's photos to its model", { printId: print.id, error });
     }
     for (const [at, f] of photos.entries()) {
-      if (shown[at]) continue;
+      if (shown[at] || kept.has(fileKey(at)!)) continue;
       // Under a key of its own, so a repeat answers with the file the first one kept.
-      const fileKey = key ? `${key}:photo-file:${at}` : undefined;
       await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, {
         folder: f.folder,
-        clientKey: fileKey,
+        clientKey: fileKey(at),
       }).catch((error: unknown) => {
         // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
         if (error instanceof OperationUnsettledError) throw error;
@@ -216,6 +227,15 @@ async function createModelFrom(
   }
 
   return print;
+}
+
+/** Which of these keys a save to the model went through under. */
+async function keyedSaves(printId: string, keys: string[]): Promise<Set<string>> {
+  const done = await prisma.modelOperation.findMany({
+    where: { printId, clientKey: { in: keys }, status: "COMMITTED" },
+    select: { clientKey: true },
+  });
+  return new Set(done.flatMap((op) => (op.clientKey ? [op.clientKey] : [])));
 }
 
 export type FileKind = "plate" | "supporting";

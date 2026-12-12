@@ -9,6 +9,7 @@ import { reconcileAtBoot } from "../../src/modelFiles/journal";
 import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
 import { copyPrintToLibrary } from "../../src/services/modelCopyService";
+import { saveFileFromTemp } from "../../src/services/printFileService";
 import { createUploadedModel } from "../../src/services/uploadService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
 import { uniqueImage } from "../helpers/fileReuse";
@@ -198,6 +199,33 @@ describe("a new model", () => {
     expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(2);
     // Neither kept beside it as a file instead.
     expect(await prisma.printFile.count({ where: { printId: first.id } })).toBe(0);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("leaves a photo the first go kept as a file out of the gallery when the create is asked again", async () => {
+    const owner = await kit.user();
+    const title = `Kept photo ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const photo = await uniqueImage();
+    const stl = () => ({ path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" });
+    // The first go made the model and, its gallery failing, kept the photo as a file under the photo's own key.
+    const first = await createUploadedModel(owner.id, { title }, [stl()], { clientKey });
+    await saveFileFromTemp(owner.id, first.id, temp("photo.png", photo), "photo.png", "image/png", {
+      clientKey: `${clientKey}:photo-file:0`,
+    });
+    const again = await createUploadedModel(
+      owner.id,
+      { title },
+      [stl(), { path: temp("photo.png", photo), originalname: "photo.png", mimetype: "image/png" }],
+      { clientKey },
+    );
+
+    expect(again.id).toBe(first.id);
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(0);
+    expect((await prisma.printFile.findMany({ where: { printId: first.id } })).map((file) => file.filename)).toEqual([
+      "photo.png",
+    ]);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
