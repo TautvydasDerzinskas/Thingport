@@ -3,23 +3,15 @@ import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import type { SkippedFile, SkipReason } from "../../api/imports";
+import type { SkippedFile } from "../../api/imports";
 import { statusTint } from "../../theme";
 import { formatFileSize } from "../../utils/fileSize";
 import HelpTip from "../HelpTip";
 import { ListRowSkeletons } from "../ListSkeleton";
 import { useImportQueue } from "./ImportQueueContext";
 import { ListToggle, riseInSx, stillSkeletonsSx, tapTargetSx } from "./queueParts";
+import { skipReasonKey } from "./skipReason";
 import type { QueueJob } from "./queueView";
-
-const REASON_KEY: Record<SkipReason, string> = {
-  kind: "kind",
-  off: "off",
-  limit: "limit",
-  "same-name": "sameName",
-  gallery: "gallery",
-  fetch: "fetch",
-};
 
 /** "› N files not kept" under a job whose models left some of a site's files out, opening their names and why. */
 export default function SkippedFiles({ job }: { job: QueueJob }) {
@@ -153,7 +145,7 @@ export function SkippedRows({ files }: { files: SkippedFile[] }) {
                   {file.name}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: "16px" }}>
-                  {t(`importQueue.skipped.reason.${REASON_KEY[file.reason] ?? "fetch"}`)}
+                  {t(skipReasonKey(file.reason))}
                   {file.size !== null && ` · ${formatFileSize(file.size)}`}
                 </Typography>
               </Box>

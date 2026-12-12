@@ -34,6 +34,7 @@ import {
   type StorageCleanup,
   type StorageCleanupTask,
   type StorageUsage,
+  type SupportingFilter,
 } from "../../api/admin";
 import { UnauthorizedError } from "../../api/client";
 import { useConfirm } from "../../components/ConfirmProvider";
@@ -55,6 +56,8 @@ type Props = {
   onStart: (tasks: CleanupTaskKey[], choices: CleanupChoices) => Promise<void>;
   onClose: () => void;
   onUnauthorized?: () => void;
+  /** Lists the files the supporting files' dry run would delete, in the storage browser. */
+  onShowSupporting?: (filter: SupportingFilter) => void;
 };
 
 const ICONS: Record<CleanupTaskKey, React.ReactNode> = {
@@ -112,7 +115,15 @@ function TaskIcon({ children }: { children: React.ReactNode }) {
  * Administration → Storage → Free up space: the clean-ups to tick, with what each would free, and then their progress.
  * Closing it doesn't stop one that's running; opening it again shows how far it got.
  */
-export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart, onClose, onUnauthorized }: Props) {
+export default function FreeUpSpaceDialog({
+  usage,
+  cleanup,
+  keepSetting,
+  onStart,
+  onClose,
+  onUnauthorized,
+  onShowSupporting,
+}: Props) {
   const { t, i18n } = useTranslation(["app", "common"]);
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
@@ -300,7 +311,7 @@ export default function FreeUpSpaceDialog({ usage, cleanup, keepSetting, onStart
               {key === "supporting" && !run && selected.supporting && available(key) && (
                 // Under the row, in line with its text: the row's icon, size and switch stay with its title.
                 <Box sx={{ pl: `${TEXT_INDENT}px`, pr: 3, pb: 1.75, mt: -0.75 }}>
-                  <SupportingFilesPanel state={supporting} disabled={starting} />
+                  <SupportingFilesPanel state={supporting} disabled={starting} onShowFiles={onShowSupporting} />
                 </Box>
               )}
             </Box>

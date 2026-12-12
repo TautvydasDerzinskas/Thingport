@@ -606,7 +606,10 @@
         "storageFreed": "Se liberaron {{size}} de almacenamiento",
         "supportingFilesRemoved_one": "Un administrador borró {{count}} archivo adjunto ({{size}}) de tus modelos",
         "supportingFilesRemoved_other": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos",
-        "supportingFilesRemoved_many": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos"
+        "supportingFilesRemoved_many": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos",
+        "storedFileDeleted": "Un administrador eliminó {{name}} de «{{model}}»",
+        "storedEntryRemoved": "Un administrador quitó la entrada del archivo que falta {{name}} de «{{model}}»",
+        "storedFileRestored": "Un administrador restauró {{name}} en «{{model}}»"
       },
       "minutesAgo_many": "hace {{count}} minutos",
       "hoursAgo_many": "hace {{count}} horas",
@@ -1725,7 +1728,8 @@
             "program": "Programas",
             "junk": "Archivos del sistema",
             "other": "Otros archivos"
-          }
+          },
+          "showFiles": "Mostrar estos archivos"
         }
       },
       "website": {
@@ -2478,7 +2482,8 @@
           "achievement_settings_changed": "Logros cambiados",
           "storage_cleanup_started": "Se empezó a liberar espacio",
           "photos_per_model_changed": "Cambió cuántas fotos se conservan por modelo",
-          "import_supporting_files_changed": "Cambió cuánto se conserva de los archivos del sitio por modelo"
+          "import_supporting_files_changed": "Cambió cuánto se conserva de los archivos del sitio por modelo",
+          "storage_file_changed": "Cambió un archivo almacenado"
         },
         "authorsLinked": "{{count}} modelo(s) vinculado(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} de {{total}} descripción(es) modificada(s)",
@@ -2521,7 +2526,14 @@
         "photosKept_other": "{{count}} fotos por modelo",
         "photosKept_many": "{{count}} fotos por modelo",
         "photosKeptAll": "Todas las fotos",
-        "supportingFiles": "Archivos adjuntos ({{kinds}})"
+        "supportingFiles": "Archivos adjuntos ({{kinds}})",
+        "storedFile": {
+          "delete": "Eliminado {{name}} de «{{model}}»",
+          "restore": "Restaurado {{name}} en «{{model}}»",
+          "forget": "Quitada la entrada de {{name}} de «{{model}}»",
+          "restoreWaiting": "{{name}} de «{{model}}» espera la próxima visita de Thingport Grab",
+          "restoreLeft": "{{name}} no volvió a «{{model}}». {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Renderizado",
@@ -2617,7 +2629,8 @@
           "thumb": "Miniatura",
           "render": "Render",
           "preview": "Vista previa 3D",
-          "slicer": "Copia para el laminador"
+          "slicer": "Copia para el laminador",
+          "prepared": "Impresión preparada"
         },
         "location": {
           "source": "En su origen",
@@ -2627,7 +2640,82 @@
           "source": "Se conserva donde se recogió, fuera de la carpeta de almacenamiento",
           "missing": "Ni en el almacenamiento ni en el lugar donde se recogió"
         },
-        "folderSummary_many": "{{count}} archivos · {{size}}"
+        "folderSummary_many": "{{count}} archivos · {{size}}",
+        "search": "Buscar en todo el almacenamiento",
+        "clearText": "Borrar el texto de búsqueda",
+        "sortLabel": "Ordenar por",
+        "sort": {
+          "name": "Nombre",
+          "size": "Tamaño"
+        },
+        "tree": "Carpetas",
+        "expand": "Mostrar las carpetas de {{name}}",
+        "collapse": "Ocultar las carpetas de {{name}}",
+        "groupsLabel": "Mostrar solo",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Falta",
+        "missingCount": "Faltan: {{files}}",
+        "missingFromStorage": "Falta en el almacenamiento",
+        "origin": {
+          "import": "de {{site}}",
+          "added": "añadido"
+        },
+        "more": "Más de {{name}}",
+        "working": "Trabajando…",
+        "actions": {
+          "open": "Abrir modelo",
+          "show": "Mostrar en la carpeta",
+          "download": "Descargar",
+          "restore": "Restaurar desde {{site}}",
+          "forget": "Quitar entrada",
+          "delete": "Eliminar"
+        },
+        "confirm": {
+          "deleteTitle": "¿Eliminar {{name}}?",
+          "deleteMessage": "Se elimina para siempre del modelo «{{model}}» de {{owner}}, y se le avisa.",
+          "forgetTitle": "¿Quitar la entrada de {{name}}?",
+          "forgetMessage": "El archivo ya no está; su entrada sale del modelo «{{model}}» de {{owner}}, y se le avisa.",
+          "deleteMessageOwn": "Se elimina para siempre de tu modelo «{{model}}».",
+          "forgetMessageOwn": "El archivo ya no está; su entrada sale de tu modelo «{{model}}»."
+        },
+        "done": {
+          "deleted": "Eliminado {{name}}",
+          "forgotten": "Quitada la entrada de {{name}}",
+          "restored": "{{name}} ha vuelto",
+          "restoreWaiting": "{{name}} vuelve cuando {{owner}} visite {{site}} con Thingport Grab la próxima vez",
+          "restoreLeft": "{{name}} no volvió. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "El archivo está, así que su entrada se queda",
+          "noSiteRestore": "El sitio de este modelo no puede devolver sus archivos",
+          "restoring": "Ya se están restaurando los archivos de este modelo",
+          "lastFile": "Es el último archivo del modelo, así que se queda"
+        },
+        "searching": "Buscando…",
+        "noMatches": "Ningún archivo coincide",
+        "backToFolders": "Volver a las carpetas",
+        "wouldDelete": "Liberar espacio eliminaría",
+        "fromImports": "de importaciones",
+        "fromAnyone": "importados o añadidos",
+        "clear": "Borrar la búsqueda",
+        "clearShown": "Dejar de mostrar estos archivos",
+        "groups": {
+          "model": "Archivos de modelos",
+          "supporting": "Archivos adjuntos",
+          "prepared": "Impresiones preparadas",
+          "pictures": "Imágenes",
+          "previews": "Vistas previas 3D",
+          "slicer": "Copias para el laminador"
+        },
+        "fileCount_one": "{{count}} archivo",
+        "fileCount_other": "{{count}} archivos",
+        "fileCount_many": "{{count}} de archivos",
+        "resultsSummary_one": "{{files}} archivo · {{size}}",
+        "resultsSummary_other": "{{files}} archivos · {{size}}",
+        "resultsSummary_many": "{{files}} de archivos · {{size}}",
+        "biggestShown_one": "se muestra el más grande",
+        "biggestShown_other": "se muestran los {{count}} más grandes",
+        "biggestShown_many": "se muestran los {{count}} más grandes"
       },
       "signIn": {
         "heading": "Métodos de inicio de sesión",

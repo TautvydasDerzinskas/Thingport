@@ -1699,7 +1699,10 @@
         "supportingFilesRemoved_one": "Адміністратар выдаліў {{count}} дапаможны файл ({{size}}) з вашых мадэляў",
         "supportingFilesRemoved_few": "Адміністратар выдаліў {{count}} дапаможныя файлы ({{size}}) з вашых мадэляў",
         "supportingFilesRemoved_many": "Адміністратар выдаліў {{count}} дапаможных файлаў ({{size}}) з вашых мадэляў",
-        "supportingFilesRemoved_other": "Адміністратар выдаліў {{count}} дапаможнага файла ({{size}}) з вашых мадэляў"
+        "supportingFilesRemoved_other": "Адміністратар выдаліў {{count}} дапаможнага файла ({{size}}) з вашых мадэляў",
+        "storedFileDeleted": "Адміністратар выдаліў {{name}} з «{{model}}»",
+        "storedEntryRemoved": "Адміністратар прыбраў запіс адсутнага файла {{name}} з «{{model}}»",
+        "storedFileRestored": "Адміністратар аднавіў {{name}} у «{{model}}»"
       }
     },
     "search": {
@@ -3934,7 +3937,8 @@
           "thumb": "Мініяцюра",
           "render": "Рэндэр",
           "preview": "3D-прагляд",
-          "slicer": "Копія для слайсера"
+          "slicer": "Копія для слайсера",
+          "prepared": "Падрыхтаваны друк"
         },
         "location": {
           "source": "У зыходным месцы",
@@ -3943,7 +3947,85 @@
         "locationHint": {
           "source": "Захоўваецца там, адкуль быў атрыманы, па-за папкай сховішча",
           "missing": "Няма ні ў сховішчы, ні там, адкуль быў атрыманы"
-        }
+        },
+        "search": "Шукаць ва ўсім сховішчы",
+        "clearText": "Ачысціць тэкст пошуку",
+        "sortLabel": "Сартаваць па",
+        "sort": {
+          "name": "Назве",
+          "size": "Памеры"
+        },
+        "tree": "Папкі",
+        "expand": "Паказаць папкі ў {{name}}",
+        "collapse": "Схаваць папкі ў {{name}}",
+        "groupsLabel": "Паказваць толькі",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Адсутнічаюць",
+        "missingCount": "Адсутнічаюць: {{files}}",
+        "missingFromStorage": "Адсутнічае ў сховішчы",
+        "origin": {
+          "import": "з {{site}}",
+          "added": "дададзены"
+        },
+        "more": "Яшчэ для {{name}}",
+        "working": "Выконваецца…",
+        "actions": {
+          "open": "Адкрыць мадэль",
+          "show": "Паказаць у папцы",
+          "download": "Спампаваць",
+          "restore": "Аднавіць з {{site}}",
+          "forget": "Прыбраць запіс",
+          "delete": "Выдаліць"
+        },
+        "confirm": {
+          "deleteTitle": "Выдаліць {{name}}?",
+          "deleteMessage": "Файл выдаляецца назаўжды з мадэлі «{{model}}» карыстальніка {{owner}}, і ўладальнік атрымае апавяшчэнне.",
+          "forgetTitle": "Прыбраць запіс {{name}}?",
+          "forgetMessage": "Файла няма; яго запіс прыбіраецца з мадэлі «{{model}}» карыстальніка {{owner}}, і ўладальнік атрымае апавяшчэнне.",
+          "deleteMessageOwn": "Файл выдаляецца назаўжды з вашай мадэлі «{{model}}».",
+          "forgetMessageOwn": "Файла няма; яго запіс прыбіраецца з вашай мадэлі «{{model}}»."
+        },
+        "done": {
+          "deleted": "Выдалена: {{name}}",
+          "forgotten": "Запіс {{name}} прыбраны",
+          "restored": "{{name}} зноў на месцы",
+          "restoreWaiting": "{{name}} вернецца, калі {{owner}} наступным разам адкрые {{site}} з Thingport Grab",
+          "restoreLeft": "{{name}} не вярнуўся. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Файл на месцы, таму яго запіс застаецца",
+          "noSiteRestore": "Сайт гэтай мадэлі не можа вярнуць яе файлы",
+          "restoring": "Файлы гэтай мадэлі ўжо аднаўляюцца",
+          "lastFile": "Гэта апошні файл мадэлі, таму ён застаецца"
+        },
+        "searching": "Пошук…",
+        "noMatches": "Адпаведных файлаў няма",
+        "backToFolders": "Назад да папак",
+        "wouldDelete": "Вызваленне месца выдаліць",
+        "fromImports": "з імпартаў",
+        "fromAnyone": "імпартаваныя або дададзеныя",
+        "clear": "Ачысціць пошук",
+        "clearShown": "Больш не паказваць гэтыя файлы",
+        "groups": {
+          "model": "Файлы мадэляў",
+          "supporting": "Дапаможныя файлы",
+          "prepared": "Падрыхтаваныя друкі",
+          "pictures": "Выявы",
+          "previews": "3D-прагляды",
+          "slicer": "Копіі для слайсера"
+        },
+        "fileCount_one": "{{count}} файл",
+        "fileCount_few": "{{count}} файлы",
+        "fileCount_many": "{{count}} файлаў",
+        "fileCount_other": "{{count}} файла",
+        "resultsSummary_one": "{{files}} файл · {{size}}",
+        "resultsSummary_few": "{{files}} файлы · {{size}}",
+        "resultsSummary_many": "{{files}} файлаў · {{size}}",
+        "resultsSummary_other": "{{files}} файла · {{size}}",
+        "biggestShown_one": "паказаны {{count}} найбуйнейшы",
+        "biggestShown_few": "паказаны {{count}} найбуйнейшыя",
+        "biggestShown_many": "паказаны {{count}} найбуйнейшых",
+        "biggestShown_other": "паказаны {{count}} найбуйнейшых"
       },
       "previews": {
         "heading": "Папярэднія прагляды мадэляў",
@@ -4692,7 +4774,8 @@
           "achievement_settings_changed": "Зменены дасягненні",
           "storage_cleanup_started": "Пачата вызваленне месца",
           "photos_per_model_changed": "Зменена колькасць фота на мадэль",
-          "import_supporting_files_changed": "Зменена, колькі файлаў з сайта захоўваецца на мадэль"
+          "import_supporting_files_changed": "Зменена, колькі файлаў з сайта захоўваецца на мадэль",
+          "storage_file_changed": "Зменены захаваны файл"
         },
         "authorsLinked": "Звязана мадэляў з аўтарамі: {{count}}",
         "descriptionsRefetched": "{{email}} — абноўлена апісанняў: {{updated}} з {{total}}",
@@ -4741,7 +4824,14 @@
         "photosKept_many": "{{count}} фота на мадэль",
         "photosKept_other": "{{count}} фота на мадэль",
         "photosKeptAll": "Усе фота",
-        "supportingFiles": "Дапаможныя файлы ({{kinds}})"
+        "supportingFiles": "Дапаможныя файлы ({{kinds}})",
+        "storedFile": {
+          "delete": "Выдалены {{name}} з «{{model}}»",
+          "restore": "Адноўлены {{name}} у «{{model}}»",
+          "forget": "Прыбраны запіс {{name}} з «{{model}}»",
+          "restoreWaiting": "{{name}} з «{{model}}» чакае наступнага візіту Thingport Grab",
+          "restoreLeft": "{{name}} не вярнуўся ў «{{model}}». {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Рэндэрынг",
@@ -5438,7 +5528,8 @@
             "program": "Праграмы",
             "junk": "Сістэмныя файлы",
             "other": "Іншыя файлы"
-          }
+          },
+          "showFiles": "Паказаць гэтыя файлы"
         }
       },
       "storage": {

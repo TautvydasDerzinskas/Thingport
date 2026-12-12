@@ -51,7 +51,12 @@ off under **Administration → Storage → Licence files**.
 
 Change the layout later and existing files are moved to match in the background, with progress shown as they go.
 Renaming a model renames its files too, so the folders stay readable. **Browse files** shows where each model's files
-are now.
+are now: a folder tree beside the list, each folder's size split by kind and its share of the one it's in, sorted by
+name or size. Search all of storage by name, or pick kinds (model files, supporting files, pictures and so on) or
+**Missing** to list matching files across every folder, the biggest first. Each file's **⋮** menu, or a right-click,
+downloads it, opens your own model, or shows a search result in its folder; a supporting file says where it came from,
+and can be deleted, restored from its site when it's missing, or have its entry removed. The owner is told when one of
+theirs goes. Free up space's supporting files dry run has **Show these files** to list what it would delete.
 
 ## Disk space
 

@@ -587,7 +587,10 @@
         "achievementsCredited_other": "Du hast bisher {{count}} Erfolge erreicht",
         "storageFreed": "{{size}} Speicher freigegeben",
         "supportingFilesRemoved_one": "Ein Admin hat {{count}} Zusatzdatei ({{size}}) aus deinen Modellen gelöscht",
-        "supportingFilesRemoved_other": "Ein Admin hat {{count}} Zusatzdateien ({{size}}) aus deinen Modellen gelöscht"
+        "supportingFilesRemoved_other": "Ein Admin hat {{count}} Zusatzdateien ({{size}}) aus deinen Modellen gelöscht",
+        "storedFileDeleted": "Ein Admin hat {{name}} aus „{{model}}“ gelöscht",
+        "storedEntryRemoved": "Ein Admin hat den Eintrag der fehlenden Datei {{name}} aus „{{model}}“ entfernt",
+        "storedFileRestored": "Ein Admin hat {{name}} in „{{model}}“ wiederhergestellt"
       }
     },
     "search": {
@@ -1644,7 +1647,8 @@
             "program": "Programme",
             "junk": "Systemdateien",
             "other": "Andere Dateien"
-          }
+          },
+          "showFiles": "Diese Dateien zeigen"
         }
       },
       "website": {
@@ -2380,7 +2384,8 @@
           "achievement_settings_changed": "Erfolge geändert",
           "storage_cleanup_started": "Speicherfreigabe gestartet",
           "photos_per_model_changed": "Anzahl behaltener Fotos pro Modell geändert",
-          "import_supporting_files_changed": "Menge behaltener Website-Dateien pro Modell geändert"
+          "import_supporting_files_changed": "Menge behaltener Website-Dateien pro Modell geändert",
+          "storage_file_changed": "Gespeicherte Datei geändert"
         },
         "authorsLinked": "{{count}} Modell(e) verknüpft",
         "descriptionsRefetched": "{{email}} – {{updated}} von {{total}} Beschreibung(en) geändert",
@@ -2417,7 +2422,14 @@
         "photosKept_one": "{{count}} Foto pro Modell",
         "photosKept_other": "{{count}} Fotos pro Modell",
         "photosKeptAll": "Alle Fotos",
-        "supportingFiles": "Zusatzdateien ({{kinds}})"
+        "supportingFiles": "Zusatzdateien ({{kinds}})",
+        "storedFile": {
+          "delete": "{{name}} aus „{{model}}“ gelöscht",
+          "restore": "{{name}} in „{{model}}“ wiederhergestellt",
+          "forget": "Eintrag von {{name}} aus „{{model}}“ entfernt",
+          "restoreWaiting": "{{name}} aus „{{model}}“ wartet auf den nächsten Besuch von Thingport Grab",
+          "restoreLeft": "{{name}} kam nicht in „{{model}}“ zurück. {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Rendering",
@@ -2512,7 +2524,8 @@
           "thumb": "Vorschaubild",
           "render": "Rendering",
           "preview": "3D-Vorschau",
-          "slicer": "Slicer-Kopie"
+          "slicer": "Slicer-Kopie",
+          "prepared": "Vorbereiteter Druck"
         },
         "location": {
           "source": "An der Quelle",
@@ -2521,7 +2534,79 @@
         "locationHint": {
           "source": "Liegt noch dort, wo es abgeholt wurde, außerhalb des Speicherordners",
           "missing": "Weder im Speicher noch dort, wo es abgeholt wurde"
-        }
+        },
+        "search": "Ganzen Speicher durchsuchen",
+        "clearText": "Suchtext löschen",
+        "sortLabel": "Sortieren nach",
+        "sort": {
+          "name": "Name",
+          "size": "Größe"
+        },
+        "tree": "Ordner",
+        "expand": "Ordner in {{name}} zeigen",
+        "collapse": "Ordner in {{name}} ausblenden",
+        "groupsLabel": "Nur zeigen",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Fehlt",
+        "missingCount": "Fehlt: {{files}}",
+        "missingFromStorage": "Fehlt im Speicher",
+        "origin": {
+          "import": "von {{site}}",
+          "added": "hinzugefügt"
+        },
+        "more": "Mehr zu {{name}}",
+        "working": "Läuft…",
+        "actions": {
+          "open": "Modell öffnen",
+          "show": "Im Ordner zeigen",
+          "download": "Herunterladen",
+          "restore": "Von {{site}} wiederherstellen",
+          "forget": "Eintrag entfernen",
+          "delete": "Löschen"
+        },
+        "confirm": {
+          "deleteTitle": "{{name}} löschen?",
+          "deleteMessage": "Die Datei wird endgültig aus dem Modell „{{model}}“ von {{owner}} gelöscht, und {{owner}} erfährt davon.",
+          "forgetTitle": "Eintrag von {{name}} entfernen?",
+          "forgetMessage": "Die Datei fehlt; ihr Eintrag verschwindet aus dem Modell „{{model}}“ von {{owner}}, und {{owner}} erfährt davon.",
+          "deleteMessageOwn": "Die Datei wird endgültig aus deinem Modell „{{model}}“ gelöscht.",
+          "forgetMessageOwn": "Die Datei fehlt; ihr Eintrag verschwindet aus deinem Modell „{{model}}“."
+        },
+        "done": {
+          "deleted": "{{name}} gelöscht",
+          "forgotten": "Eintrag von {{name}} entfernt",
+          "restored": "{{name}} ist wieder da",
+          "restoreWaiting": "{{name}} kommt zurück, wenn {{owner}} {{site}} das nächste Mal mit Thingport Grab besucht",
+          "restoreLeft": "{{name}} kam nicht zurück. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Die Datei ist da, also bleibt ihr Eintrag",
+          "noSiteRestore": "Die Website dieses Modells kann seine Dateien nicht zurückgeben",
+          "restoring": "Die Dateien dieses Modells werden schon wiederhergestellt",
+          "lastFile": "Das ist die letzte Datei des Modells, also bleibt sie"
+        },
+        "searching": "Suche läuft…",
+        "noMatches": "Keine passenden Dateien",
+        "backToFolders": "Zurück zu den Ordnern",
+        "wouldDelete": "Speicher freigeben würde löschen",
+        "fromImports": "aus Importen",
+        "fromAnyone": "importiert oder hinzugefügt",
+        "clear": "Suche löschen",
+        "clearShown": "Diese Dateien nicht mehr zeigen",
+        "groups": {
+          "model": "Modelldateien",
+          "supporting": "Zusatzdateien",
+          "prepared": "Vorbereitete Drucke",
+          "pictures": "Bilder",
+          "previews": "3D-Vorschauen",
+          "slicer": "Slicer-Kopien"
+        },
+        "fileCount_one": "{{count}} Datei",
+        "fileCount_other": "{{count}} Dateien",
+        "resultsSummary_one": "{{files}} Datei · {{size}}",
+        "resultsSummary_other": "{{files}} Dateien · {{size}}",
+        "biggestShown_one": "die größte gezeigt",
+        "biggestShown_other": "die größten {{count}} gezeigt"
       },
       "signIn": {
         "heading": "Anmeldemethoden",

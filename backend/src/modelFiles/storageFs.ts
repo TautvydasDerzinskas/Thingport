@@ -14,6 +14,7 @@ export const STORAGE_SITES = [
   "serve.plate",
   "serve.supporting",
   "serve.prepared",
+  "serve.browser",
   "zip.entry",
   "send.file",
   "mcp.file",

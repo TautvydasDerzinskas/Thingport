@@ -1701,7 +1701,10 @@
         "supportingFilesRemoved_one": "Адміністратор видалив {{count}} допоміжний файл ({{size}}) з ваших моделей",
         "supportingFilesRemoved_few": "Адміністратор видалив {{count}} допоміжні файли ({{size}}) з ваших моделей",
         "supportingFilesRemoved_many": "Адміністратор видалив {{count}} допоміжних файлів ({{size}}) з ваших моделей",
-        "supportingFilesRemoved_other": "Адміністратор видалив {{count}} допоміжного файлу ({{size}}) з ваших моделей"
+        "supportingFilesRemoved_other": "Адміністратор видалив {{count}} допоміжного файлу ({{size}}) з ваших моделей",
+        "storedFileDeleted": "Адміністратор видалив {{name}} з «{{model}}»",
+        "storedEntryRemoved": "Адміністратор прибрав запис відсутнього файлу {{name}} з «{{model}}»",
+        "storedFileRestored": "Адміністратор відновив {{name}} у «{{model}}»"
       }
     },
     "search": {
@@ -3936,7 +3939,8 @@
           "thumb": "Мініатюра",
           "render": "Рендер",
           "preview": "3D-перегляд",
-          "slicer": "Копія для слайсера"
+          "slicer": "Копія для слайсера",
+          "prepared": "Підготовлений друк"
         },
         "location": {
           "source": "У початковому місці",
@@ -3945,7 +3949,85 @@
         "locationHint": {
           "source": "Зберігається там, звідки його отримано, поза папкою сховища",
           "missing": "Немає ані у сховищі, ані там, звідки його отримано"
-        }
+        },
+        "search": "Шукати в усьому сховищі",
+        "clearText": "Очистити текст пошуку",
+        "sortLabel": "Сортувати за",
+        "sort": {
+          "name": "Назвою",
+          "size": "Розміром"
+        },
+        "tree": "Теки",
+        "expand": "Показати теки в {{name}}",
+        "collapse": "Сховати теки в {{name}}",
+        "groupsLabel": "Показувати лише",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Відсутні",
+        "missingCount": "Відсутні: {{files}}",
+        "missingFromStorage": "Відсутній у сховищі",
+        "origin": {
+          "import": "з {{site}}",
+          "added": "додано"
+        },
+        "more": "Ще для {{name}}",
+        "working": "Виконується…",
+        "actions": {
+          "open": "Відкрити модель",
+          "show": "Показати в теці",
+          "download": "Завантажити",
+          "restore": "Відновити з {{site}}",
+          "forget": "Прибрати запис",
+          "delete": "Видалити"
+        },
+        "confirm": {
+          "deleteTitle": "Видалити {{name}}?",
+          "deleteMessage": "Файл видаляється назавжди з моделі «{{model}}» користувача {{owner}}, і власник отримає сповіщення.",
+          "forgetTitle": "Прибрати запис {{name}}?",
+          "forgetMessage": "Файлу немає; його запис прибирається з моделі «{{model}}» користувача {{owner}}, і власник отримає сповіщення.",
+          "deleteMessageOwn": "Файл видаляється назавжди з вашої моделі «{{model}}».",
+          "forgetMessageOwn": "Файлу немає; його запис прибирається з вашої моделі «{{model}}»."
+        },
+        "done": {
+          "deleted": "Видалено: {{name}}",
+          "forgotten": "Запис {{name}} прибрано",
+          "restored": "{{name}} знову на місці",
+          "restoreWaiting": "{{name}} повернеться, коли {{owner}} наступного разу відкриє {{site}} з Thingport Grab",
+          "restoreLeft": "{{name}} не повернувся. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Файл на місці, тож його запис лишається",
+          "noSiteRestore": "Сайт цієї моделі не може повернути її файли",
+          "restoring": "Файли цієї моделі вже відновлюються",
+          "lastFile": "Це останній файл моделі, тож він лишається"
+        },
+        "searching": "Пошук…",
+        "noMatches": "Відповідних файлів немає",
+        "backToFolders": "Назад до тек",
+        "wouldDelete": "Звільнення місця видалить",
+        "fromImports": "з імпортів",
+        "fromAnyone": "імпортовані або додані",
+        "clear": "Очистити пошук",
+        "clearShown": "Більше не показувати ці файли",
+        "groups": {
+          "model": "Файли моделей",
+          "supporting": "Допоміжні файли",
+          "prepared": "Підготовлені друки",
+          "pictures": "Зображення",
+          "previews": "3D-перегляди",
+          "slicer": "Копії для слайсера"
+        },
+        "fileCount_one": "{{count}} файл",
+        "fileCount_few": "{{count}} файли",
+        "fileCount_many": "{{count}} файлів",
+        "fileCount_other": "{{count}} файлу",
+        "resultsSummary_one": "{{files}} файл · {{size}}",
+        "resultsSummary_few": "{{files}} файли · {{size}}",
+        "resultsSummary_many": "{{files}} файлів · {{size}}",
+        "resultsSummary_other": "{{files}} файлу · {{size}}",
+        "biggestShown_one": "показано {{count}} найбільший",
+        "biggestShown_few": "показано {{count}} найбільші",
+        "biggestShown_many": "показано {{count}} найбільших",
+        "biggestShown_other": "показано {{count}} найбільших"
       },
       "previews": {
         "heading": "Попередні перегляди моделей",
@@ -4694,7 +4776,8 @@
           "achievement_settings_changed": "Змінено досягнення",
           "storage_cleanup_started": "Розпочато звільнення місця",
           "photos_per_model_changed": "Змінено кількість фото на модель",
-          "import_supporting_files_changed": "Змінено, скільки файлів із сайту зберігається на модель"
+          "import_supporting_files_changed": "Змінено, скільки файлів із сайту зберігається на модель",
+          "storage_file_changed": "Змінено збережений файл"
         },
         "authorsLinked": "Пов’язано моделей з авторами: {{count}}",
         "descriptionsRefetched": "{{email}} — оновлено описів: {{updated}} з {{total}}",
@@ -4743,7 +4826,14 @@
         "photosKept_many": "{{count}} фото на модель",
         "photosKept_other": "{{count}} фото на модель",
         "photosKeptAll": "Усі фото",
-        "supportingFiles": "Допоміжні файли ({{kinds}})"
+        "supportingFiles": "Допоміжні файли ({{kinds}})",
+        "storedFile": {
+          "delete": "Видалено {{name}} з «{{model}}»",
+          "restore": "Відновлено {{name}} у «{{model}}»",
+          "forget": "Прибрано запис {{name}} з «{{model}}»",
+          "restoreWaiting": "{{name}} з «{{model}}» чекає наступного візиту Thingport Grab",
+          "restoreLeft": "{{name}} не повернувся до «{{model}}». {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Рендеринг",
@@ -5440,7 +5530,8 @@
             "program": "Програми",
             "junk": "Системні файли",
             "other": "Інші файли"
-          }
+          },
+          "showFiles": "Показати ці файли"
         }
       },
       "storage": {

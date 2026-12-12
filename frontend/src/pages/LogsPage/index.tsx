@@ -19,6 +19,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import { UnauthorizedError } from "../../api/client";
 import { adminApi, type AdminUser, type LogAction, type LogEntry } from "../../api/admin";
+import { skipReasonKey } from "../../components/importQueue/skipReason";
 import { TableRowSkeletons } from "../../components/ListSkeleton";
 import { isProviderId, MANIFESTS } from "../../providers/index.generated";
 
@@ -44,6 +45,7 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   file_reuse_backfill_started: "info",
   // Can delete photos for good.
   storage_cleanup_started: "warning",
+  storage_file_changed: "warning",
   photos_per_model_changed: "info",
   import_supporting_files_changed: "info",
   custom_widgets_changed: "warning",
@@ -227,6 +229,22 @@ export default function LogsPage({ onUnauthorized }: Props) {
               )
               .join(" · ")
           : "";
+      case "storage_file_changed": {
+        if (typeof d.action !== "string" || typeof d.file !== "string") return "";
+        // A restore that didn't bring the file says what came of it instead.
+        const said =
+          d.action === "restore" && d.done === false
+            ? d.waiting === true
+              ? "restoreWaiting"
+              : "restoreLeft"
+            : d.action;
+        return t(`adminSettings.logs.storedFile.${said}`, {
+          name: d.file,
+          model: typeof d.model === "string" ? d.model : "",
+          reason: typeof d.reason === "string" ? t(skipReasonKey(d.reason)) : "",
+          defaultValue: d.file,
+        });
+      }
       case "photos_per_model_changed":
         return typeof d.keep === "number"
           ? t("adminSettings.logs.photosKept", { count: d.keep })

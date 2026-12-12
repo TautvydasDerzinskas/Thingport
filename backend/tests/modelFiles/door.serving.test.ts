@@ -15,6 +15,7 @@ const FAIL_OPEN: Record<string, () => void> = {
   "serve.plate": () => faults.at("open:serve.plate", 1, "EIO"),
   "serve.supporting": () => faults.at("open:serve.supporting", 1, "EIO"),
   "serve.prepared": () => faults.at("open:serve.prepared", 1, "EIO"),
+  "serve.browser": () => faults.at("open:serve.browser", 1, "EIO"),
   "mcp.file": () => faults.at("open:mcp.file", 1, "EIO"),
   "partner.file": () => faults.at("open:partner.file", 1, "EIO"),
 };
