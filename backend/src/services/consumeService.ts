@@ -916,11 +916,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     summary.models += 1;
     summary.files += plates.length + others.length;
     summary.printIds.push(printId);
-    await addPictures(printId, firstPlateId, pictures);
+    await addPictures(printId, firstPlateId, pictures, folders.join("/"));
   };
 
-  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file. */
-  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[]) => {
+  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file, in
+   *  its folder under the model's `root` (at the model's top when a run cut off left the root unknown). */
+  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[], root?: string) => {
     let preferred = false;
     for (const item of pictures) {
       try {
@@ -936,7 +937,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           await fs.copyFile(item.path, copy);
           try {
             const filename = path.basename(item.rel);
-            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
+            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename), {
+              folder: root === undefined ? null : folderInModel(item.rel, { root }),
+            });
           } finally {
             await fs.rm(copy, { force: true });
           }

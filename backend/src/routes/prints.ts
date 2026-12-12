@@ -65,7 +65,7 @@ import {
 } from "../services/licenseService";
 import { readableCollection, readablePrintOutById, readablePrintWhere, withOwners } from "../services/socialService";
 import { resetPrintSource } from "../services/printFileService";
-import { couldSplit, defaultMode, type IntakePlan, PLAN_MODES, planIntake, standsAlone } from "../intake/plan";
+import { couldSplit, defaultMode, type IntakePlan, PLAN_MODES, planIntake, supportingFiles } from "../intake/plan";
 import { normalizeZipEntryPath } from "../files/names";
 import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH } from "../utils/archiveReader";
 
@@ -237,7 +237,7 @@ const planOut = ({ models, skipped }: IntakePlan) => ({
   counts: {
     models: models.length,
     // The files beside what each model stands on: documents, pictures and the like.
-    supporting: models.flatMap((model) => model.files).filter((file) => !standsAlone(file)).length,
+    supporting: models.flatMap((model) => supportingFiles(model.files)).length,
     skipped: skipped.length,
   },
 });

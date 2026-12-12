@@ -149,6 +149,18 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("keeps a picture it can't show in its folder within the model, in folder mode", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    put("Frog/frog.stl", STL);
+    put("Frog/photos/broken.png", "not a picture");
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, files: 2, failed: [] });
+    const [frog] = await printsNamed("Frog");
+    expect(frog.files.map((f) => [f.folder, f.filename])).toEqual([["photos", "broken.png"]]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("imports both files two zips bring to one path, in folder mode", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "folder" });

@@ -39,6 +39,14 @@ export function standsAlone(file: string): boolean {
   return standAloneOf(kindOfStored(path.posix.basename(file))) !== false;
 }
 
+/** A model's files beside what it stands on (D4-A): its plates, or with none its scripts and CAD files. A CAD file
+ *  beside a mesh is one of them. */
+export function supportingFiles(files: readonly string[]): string[] {
+  const roles = files.map((file) => standAloneOf(kindOfStored(path.posix.basename(file))));
+  const stands = roles.includes("plate") ? "plate" : "p0";
+  return files.filter((_, at) => roles[at] !== stands);
+}
+
 /** The folders that hold a file that stands alone, each a model in "folder" mode, by path. */
 function modelFolders(files: readonly string[]): string[] {
   return [...new Set(files.filter(standsAlone).map(folderOf))].toSorted();

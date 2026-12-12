@@ -493,6 +493,13 @@ describe("the upload plan", () => {
       .send({ paths: ["../", "/"] });
     expect(none.status).toBe(400);
   });
+
+  it("counts a CAD file beside a mesh as supporting, and none in a model that stands on CAD alone", async () => {
+    const plan = async (paths: string[]) =>
+      (await request(app).post("/api/upload/plan").set(auth()).send({ paths })).body.plans.one.counts;
+    expect(await plan(["body.stl", "source.f3d"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
+    expect(await plan(["source.f3d", "notes.pdf"])).toEqual({ models: 1, supporting: 1, skipped: 0 });
+  });
 });
 
 describe("notifications", () => {
