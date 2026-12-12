@@ -585,7 +585,9 @@
         "achievementsUnlocked_other": "{{count}} Erfolge freigeschaltet",
         "achievementsCredited_one": "Du hast bisher {{count}} Erfolg erreicht",
         "achievementsCredited_other": "Du hast bisher {{count}} Erfolge erreicht",
-        "storageFreed": "{{size}} Speicher freigegeben"
+        "storageFreed": "{{size}} Speicher freigegeben",
+        "supportingFilesRemoved_one": "Ein Admin hat {{count}} Zusatzdatei ({{size}}) aus deinen Modellen gelöscht",
+        "supportingFilesRemoved_other": "Ein Admin hat {{count}} Zusatzdateien ({{size}}) aus deinen Modellen gelöscht"
       }
     },
     "search": {
@@ -1564,6 +1566,11 @@
             "title": "Überzählige Fotos",
             "detail": "Nur die ersten Fotos jedes Modells behalten",
             "help": "Löscht bei jedem Modell die Fotos nach den ersten paar, das Titelbild bleibt immer. Importe und erneute Synchronisierungen behalten danach dieselbe Anzahl („Behaltene Fotos pro Modell“)."
+          },
+          "supporting": {
+            "title": "Zusatzdateien",
+            "detail": "Anleitungen, CAD, Bilder und Archive neben Modellen",
+            "help": "Dateien neben den Platten der Modelle: Anleitungen, CAD-Quellen, Bilder, Archive und Ähnliches. Wähle die Arten und Formate, die gelöscht werden. Platten und vorbereitete Drucke werden nie angerührt, ein Modell ohne Platten behält seine letzte Skript- oder CAD-Datei, und jeder Besitzer erfährt, was gelöscht wurde."
           }
         },
         "cantUndo": "Nicht rückgängig zu machen",
@@ -1591,7 +1598,53 @@
         "refused": {
           "running": "Es wird bereits Speicher freigegeben",
           "moving": "Modelldateien werden gerade verschoben; versuche es danach erneut",
-          "checking": "Identische Dateien werden gerade geprüft; versuche es danach erneut"
+          "checking": "Identische Dateien werden gerade geprüft; versuche es danach erneut",
+          "supportingChanged": "Die Zusatzdateien haben sich geändert; sieh dir noch einmal an, was gelöscht wird"
+        },
+        "confirmSupportingTitle_one": "{{files}} Zusatzdatei löschen?",
+        "confirmSupportingTitle_other": "{{files}} Zusatzdateien löschen?",
+        "confirmSupportingMessage_one": "{{size}} aus {{models}} Modell, endgültig gelöscht. Sein Besitzer erfährt, was gelöscht wurde.",
+        "confirmSupportingMessage_other": "{{size}} aus {{models}} Modellen, endgültig gelöscht. Ihre Besitzer erfahren, was gelöscht wurde.",
+        "confirmSupportingAction": "Dateien löschen",
+        "supporting": {
+          "kind": "Art",
+          "format": "Format",
+          "none": "Keine Zusatzdateien",
+          "noExtension": "Ohne Endung",
+          "importedOnly": "Nur aus Importen behaltene",
+          "importedOnlyHelp": "An: Nur Dateien, die ein Import von der Website eines Modells behalten hat, werden gelöscht. Aus: Auch von Leuten hinzugefügte Dateien.",
+          "addedStay": "Von Leuten hinzugefügte Dateien bleiben",
+          "addedGo": "Von Leuten hinzugefügte Dateien werden auch gelöscht",
+          "pick": "Wähle die Arten, die gelöscht werden",
+          "loadFailed": "Die Zusatzdateien konnten nicht gelesen werden",
+          "untouched": "Platten und von Leuten hinzugefügte Dateien werden nie angerührt.",
+          "untouchedAll": "Platten und vorbereitete Drucke werden nie angerührt.",
+          "dryRun_one": "Würde {{files}} Datei löschen, {{size}},",
+          "dryRun_other": "Würde {{files}} Dateien löschen, {{size}},",
+          "fromModels_one": "aus {{models}} Modell.",
+          "fromModels_other": "aus {{models}} Modellen.",
+          "kept_one": "{{files}} Datei bleibt: Ein Modell ohne Platten behält seine letzte Skript- oder CAD-Datei.",
+          "kept_other": "{{files}} Dateien bleiben: Ein Modell ohne Platten behält seine letzte Skript- oder CAD-Datei.",
+          "personFiles_one": "{{files}} Datei · {{size}}",
+          "personFiles_other": "{{files}} Dateien · {{size}}",
+          "morePeople_one": "{{count}} weitere Person",
+          "morePeople_other": "{{count}} weitere Personen",
+          "kinds": {
+            "mesh": "Modelldateien",
+            "laser": "Laserdateien",
+            "sliced": "Geslicte Dateien",
+            "cad": "CAD-Quellen",
+            "script": "Skripte",
+            "picture": "Bilder",
+            "document": "Dokumente",
+            "licence": "Lizenzen",
+            "archive": "Archive",
+            "scene-part": "Szenenteile",
+            "cg-scene": "Animations- und CG-Szenen",
+            "program": "Programme",
+            "junk": "Systemdateien",
+            "other": "Andere Dateien"
+          }
         }
       },
       "website": {
@@ -2363,7 +2416,8 @@
         "photosTrimmed_other": "Überzählige Fotos, {{count}} behalten",
         "photosKept_one": "{{count}} Foto pro Modell",
         "photosKept_other": "{{count}} Fotos pro Modell",
-        "photosKeptAll": "Alle Fotos"
+        "photosKeptAll": "Alle Fotos",
+        "supportingFiles": "Zusatzdateien ({{kinds}})"
       },
       "rendering": {
         "heading": "Rendering",
