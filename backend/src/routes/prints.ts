@@ -128,9 +128,7 @@ router.post(
     const uploaded = (req.files as Express.Multer.File[]) || [];
     const body = req.body as Record<string, string | undefined>;
     const removeUploaded = () => {
-      for (const f of uploaded) {
-        if (fs.existsSync(f.path)) fs.rmSync(f.path, { force: true });
-      }
+      for (const f of uploaded) fs.rmSync(f.path, { force: true });
     };
     // Each file's folder in its model, in the order the files were sent: a folder upload's model keeps its folders.
     let folders: (string | null)[];
@@ -298,7 +296,7 @@ router.post(
       if (sent.length !== 1) throw new HttpError(400, "Send one zip or tar archive");
       res.json(await stageArchive(req.userId!, sent[0].path, sent[0].originalname));
     } finally {
-      for (const f of sent) if (fs.existsSync(f.path)) fs.rmSync(f.path, { force: true });
+      for (const f of sent) fs.rmSync(f.path, { force: true });
     }
   }),
 );

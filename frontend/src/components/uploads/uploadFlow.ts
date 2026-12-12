@@ -21,11 +21,12 @@ const lastSegment = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const byPath = (a: UploadEntry, b: UploadEntry) =>
   a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true, sensitivity: "base" });
 
-/** The path with " (n)" before its extension: "Kit/body.stl" → "Kit/body (2).stl". */
+/** The path with " (n)" before its first dot, so a name read from its end keeps what it is: "Kit/body.stl" →
+ *  "Kit/body (2).stl", "job.gcode.3mf" → "job (2).gcode.3mf". */
 function numbered(path: string, n: number): string {
   const at = path.lastIndexOf("/") + 1;
   const name = path.slice(at);
-  const dot = name.lastIndexOf(".");
+  const dot = name.indexOf(".", 1);
   return dot > 0 ? `${path.slice(0, at)}${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${path} (${n})`;
 }
 

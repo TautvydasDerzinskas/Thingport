@@ -184,7 +184,8 @@ test("a zip beside a model's files is kept with it; one no model takes is opened
   await pickFolder(page, dir);
   const folders = importAs(page, "Fold Zipped");
   await pressed(folders, "Per folder");
-  await expect(folders).toContainText("2 models · 2 plates · 1 supporting file · 1 skipped");
+  // The zip no model takes is opened after, so it's counted as one to open, not skipped.
+  await expect(folders).toContainText("2 models · 1 archive to open · 2 plates · 1 supporting file");
   await folders.getByRole("button", { name: "Import 2 models" }).click();
   // Then the zip no model took, read on the server, asks about its own files.
   const parts = importAs(page, "parts.zip");

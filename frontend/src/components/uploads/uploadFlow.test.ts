@@ -371,6 +371,13 @@ describe("two files picked under one name", () => {
       [["body.stl"], "body (2)"],
     ]);
   });
+
+  it("keep a name read from its end what it was", async () => {
+    planUpload.mockResolvedValue(dryRunOf({ models: [], skipped: [], counts: counts(0) }));
+    const { flow, tally } = setup();
+    await flow.uploadPlanned([entry("job.gcode.3mf"), entry("job.gcode.3mf"), entry("job.gcode.3mf")], tally);
+    expect(planUpload.mock.calls[0][0]).toEqual(["job.gcode.3mf", "job (2).gcode.3mf", "job (3).gcode.3mf"]);
+  });
 });
 
 describe("the dialog's title", () => {

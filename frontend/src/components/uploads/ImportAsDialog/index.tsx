@@ -4,11 +4,11 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
-import Collapse from "@mui/material/Collapse";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Fade from "@mui/material/Fade";
 import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
@@ -324,7 +324,8 @@ export function ImportAsDialogView({
             )}
           </Typography>
 
-          <Collapse in={showSkipped && skipped.length > 0} timeout={reduceMotion ? 0 : "auto"} unmountOnExit>
+          {/* Faded in, not grown: only opacity is animated. */}
+          <Fade in={showSkipped && skipped.length > 0} timeout={reduceMotion ? 0 : 200} unmountOnExit>
             <Box sx={{ pl: 1.5, borderLeft: 2, borderColor: "warning.main", maxHeight: 140, overflow: "auto" }}>
               <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.25 }}>
                 {t("importAs.skippedTitle")}
@@ -335,7 +336,7 @@ export function ImportAsDialogView({
                 </Typography>
               ))}
             </Box>
-          </Collapse>
+          </Fade>
 
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
