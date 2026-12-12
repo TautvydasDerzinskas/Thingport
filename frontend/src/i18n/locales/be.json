@@ -1701,7 +1701,8 @@
         "supportingFilesRemoved_many": "Адміністратар выдаліў {{count}} дапаможных файлаў ({{size}}) з вашых мадэляў",
         "supportingFilesRemoved_other": "Адміністратар выдаліў {{count}} дапаможнага файла ({{size}}) з вашых мадэляў",
         "storedFileDeleted": "Адміністратар выдаліў {{name}} з «{{model}}»",
-        "storedEntryRemoved": "Адміністратар прыбраў запіс адсутнага файла {{name}} з «{{model}}»"
+        "storedEntryRemoved": "Адміністратар прыбраў запіс адсутнага файла {{name}} з «{{model}}»",
+        "storedFileRestored": "Адміністратар аднавіў {{name}} у «{{model}}»"
       }
     },
     "search": {
@@ -3980,13 +3981,15 @@
           "deleteTitle": "Выдаліць {{name}}?",
           "deleteMessage": "Файл выдаляецца назаўжды з мадэлі «{{model}}» карыстальніка {{owner}}, і ўладальнік атрымае апавяшчэнне.",
           "forgetTitle": "Прыбраць запіс {{name}}?",
-          "forgetMessage": "Файла няма; яго запіс прыбіраецца з мадэлі «{{model}}» карыстальніка {{owner}}, і ўладальнік атрымае апавяшчэнне."
+          "forgetMessage": "Файла няма; яго запіс прыбіраецца з мадэлі «{{model}}» карыстальніка {{owner}}, і ўладальнік атрымае апавяшчэнне.",
+          "deleteMessageOwn": "Файл выдаляецца назаўжды з вашай мадэлі «{{model}}».",
+          "forgetMessageOwn": "Файла няма; яго запіс прыбіраецца з вашай мадэлі «{{model}}»."
         },
         "done": {
           "deleted": "Выдалена: {{name}}",
           "forgotten": "Запіс {{name}} прыбраны",
           "restored": "{{name}} зноў на месцы",
-          "restoreWaiting": "{{name}} вернецца з наступным візітам Thingport Grab на {{site}}",
+          "restoreWaiting": "{{name}} вернецца, калі {{owner}} наступным разам адкрые {{site}} з Thingport Grab",
           "restoreLeft": "{{name}} не вярнуўся. {{reason}}"
         },
         "refused": {
@@ -4825,7 +4828,9 @@
         "storedFile": {
           "delete": "Выдалены {{name}} з «{{model}}»",
           "restore": "Адноўлены {{name}} у «{{model}}»",
-          "forget": "Прыбраны запіс {{name}} з «{{model}}»"
+          "forget": "Прыбраны запіс {{name}} з «{{model}}»",
+          "restoreWaiting": "{{name}} з «{{model}}» чакае наступнага візіту Thingport Grab",
+          "restoreLeft": "{{name}} не вярнуўся ў «{{model}}». {{reason}}"
         }
       },
       "rendering": {

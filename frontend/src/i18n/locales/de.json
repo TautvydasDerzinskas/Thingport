@@ -589,7 +589,8 @@
         "supportingFilesRemoved_one": "Ein Admin hat {{count}} Zusatzdatei ({{size}}) aus deinen Modellen gelöscht",
         "supportingFilesRemoved_other": "Ein Admin hat {{count}} Zusatzdateien ({{size}}) aus deinen Modellen gelöscht",
         "storedFileDeleted": "Ein Admin hat {{name}} aus „{{model}}“ gelöscht",
-        "storedEntryRemoved": "Ein Admin hat den Eintrag der fehlenden Datei {{name}} aus „{{model}}“ entfernt"
+        "storedEntryRemoved": "Ein Admin hat den Eintrag der fehlenden Datei {{name}} aus „{{model}}“ entfernt",
+        "storedFileRestored": "Ein Admin hat {{name}} in „{{model}}“ wiederhergestellt"
       }
     },
     "search": {
@@ -2425,7 +2426,9 @@
         "storedFile": {
           "delete": "{{name}} aus „{{model}}“ gelöscht",
           "restore": "{{name}} in „{{model}}“ wiederhergestellt",
-          "forget": "Eintrag von {{name}} aus „{{model}}“ entfernt"
+          "forget": "Eintrag von {{name}} aus „{{model}}“ entfernt",
+          "restoreWaiting": "{{name}} aus „{{model}}“ wartet auf den nächsten Besuch von Thingport Grab",
+          "restoreLeft": "{{name}} kam nicht in „{{model}}“ zurück. {{reason}}"
         }
       },
       "rendering": {
@@ -2565,13 +2568,15 @@
           "deleteTitle": "{{name}} löschen?",
           "deleteMessage": "Die Datei wird endgültig aus dem Modell „{{model}}“ von {{owner}} gelöscht, und {{owner}} erfährt davon.",
           "forgetTitle": "Eintrag von {{name}} entfernen?",
-          "forgetMessage": "Die Datei fehlt; ihr Eintrag verschwindet aus dem Modell „{{model}}“ von {{owner}}, und {{owner}} erfährt davon."
+          "forgetMessage": "Die Datei fehlt; ihr Eintrag verschwindet aus dem Modell „{{model}}“ von {{owner}}, und {{owner}} erfährt davon.",
+          "deleteMessageOwn": "Die Datei wird endgültig aus deinem Modell „{{model}}“ gelöscht.",
+          "forgetMessageOwn": "Die Datei fehlt; ihr Eintrag verschwindet aus deinem Modell „{{model}}“."
         },
         "done": {
           "deleted": "{{name}} gelöscht",
           "forgotten": "Eintrag von {{name}} entfernt",
           "restored": "{{name}} ist wieder da",
-          "restoreWaiting": "{{name}} kommt mit dem nächsten Besuch von Thingport Grab auf {{site}} zurück",
+          "restoreWaiting": "{{name}} kommt zurück, wenn {{owner}} {{site}} das nächste Mal mit Thingport Grab besucht",
           "restoreLeft": "{{name}} kam nicht zurück. {{reason}}"
         },
         "refused": {

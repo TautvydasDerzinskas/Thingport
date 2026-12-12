@@ -608,7 +608,8 @@
         "supportingFilesRemoved_other": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles",
         "supportingFilesRemoved_many": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles",
         "storedFileDeleted": "Un administrateur a supprimé {{name}} de « {{model}} »",
-        "storedEntryRemoved": "Un administrateur a retiré l’entrée du fichier manquant {{name}} de « {{model}} »"
+        "storedEntryRemoved": "Un administrateur a retiré l’entrée du fichier manquant {{name}} de « {{model}} »",
+        "storedFileRestored": "Un administrateur a restauré {{name}} dans « {{model}} »"
       },
       "minutesAgo_many": "il y a {{count}} minutes",
       "hoursAgo_many": "il y a {{count}} heures",
@@ -2529,7 +2530,9 @@
         "storedFile": {
           "delete": "{{name}} supprimé de « {{model}} »",
           "restore": "{{name}} restauré dans « {{model}} »",
-          "forget": "Entrée de {{name}} retirée de « {{model}} »"
+          "forget": "Entrée de {{name}} retirée de « {{model}} »",
+          "restoreWaiting": "{{name}} de « {{model}} » attend la prochaine visite de Thingport Grab",
+          "restoreLeft": "{{name}} n’est pas revenu dans « {{model}} ». {{reason}}"
         }
       },
       "rendering": {
@@ -2671,13 +2674,15 @@
           "deleteTitle": "Supprimer {{name}} ?",
           "deleteMessage": "Il est supprimé définitivement du modèle « {{model}} » de {{owner}}, qui en est averti.",
           "forgetTitle": "Retirer l’entrée de {{name}} ?",
-          "forgetMessage": "Le fichier a disparu ; son entrée quitte le modèle « {{model}} » de {{owner}}, qui en est averti."
+          "forgetMessage": "Le fichier a disparu ; son entrée quitte le modèle « {{model}} » de {{owner}}, qui en est averti.",
+          "deleteMessageOwn": "Il est supprimé définitivement de votre modèle « {{model}} ».",
+          "forgetMessageOwn": "Le fichier a disparu ; son entrée quitte votre modèle « {{model}} »."
         },
         "done": {
           "deleted": "{{name}} supprimé",
           "forgotten": "Entrée de {{name}} retirée",
           "restored": "{{name}} est de retour",
-          "restoreWaiting": "{{name}} revient avec la prochaine visite de Thingport Grab sur {{site}}",
+          "restoreWaiting": "{{name}} revient lors de la prochaine visite de {{owner}} sur {{site}} avec Thingport Grab",
           "restoreLeft": "{{name}} n’est pas revenu. {{reason}}"
         },
         "refused": {

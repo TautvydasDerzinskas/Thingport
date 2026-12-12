@@ -567,7 +567,8 @@
         "storageFreed": "已释放 {{size}} 存储空间",
         "supportingFilesRemoved_other": "管理员从你的模型中删除了 {{count}} 个附加文件（{{size}}）",
         "storedFileDeleted": "管理员从“{{model}}”删除了 {{name}}",
-        "storedEntryRemoved": "管理员从“{{model}}”移除了缺失文件 {{name}} 的条目"
+        "storedEntryRemoved": "管理员从“{{model}}”移除了缺失文件 {{name}} 的条目",
+        "storedFileRestored": "管理员向“{{model}}”恢复了 {{name}}"
       }
     },
     "search": {
@@ -2321,7 +2322,9 @@
         "storedFile": {
           "delete": "从“{{model}}”删除了 {{name}}",
           "restore": "向“{{model}}”恢复了 {{name}}",
-          "forget": "从“{{model}}”移除了 {{name}} 的条目"
+          "forget": "从“{{model}}”移除了 {{name}} 的条目",
+          "restoreWaiting": "“{{model}}”的 {{name}} 等待 Thingport Grab 下次访问",
+          "restoreLeft": "{{name}} 没有取回到“{{model}}”。{{reason}}"
         }
       },
       "rendering": {
@@ -2459,13 +2462,15 @@
           "deleteTitle": "删除 {{name}}？",
           "deleteMessage": "它将从 {{owner}} 的模型“{{model}}”中永久删除，并会通知对方。",
           "forgetTitle": "移除 {{name}} 的条目？",
-          "forgetMessage": "文件已不在；它的条目将从 {{owner}} 的模型“{{model}}”中移除，并会通知对方。"
+          "forgetMessage": "文件已不在；它的条目将从 {{owner}} 的模型“{{model}}”中移除，并会通知对方。",
+          "deleteMessageOwn": "它将从你的模型“{{model}}”中永久删除。",
+          "forgetMessageOwn": "文件已不在；它的条目将从你的模型“{{model}}”中移除。"
         },
         "done": {
           "deleted": "已删除 {{name}}",
           "forgotten": "已移除 {{name}} 的条目",
           "restored": "{{name}} 已恢复",
-          "restoreWaiting": "{{name}} 会在 Thingport Grab 下次访问 {{site}} 时取回",
+          "restoreWaiting": "{{name}} 会在 {{owner}} 下次用 Thingport Grab 访问 {{site}} 时取回",
           "restoreLeft": "{{name}} 没有取回。{{reason}}"
         },
         "refused": {

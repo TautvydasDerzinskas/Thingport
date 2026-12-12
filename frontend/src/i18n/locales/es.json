@@ -608,7 +608,8 @@
         "supportingFilesRemoved_other": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos",
         "supportingFilesRemoved_many": "Un administrador borró {{count}} archivos adjuntos ({{size}}) de tus modelos",
         "storedFileDeleted": "Un administrador eliminó {{name}} de «{{model}}»",
-        "storedEntryRemoved": "Un administrador quitó la entrada del archivo que falta {{name}} de «{{model}}»"
+        "storedEntryRemoved": "Un administrador quitó la entrada del archivo que falta {{name}} de «{{model}}»",
+        "storedFileRestored": "Un administrador restauró {{name}} en «{{model}}»"
       },
       "minutesAgo_many": "hace {{count}} minutos",
       "hoursAgo_many": "hace {{count}} horas",
@@ -2529,7 +2530,9 @@
         "storedFile": {
           "delete": "Eliminado {{name}} de «{{model}}»",
           "restore": "Restaurado {{name}} en «{{model}}»",
-          "forget": "Quitada la entrada de {{name}} de «{{model}}»"
+          "forget": "Quitada la entrada de {{name}} de «{{model}}»",
+          "restoreWaiting": "{{name}} de «{{model}}» espera la próxima visita de Thingport Grab",
+          "restoreLeft": "{{name}} no volvió a «{{model}}». {{reason}}"
         }
       },
       "rendering": {
@@ -2671,13 +2674,15 @@
           "deleteTitle": "¿Eliminar {{name}}?",
           "deleteMessage": "Se elimina para siempre del modelo «{{model}}» de {{owner}}, y se le avisa.",
           "forgetTitle": "¿Quitar la entrada de {{name}}?",
-          "forgetMessage": "El archivo ya no está; su entrada sale del modelo «{{model}}» de {{owner}}, y se le avisa."
+          "forgetMessage": "El archivo ya no está; su entrada sale del modelo «{{model}}» de {{owner}}, y se le avisa.",
+          "deleteMessageOwn": "Se elimina para siempre de tu modelo «{{model}}».",
+          "forgetMessageOwn": "El archivo ya no está; su entrada sale de tu modelo «{{model}}»."
         },
         "done": {
           "deleted": "Eliminado {{name}}",
           "forgotten": "Quitada la entrada de {{name}}",
           "restored": "{{name}} ha vuelto",
-          "restoreWaiting": "{{name}} vuelve con la próxima visita de Thingport Grab a {{site}}",
+          "restoreWaiting": "{{name}} vuelve cuando {{owner}} visite {{site}} con Thingport Grab la próxima vez",
           "restoreLeft": "{{name}} no volvió. {{reason}}"
         },
         "refused": {

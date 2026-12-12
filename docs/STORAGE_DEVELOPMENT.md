@@ -161,7 +161,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   or a picture, and run the owner's own `deleteSupportingFile`, `restoreMissingSiteFiles` and
   `removeMissingSupportingFiles` for them: the same lane, journal and refusals (a plate-less model's last stand-alone
   file stays; an entry is removed only while its file is missing). Each is logged, and the owner, if it isn't the
-  admin, is told what went. A search checks the disk only for the files it shows, or, asked for missing ones, for each
+  admin, is told of each one done. A search checks the disk only for the files it shows, or, asked for missing ones, for each
   model and supporting file it could match. Pinned by `tests/storageBrowser.test.ts`.
 - **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
   file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files

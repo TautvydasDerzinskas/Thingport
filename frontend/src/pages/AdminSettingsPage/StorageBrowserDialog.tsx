@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Breadcrumbs from "@mui/material/Breadcrumbs";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -56,6 +57,7 @@ import ShareBar from "../../components/charts/ShareBar";
 import { segmentFill } from "../../components/charts/SegmentedBar";
 import Segmented from "../../components/controls/Segmented";
 import { visuallyHiddenSx } from "../../components/importQueue/queueParts";
+import { skipReasonKey } from "../../components/importQueue/skipReason";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { statusTint } from "../../theme";
@@ -137,7 +139,8 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
   const [errors, setErrors] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const [query, setQuery] = React.useState<BrowserQuery>({ ...NO_QUERY, supporting });
   const [results, setResults] = React.useState<{ key: string; result: StorageSearchResult } | null>(null);
-  const [searchError, setSearchError] = React.useState<string | null>(null);
+  // With the search it answered, so an error of an earlier one isn't shown over a newer.
+  const [searchError, setSearchError] = React.useState<{ key: string; message: string } | null>(null);
   const [menu, setMenu] = React.useState<{ file: StorageFile; anchor: MenuAnchor; inResults: boolean } | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   // Bumped when files change: what was read before is read again.
@@ -146,8 +149,15 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
   // Each folder being read, with the generation that asked: a read of an older one doesn't hold a new one back.
   const inFlight = React.useRef(new Map<string, number>());
 
-  // Each folder listed or open in the tree is read once, and again after a change.
-  const wanted = React.useMemo(() => [...new Set([folder, ...expanded])], [folder, expanded]);
+  const searchKey = isSearching(query) ? JSON.stringify(query) : null;
+  const searching = searchKey !== null;
+  // Each folder listed, or open in the tree where it's shown, is read once, and again after a change; a search shows
+  // no folder's list.
+  const wanted = React.useMemo(() => {
+    const paths = new Set(wide ? expanded : []);
+    if (!searching) paths.add(folder);
+    return [...paths];
+  }, [folder, expanded, wide, searching]);
   React.useEffect(() => {
     for (const path of wanted) {
       if (listings.has(path) || errors.has(path) || inFlight.current.get(path) === generation.current) continue;
@@ -171,7 +181,6 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
   // A dialog closed with reads out drops what they bring.
   React.useEffect(() => () => void (generation.current += 1), []);
 
-  const searchKey = isSearching(query) ? JSON.stringify(query) : null;
   // Asked again after a change, as the folders are read again.
   const requestKey = searchKey && `${version}:${searchKey}`;
   React.useEffect(() => {
@@ -189,7 +198,7 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
         (err: unknown) => {
           if (!active) return;
           if (err instanceof UnauthorizedError) onUnauthorized?.();
-          else setSearchError(err instanceof Error ? err.message : String(err));
+          else setSearchError({ key: requestKey, message: err instanceof Error ? err.message : String(err) });
         },
       );
     }, 250);
@@ -205,6 +214,13 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
     setErrors(new Map());
     setVersion((value) => value + 1);
   };
+
+  const retry = (path: string) =>
+    setErrors((prev) => {
+      const next = new Map(prev);
+      next.delete(path);
+      return next;
+    });
 
   const openFolder = (path: string) => {
     setFolder(path);
@@ -246,7 +262,8 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
     if (action === "delete" || action === "forget") {
       const ok = await confirm({
         title: t(`adminSettings.storageBrowser.confirm.${action}Title`, names),
-        message: t(`adminSettings.storageBrowser.confirm.${action}Message`, names),
+        // Whose file it is: an admin's own isn't told of to anyone.
+        message: t(`adminSettings.storageBrowser.confirm.${action}Message${file.owner_id === me ? "Own" : ""}`, names),
         confirmLabel: t(`adminSettings.storageBrowser.actions.${action}`),
         destructive: true,
       });
@@ -271,7 +288,7 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
         message: t(`adminSettings.storageBrowser.done.${done}`, {
           ...names,
           site: siteName(file.site),
-          reason: outcome.reason ?? "",
+          reason: outcome.reason ? t(skipReasonKey(outcome.reason)) : "",
         }),
       });
       reload();
@@ -285,6 +302,7 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
   const listing = listings.get(folder) ?? null;
   const error = errors.get(folder) ?? null;
   const current = results && results.key === requestKey ? results.result : null;
+  const shownError = searchError && searchError.key === requestKey ? searchError.message : null;
   const shownResults = searchKey ? (current ?? results?.result ?? null) : null;
   const atTop = folder === "";
   const empty = listing && !listing.folders.length && !listing.files.length;
@@ -322,13 +340,15 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
               ),
               endAdornment: query.text ? (
                 <InputAdornment position="end">
-                  <IconButton
-                    size="small"
-                    aria-label={t("adminSettings.storageBrowser.clearText")}
-                    onClick={() => setQuery((prev) => ({ ...prev, text: "" }))}
-                  >
-                    <ClearIcon fontSize="small" />
-                  </IconButton>
+                  <Tooltip title={t("adminSettings.storageBrowser.clearText")}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("adminSettings.storageBrowser.clearText")}
+                      onClick={() => setQuery((prev) => ({ ...prev, text: "" }))}
+                    >
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </InputAdornment>
               ) : undefined,
             },
@@ -349,6 +369,8 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
           <Box sx={{ width: 260, flexShrink: 0, borderRight: 1, borderColor: "divider", overflowY: "auto" }}>
             <StorageTree
               listings={listings}
+              errors={errors}
+              onRetry={retry}
               selected={searchKey ? "\0" : folder}
               expanded={expanded}
               sortBy={sortBy}
@@ -449,12 +471,12 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
           <Box sx={{ flex: 1, overflowY: "auto" }}>
             {searchKey ? (
               <>
-                {searchError && (
+                {shownError && (
                   <Alert severity="error" sx={{ m: 2 }}>
-                    {searchError}
+                    {shownError}
                   </Alert>
                 )}
-                {!shownResults && !searchError && <RowsSkeleton />}
+                {!shownResults && !shownError && <RowsSkeleton />}
                 {shownResults && !shownResults.files.length && (
                   <Stack spacing={1} alignItems="center" sx={{ p: 4 }}>
                     <Typography color="text.secondary">{t("adminSettings.storageBrowser.noMatches")}</Typography>
@@ -480,7 +502,10 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
                           inResults
                           busy={busy === file.path}
                           onOpen={() => void act(file, "show")}
-                          onMenu={actionsFor(file, { me, inResults: true }).length ? onMenu(file, true) : undefined}
+                          // Rows of an earlier search wait for the new one before they're acted on.
+                          onMenu={
+                            current && actionsFor(file, { me, inResults: true }).length ? onMenu(file, true) : undefined
+                          }
                         />
                       ))}
                     </List>
@@ -490,7 +515,15 @@ export default function StorageBrowserDialog({ onClose, onUnauthorized, supporti
             ) : (
               <>
                 {error && (
-                  <Alert severity="error" sx={{ m: 2 }}>
+                  <Alert
+                    severity="error"
+                    sx={{ m: 2 }}
+                    action={
+                      <Button color="inherit" size="small" onClick={() => retry(folder)}>
+                        {t("common:retry")}
+                      </Button>
+                    }
+                  >
                     {error}
                   </Alert>
                 )}

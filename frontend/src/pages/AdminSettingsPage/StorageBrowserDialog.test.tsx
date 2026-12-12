@@ -8,6 +8,7 @@ import en from "../../i18n/locales/en.json";
 import { buildTheme } from "../../theme";
 import { SearchBand, StorageListingView } from "./StorageBrowserDialog";
 import { actionsFor, ancestorsOf, NO_QUERY, sortFiles, sortFolders, topGroups } from "./storageBrowserModel";
+import StorageTree from "./StorageTree";
 
 // What the storage browser shows of a listing: what the disk couldn't read is marked on its row, with the error's code,
 // and counted once above the list; each folder's size by group and share; where a supporting file came from; what a
@@ -256,5 +257,42 @@ describe("a search's band", () => {
     expect(band({ ...NO_QUERY, text: "gear" }, result(3, 3))).toContain("3 files · 5.7 GB");
     expect(band({ ...NO_QUERY, text: "gear" }, result(3, 3))).not.toContain("biggest");
     expect(band({ ...NO_QUERY, text: "gear" }, null)).toContain("Searching…");
+  });
+});
+
+describe("the storage browser's tree", () => {
+  const top: StorageListing = {
+    path: "",
+    crumbs: [],
+    folders: [folder("Clips", { path: "u-1/Clips" }), folder("Gears", { path: "u-1/Gears" })],
+    files: [],
+    total: { files: 6, bytes: 6_000, kinds: bytes({ pictures: 6_000 }) },
+    error_code: null,
+  };
+  const tree = (errors: Map<string, string>) =>
+    textOf(
+      renderToStaticMarkup(
+        <I18nextProvider i18n={i18n}>
+          <ThemeProvider theme={buildTheme("light")}>
+            <StorageTree
+              listings={new Map([["", top]])}
+              errors={errors}
+              selected=""
+              expanded={new Set(["", "u-1/Clips", "u-1/Gears"])}
+              sortBy="name"
+              onToggle={() => undefined}
+              onSelect={() => undefined}
+              onRetry={() => undefined}
+            />
+          </ThemeProvider>
+        </I18nextProvider>,
+      ),
+    );
+
+  it("says which open folder couldn't be read, with a retry, while the others are still being read", () => {
+    const text = tree(new Map([["u-1/Clips", "EIO"]]));
+    expect(text).toContain("Clips 2.9 KB Can't read this folder · Retry");
+    expect(text).not.toContain("Gears 2.9 KB Can't read");
+    expect(tree(new Map())).not.toContain("Retry");
   });
 });

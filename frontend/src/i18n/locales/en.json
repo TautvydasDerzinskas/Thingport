@@ -589,7 +589,8 @@
         "supportingFilesRemoved_one": "An admin deleted {{count}} supporting file ({{size}}) from your models",
         "supportingFilesRemoved_other": "An admin deleted {{count}} supporting files ({{size}}) from your models",
         "storedFileDeleted": "An admin deleted {{name}} from \"{{model}}\"",
-        "storedEntryRemoved": "An admin removed the entry of the missing file {{name}} from \"{{model}}\""
+        "storedEntryRemoved": "An admin removed the entry of the missing file {{name}} from \"{{model}}\"",
+        "storedFileRestored": "An admin restored {{name}} to \"{{model}}\""
       }
     },
     "search": {
@@ -2425,7 +2426,9 @@
         "storedFile": {
           "delete": "Deleted {{name}} from \"{{model}}\"",
           "restore": "Restored {{name}} to \"{{model}}\"",
-          "forget": "Removed the entry of {{name}} from \"{{model}}\""
+          "forget": "Removed the entry of {{name}} from \"{{model}}\"",
+          "restoreWaiting": "{{name}} of \"{{model}}\" waits for Thingport Grab's next visit",
+          "restoreLeft": "{{name}} didn't come back to \"{{model}}\". {{reason}}"
         }
       },
       "rendering": {
@@ -2565,13 +2568,15 @@
           "deleteTitle": "Delete {{name}}?",
           "deleteMessage": "It's deleted for good from {{owner}}'s model \"{{model}}\", and they're told.",
           "forgetTitle": "Remove the entry of {{name}}?",
-          "forgetMessage": "The file is gone; its entry leaves {{owner}}'s model \"{{model}}\", and they're told."
+          "forgetMessage": "The file is gone; its entry leaves {{owner}}'s model \"{{model}}\", and they're told.",
+          "deleteMessageOwn": "It's deleted for good from your model \"{{model}}\".",
+          "forgetMessageOwn": "The file is gone; its entry leaves your model \"{{model}}\"."
         },
         "done": {
           "deleted": "Deleted {{name}}",
           "forgotten": "Removed the entry of {{name}}",
           "restored": "{{name}} is back",
-          "restoreWaiting": "{{name}} comes back with Thingport Grab's next visit to {{site}}",
+          "restoreWaiting": "{{name}} comes back when {{owner}} next visits {{site}} with Thingport Grab",
           "restoreLeft": "{{name}} didn't come back. {{reason}}"
         },
         "refused": {

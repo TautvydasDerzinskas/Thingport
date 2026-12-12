@@ -10,6 +10,18 @@ import { checkLibraryInvariants, useStorageKit, type KitModel, type KitUser } fr
 // The storage browser (PR 38, mock set 8): a folder's sizes by group, where a supporting file came from, a search
 // across storage, a download by path, and what an admin may do to anyone's supporting file.
 
+// A restore that works asks the model's site, which each provider's contract test stands in for: here, a fake that puts
+// the file back, as the site would, when a test sets one.
+const restore = vi.hoisted(() => ({ fake: null as null | ((fileIds: readonly string[]) => Promise<unknown>) }));
+vi.mock("../src/services/siteFilesRestore", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/services/siteFilesRestore")>();
+  return {
+    ...real,
+    restoreMissingSiteFiles: (...args: Parameters<typeof real.restoreMissingSiteFiles>) =>
+      restore.fake ? restore.fake(args[2] ?? []) : real.restoreMissingSiteFiles(...args),
+  };
+});
+
 const app = createApp();
 const kit = useStorageKit(app);
 vi.setConfig({ testTimeout: 60_000 });
@@ -233,6 +245,47 @@ describe("what an admin does to a supporting file", () => {
     expect(
       (await prisma.printFile.findMany({ where: { printId: model.print.id } })).map((row) => row.filename),
     ).toEqual(["Here.pdf"]);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
+  });
+
+  it("keeps the entry of the last file a model with no plates stands on, as its owner's removal does", async () => {
+    const owner = await kit.user();
+    // A script is never a plate: the model stands on it alone.
+    const model = await kit.model(owner, { plates: ["box.scad"] });
+    const script = await prisma.printFile.findFirstOrThrow({ where: { printId: model.print.id } });
+    const at = path.join(STORAGE, script.storagePath);
+    const bytes = fs.readFileSync(at);
+    fs.rmSync(at);
+
+    const res = await act(model, script.id, "forget");
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("last_stand_alone_file");
+    expect(await prisma.printFile.count({ where: { id: script.id } })).toBe(1);
+    fs.writeFileSync(at, bytes);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
+  });
+
+  it("tells the owner of a file their model's site gave back", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { supporting: ["Back.pdf"] });
+    const file = fileOf(model, "Back.pdf");
+    fs.rmSync(path.join(STORAGE, file.storagePath));
+    restore.fake = async (fileIds) => {
+      fs.writeFileSync(path.join(STORAGE, file.storagePath), file.bytes);
+      return { restored: [...fileIds], left: [] };
+    };
+    const since = new Date();
+    try {
+      const res = await act(model, file.id, "restore");
+      expect(res.body).toEqual({ done: true, waiting: false, reason: null });
+    } finally {
+      restore.fake = null;
+    }
+    const told = await prisma.notification.findMany({ where: { userId: owner.id, createdAt: { gte: since } } });
+    expect(told.map((each) => each.message)).toEqual([
+      { key: "storedFileRestored", values: { name: "Back.pdf", model: model.print.name } },
+    ]);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 
   it("refuses a restore where the model's site can't give files back, as its owner's is", async () => {
@@ -241,6 +294,7 @@ describe("what an admin does to a supporting file", () => {
     const res = await act(model, fileOf(model, "Lost.pdf").id, "restore");
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("no_site_files_restore");
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 
   it("is an admin's", async () => {
@@ -252,5 +306,6 @@ describe("what an admin does to a supporting file", () => {
       .send({ print_id: model.print.id, file_id: fileOf(model, "Kept.pdf").id, action: "delete" });
     expect(res.status).toBe(403);
     expect(await prisma.printFile.count({ where: { id: fileOf(model, "Kept.pdf").id } })).toBe(1);
+    expect(await checkLibraryInvariants({ userIds: [owner.id] })).toEqual([]);
   });
 });

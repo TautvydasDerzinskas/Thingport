@@ -618,7 +618,8 @@
         "supportingFilesRemoved_few": "Administratorius ištrynė {{count}} papildomus failus ({{size}}) iš jūsų modelių",
         "supportingFilesRemoved_other": "Administratorius ištrynė {{count}} papildomų failų ({{size}}) iš jūsų modelių",
         "storedFileDeleted": "Administratorius ištrynė {{name}} iš „{{model}}“",
-        "storedEntryRemoved": "Administratorius pašalino trūkstamo failo {{name}} įrašą iš „{{model}}“"
+        "storedEntryRemoved": "Administratorius pašalino trūkstamo failo {{name}} įrašą iš „{{model}}“",
+        "storedFileRestored": "Administratorius atkūrė {{name}} į „{{model}}“"
       }
     },
     "search": {
@@ -2558,7 +2559,9 @@
         "storedFile": {
           "delete": "Ištrintas {{name}} iš „{{model}}“",
           "restore": "Atkurtas {{name}} į „{{model}}“",
-          "forget": "Pašalintas {{name}} įrašas iš „{{model}}“"
+          "forget": "Pašalintas {{name}} įrašas iš „{{model}}“",
+          "restoreWaiting": "{{name}} iš „{{model}}“ laukia kito Thingport Grab apsilankymo",
+          "restoreLeft": "{{name}} negrįžo į „{{model}}“. {{reason}}"
         }
       },
       "rendering": {
@@ -2702,13 +2705,15 @@
           "deleteTitle": "Ištrinti {{name}}?",
           "deleteMessage": "Jis visam laikui ištrinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama.",
           "forgetTitle": "Pašalinti {{name}} įrašą?",
-          "forgetMessage": "Failo nebėra; jo įrašas pašalinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama."
+          "forgetMessage": "Failo nebėra; jo įrašas pašalinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama.",
+          "deleteMessageOwn": "Jis visam laikui ištrinamas iš jūsų modelio „{{model}}“.",
+          "forgetMessageOwn": "Failo nebėra; jo įrašas pašalinamas iš jūsų modelio „{{model}}“."
         },
         "done": {
           "deleted": "Ištrinta: {{name}}",
           "forgotten": "Pašalintas {{name}} įrašas",
           "restored": "{{name}} vėl yra",
-          "restoreWaiting": "{{name}} grįš su kitu Thingport Grab apsilankymu {{site}}",
+          "restoreWaiting": "{{name}} grįš, kai {{owner}} kitą kartą apsilankys {{site}} su Thingport Grab",
           "restoreLeft": "{{name}} negrįžo. {{reason}}"
         },
         "refused": {

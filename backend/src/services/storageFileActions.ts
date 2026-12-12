@@ -4,10 +4,11 @@ import { HttpError } from "../utils/fileUtils";
 import { createLog } from "./auditLog";
 import { createNotification } from "./notificationService";
 import { deleteSupportingFile } from "./printFileService";
+import { missingSupportingIds } from "./missingFilesService";
 import { removeMissingSupportingFiles, restoreMissingSiteFiles } from "./siteFilesRestore";
 
 // What an admin does to one supporting file from the storage browser, whoever's model it's in: the owner's own
-// actions, run for them (the same checks, lane and journal), logged, and the owner told of what went.
+// actions, run for them (the same checks, lane and journal), logged, and the owner told of what was done.
 
 const log = createLogger("storage-file-actions");
 
@@ -25,6 +26,12 @@ export type StoredFileOutcome = {
   reason: string | null;
 };
 
+const TOLD: Record<StoredFileAction, { title: string; key: string }> = {
+  delete: { title: "deleted", key: "storedFileDeleted" },
+  forget: { title: "removed the entry of", key: "storedEntryRemoved" },
+  restore: { title: "restored", key: "storedFileRestored" },
+};
+
 export async function actOnStoredFile(
   adminId: string,
   printId: string,
@@ -33,7 +40,13 @@ export async function actOnStoredFile(
 ): Promise<StoredFileOutcome> {
   const file = await prisma.printFile.findFirst({
     where: { id: fileId, printId, role: "SUPPORTING" },
-    select: { filename: true, print: { select: { userId: true, name: true } } },
+    select: {
+      id: true,
+      role: true,
+      storagePath: true,
+      filename: true,
+      print: { select: { userId: true, name: true } },
+    },
   });
   if (!file) throw new HttpError(404, "Not found");
   const owner = file.print.userId;
@@ -43,8 +56,13 @@ export async function actOnStoredFile(
     outcome.done = true;
   } else if (action === "forget") {
     const removed = await removeMissingSupportingFiles(owner, printId, [fileId]);
-    // Only a file that's gone loses its entry; one that's there is deleted instead.
-    if (!removed.length) throw new HttpError(409, "The file is there, so its entry stays", "not_missing");
+    // Only a file that's gone loses its entry, and a plate-less model keeps the last it stands on.
+    if (!removed.length) {
+      if ((await missingSupportingIds([file])).has(fileId)) {
+        throw new HttpError(409, "The model stands on this file, so its entry stays", "last_stand_alone_file");
+      }
+      throw new HttpError(409, "The file is there, so its entry stays", "not_missing");
+    }
     outcome.done = true;
   } else {
     const { restored, left, waiting } = await restoreMissingSiteFiles(owner, printId, [fileId]);
@@ -58,14 +76,12 @@ export async function actOnStoredFile(
     targetId: printId,
     details: { action, file: file.filename, model: file.print.name, owner, ...outcome },
   });
-  if (owner !== adminId && outcome.done && action !== "restore") {
+  if (owner !== adminId && outcome.done) {
+    const told = TOLD[action];
     await createNotification(owner, {
       type: "general",
-      title: `An admin ${action === "delete" ? "deleted" : "removed the entry of"} ${file.filename} from ${file.print.name}`,
-      message: {
-        key: action === "delete" ? "storedFileDeleted" : "storedEntryRemoved",
-        values: { name: file.filename, model: file.print.name },
-      },
+      title: `An admin ${told.title} ${file.filename} ${action === "restore" ? "to" : "from"} ${file.print.name}`,
+      message: { key: told.key, values: { name: file.filename, model: file.print.name } },
     }).catch((error: unknown) => log.warn("couldn't tell an owner their file went", { owner, error }));
   }
   return outcome;
