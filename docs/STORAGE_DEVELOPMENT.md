@@ -4,8 +4,8 @@ How Thingport keeps a model's files: its plates, its supporting files and prepar
 pictures, and how they get there through uploads, imports, the consume folder, copies and repairs. This page is for
 working on that code. What people see is in [features/supporting-files.md](features/supporting-files.md).
 
-This code is being rebuilt in small pull requests (the supporting-files rebuild). The page says what the code follows
-**now**, not what's planned: each pull request that puts a rule in force adds it below, in the same pull request.
+The page says what the code follows **now**, not what's planned: a pull request that puts a new rule in force adds it
+below, in the same pull request, with the test that pins it.
 
 ## Rules in force
 
@@ -39,10 +39,14 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   Generative filter go by it too, so a script named with a leading dot isn't one. Pinned by the cases table (A14, C14
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
 - **One archive reader (D4-H).** An import opens a site's archive through `utils/archiveReader.ts`: a zip, or a tar
-  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps. Only plain
-  files and folders whose paths stay inside it are listed or read: a link, a device, an absolute path or `..` never
-  is. A 7z or a rar isn't opened; it's kept as a file. Pinned by `tests/archiveReader.test.ts` and
-  `tests/providers/thingiverse.contract.test.ts` ("opens a .tgz Thing File").
+  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps: 20,000
+  entries, and what it unpacks to in all (`ARCHIVE_MAX_UNPACKED`, or 32 times its own size where that's more; a tar
+  counted as it's read, a zip by the sizes its entries declare). Only plain files and folders whose paths stay inside
+  it are listed or read: a link, a device, an absolute path or `..` never is. A 7z or a rar isn't opened; it's kept as
+  a file. An upload's or a link's archive it turns away is refused saying why, its list to pick from included: past
+  the caps (413), or damaged or encrypted (400). Pinned by `tests/archiveReader.test.ts`,
+  `tests/uploadArchive.test.ts`, `tests/intakeArchive.test.ts` and `tests/providers/thingiverse.contract.test.ts`
+  ("opens a .tgz Thing File").
 - **One planner (D4).** How one's own files become models is planned by `intake/plan.ts`, on their paths alone: one
   model, a model per folder (a folder holding a file that stands alone, the folders inside it with none joining it,
   the folders above it its category path, folders side by side never joined) or a model per file. Each model is then
@@ -400,7 +404,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `file_changed`) when the original's change time moved as it was read, as a writer that puts its bytes and modified
   time back still moves it (`tests/modelFiles/journalMoves.test.ts`).
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
-  committed, 409 while it's still under way here, and runs again after an abort.
+  committed, 409 while it's still under way here, and runs again after an abort. What a keyed create of one's own files
+  adds after it (`createUploadedModel`'s photos, in the gallery or kept as files) goes under keys of its own, so a
+  repeat adds what the first didn't, and nothing twice: a photo the first kept as a file stays one. A keyed create whose
+  model was deleted since makes it again, and what went in under those keys was the old one's: the new one gets it all
+  (`tests/modelFiles/journalCreate.test.ts`).
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
   without a key is deleted once it's finished, a keyed one after 7 days.
 - **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations (what
@@ -555,10 +563,10 @@ Each review round goes in this order, with one push for the whole round:
 
 1. Push every fix.
 2. Reply on every thread, declined ones too, naming the commit or the reason, then resolve it. Past 100 threads, page
-   through them. CodeRabbit doesn't answer thread replies (`chat.auto_reply` is off), so none of this starts a review.
+   through them.
 3. Post one pull-request comment answering the findings that are only in the review's body.
-4. Comment `@coderabbitai review`. Pushes aren't reviewed on their own (`auto_incremental_review` is off), and rounds are
-   at least 30 minutes apart, since CodeRabbit allows 2 reviews an hour.
+4. CodeRabbit reviews the push on its own. The retry bot asks again for one its rate limit refused (2 reviews an hour),
+   and for a `full review` when a review had nothing to say.
 
 The review checks each fix in the new diff, so a case a fix missed comes back as an ordinary finding of that round.
 Mention `@coderabbitai` only to ask it something.

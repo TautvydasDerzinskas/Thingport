@@ -187,61 +187,61 @@ const state = (overrides) =>
     ...overrides,
   });
 
-test("a push to a pull request CodeRabbit reviewed is left for someone to ask about", () => {
-  // Rate limited or not, a push gets no review of its own: only an ask brings one.
-  assert.match(state().reason, /a push is reviewed when someone asks/);
-  assert.match(state({ checkRuns: FINISHED }).reason, /a push is reviewed when someone asks/);
-  assert.match(state({ checkRuns: [], headDate: at(1) }).reason, /a push is reviewed when someone asks/);
-  // A walkthrough in the summary counts as reviewed.
-  const walkedThrough = [comment(CODERABBIT, SUMMARY_DONE, -60)];
-  assert.equal(state({ reviews: [], comments: walkedThrough, checkRuns: SKIPPED }).waiting, false);
-});
-
-test("a first review that was rate limited, got stuck or never started is asked for again, never as a full one", () => {
-  const limited = state({ reviews: [] });
+test("a push CodeRabbit didn't review gets a review, or a full one if it never reviewed the pull request", () => {
+  const limited = state();
   assert.equal(limited.waiting, true);
   assert.equal(limited.ask, ASK);
   assert.equal(limited.since, at(-1));
   assert.equal(limited.limited, true);
   // Not before the summary's 19 minutes have passed.
   assert.equal(limited.notBefore, at(19) + 30_000);
-  // A push during a limit can get no check: the summary's notice still holds it back.
-  assert.equal(state({ reviews: [], checkRuns: [] }).notBefore, at(19) + 30_000);
+  assert.equal(state({ reviews: [] }).ask, FULL_ASK);
+  // A walkthrough in the summary counts as reviewed.
+  const walkedThrough = [comment(CODERABBIT, SUMMARY_DONE, -60)];
+  assert.equal(state({ reviews: [], comments: walkedThrough, checkRuns: SKIPPED }).ask, ASK);
+  // Stacked pull requests too, which CodeRabbit skips on its own.
+  const stacked = { ...PULL, base: { ref: "feat/x", repo: { default_branch: "develop" } } };
+  const skipped = state({ pull: stacked, checkRuns: SKIPPED, comments: [], reviews: [] });
+  assert.equal(skipped.ask, FULL_ASK);
+  assert.equal(skipped.notBefore, at(-1));
+  assert.match(skipped.why, /Review skipped/);
+  // Not a release or hotfix into main, which is reviewed only when someone asks; an ask it refused is asked again.
+  const release = { ...PULL, base: { ref: "main", repo: { default_branch: "develop" } } };
+  const unasked = state({ pull: release, checkRuns: SKIPPED, comments: [], reviews: [] });
+  assert.equal(unasked.waiting, false);
+  assert.match(unasked.reason, /into main is reviewed only when someone asks/);
+  const refusedAsk = [comment(ASKER, ASK, 20), comment(CODERABBIT, REFUSED_WITH_TIME, 20)];
+  const asked = state({ pull: release, checkRuns: SKIPPED, comments: refusedAsk, reviews: [] });
+  assert.equal(asked.waiting, true);
+  assert.equal(asked.ask, ASK);
   // No check at all: asked for once CodeRabbit has had 15 minutes, when a waiting run looks again.
-  const unchecked = state({ reviews: [], checkRuns: [], comments: [], headDate: at(20) });
+  const unchecked = state({ checkRuns: [], comments: [], headDate: at(20) });
   assert.match(unchecked.reason, /no CodeRabbit check/);
   assert.equal(unchecked.recheck, at(35));
-  const missed = state({ reviews: [], checkRuns: [], comments: [], headDate: at(1) });
+  const missed = state({ checkRuns: [], comments: [], headDate: at(1) });
   assert.equal(missed.ask, ASK);
   assert.equal(missed.notBefore, at(1));
   assert.match(missed.why, /never picked up/);
+  // A push during a limit can get no check: the summary's notice still holds it back.
+  assert.equal(state({ checkRuns: [] }).notBefore, at(19) + 30_000);
   // Stuck: still running after an hour.
-  const stuck = state({ reviews: [], comments: [], checkRuns: check("Review in progress", null, -40, "in_progress") });
-  assert.equal(stuck.ask, ASK);
-  // Finished or skipped without a review, and not for the limit: asking would get the same.
-  assert.match(state({ reviews: [], comments: [], checkRuns: FINISHED }).reason, /says "Finished"/);
-  // Ended any other way, it reviewed nothing: asked for again.
+  assert.equal(state({ comments: [], checkRuns: check("Review in progress", null, -40, "in_progress") }).ask, ASK);
+  // Ended any other way than finished, it reviewed nothing.
   for (const conclusion of ["cancelled", "failure", "timed_out"]) {
-    const ended = state({ reviews: [], comments: [], checkRuns: check("Review cancelled", conclusion, 15) });
-    assert.equal(ended.waiting, true, conclusion);
+    const ended = state({ comments: [], checkRuns: check("Review cancelled", conclusion, 15) });
     assert.equal(ended.ask, ASK, conclusion);
     assert.match(ended.why, /says "Review cancelled"/);
   }
-  const stacked = { ...PULL, base: { ref: "feat/x", repo: { default_branch: "develop" } } };
-  const skipped = state({ pull: stacked, checkRuns: SKIPPED, comments: [], reviews: [] });
-  assert.equal(skipped.waiting, false);
-  assert.match(skipped.reason, /Review skipped/);
 });
 
-test("a first review that finished without a word still counts once there's a newer push", () => {
+test("a first review that finished without a word counts, so a newer push gets a plain review", () => {
   // Asked for at minute 5 and finished at 15 with no review posted and no walkthrough; then a push at minute 20.
   const quiet = [SUMMARY, comment(ASKER, ASK, 5), comment(CODERABBIT, ACCEPTED, 5, { updated: 15 })];
-  const later = state({ reviews: [], comments: quiet, checkRuns: [], headDate: at(20), now: at(40) });
-  assert.equal(later.waiting, false);
-  assert.match(later.reason, /a push is reviewed when someone asks/);
-  // A refused ask isn't a review: that first review is still owed.
+  assert.equal(state({ reviews: [], comments: quiet, checkRuns: [], headDate: at(20), now: at(40) }).ask, ASK);
+  // A refused ask isn't a review: the first review is still owed, in full.
   const refused = [SUMMARY, comment(ASKER, ASK, 5), comment(CODERABBIT, REFUSED, 5)];
-  assert.equal(state({ reviews: [], comments: refused, checkRuns: [], headDate: at(20), now: at(40) }).waiting, true);
+  const owed = state({ reviews: [], comments: refused, checkRuns: [], headDate: at(20), now: at(40) });
+  assert.equal(owed.ask, FULL_ASK);
 });
 
 test("CodeRabbit's answer to a thread reply isn't a review of the head", () => {
@@ -251,7 +251,7 @@ test("CodeRabbit's answer to a thread reply isn't a review of the head", () => {
   assert.equal(owed.waiting, true);
   assert.equal(owed.ask, ASK);
   // Nor does it make a pull request count as reviewed.
-  assert.equal(state({ reviews: [THREAD_REPLY], reviewComments: [replyComment] }).waiting, true);
+  assert.equal(state({ reviews: [THREAD_REPLY], reviewComments: [replyComment] }).ask, FULL_ASK);
   // A review with no body but a comment of its own on the code is a review.
   const topLevel = { pull_request_review_id: 103, in_reply_to_id: null };
   const reviewed = state({ comments: refused, reviews: [OLD_REVIEW, THREAD_REPLY], reviewComments: [topLevel] });
@@ -267,11 +267,16 @@ test("a head CodeRabbit is reviewing, or reviewed with comments, is left alone",
   assert.equal(reviewed.recheck, undefined);
 });
 
-test("a first review CodeRabbit finished without a word is left alone, once its comments have had time", () => {
-  const settling = state({ reviews: [], comments: [], checkRuns: FINISHED, now: at(16) });
+test("a head CodeRabbit reviewed without a word gets a full review", () => {
+  const quiet = state({ checkRuns: FINISHED });
+  assert.equal(quiet.ask, FULL_ASK);
+  assert.equal(quiet.since, at(15));
+  assert.equal(quiet.limited, false);
+  assert.match(quiet.why, /without a word/);
+  // Its comments may still be on the way.
+  const settling = state({ checkRuns: FINISHED, now: at(16) });
   assert.match(settling.reason, /only just finished/);
   assert.equal(settling.recheck, at(18));
-  assert.equal(state({ reviews: [], comments: [], checkRuns: FINISHED }).waiting, false);
 });
 
 test("a refused ask is asked again the same way once the wait is over", () => {
@@ -309,21 +314,22 @@ test("a refusal without a time waits longer each time, and the asks for a commit
   assert.equal(state({ comments: newHead, headDate: at(10), now: at(90) }).waiting, true);
 });
 
-test("Already reviewed the last commit is left alone, as are other declines", () => {
+test("Already reviewed the last commit gets a full review; other declines are left alone", () => {
   const declined = [SUMMARY, comment(ASKER, ASK, 20), comment(CODERABBIT, ALREADY_REVIEWED, 20)];
-  const already = state({ checkRuns: FINISHED, comments: declined });
-  assert.equal(already.waiting, false);
-  assert.match(already.reason, /declined: Already reviewed the last commit/);
+  const full = state({ checkRuns: FINISHED, comments: declined });
+  assert.equal(full.ask, FULL_ASK);
+  assert.equal(full.notBefore, at(20));
   const changed = reply("Action not completed", "Head commit changed during the review.");
   const other = [SUMMARY, comment(ASKER, ASK, 20), comment(CODERABBIT, changed, 20)];
   assert.match(state({ comments: other }).reason, /declined: Head commit changed/);
 });
 
-test("a review asked for that finished without a word is left alone, and a full one ends it", () => {
+test("a plain review that finished without a word gets a full review, and a full one ends it", () => {
   const asked = [SUMMARY, comment(ASKER, ASK, 5), comment(CODERABBIT, ACCEPTED, 5, { updated: 15 })];
-  const quiet = state({ checkRuns: FINISHED, comments: asked });
-  assert.equal(quiet.waiting, false);
-  assert.match(quiet.reason, /found nothing to say/);
+  const owed = state({ checkRuns: FINISHED, comments: asked });
+  assert.equal(owed.ask, FULL_ASK);
+  assert.equal(owed.since, at(15));
+  assert.match(owed.why, /found nothing/);
   assert.match(state({ checkRuns: FINISHED, comments: asked, now: at(16) }).reason, /only just finished/);
   // A review of the head posted after it is the newest thing.
   assert.match(state({ checkRuns: FINISHED, comments: asked, reviews: [HEAD_REVIEW] }).reason, /reviewed it/);
@@ -518,18 +524,19 @@ test("with no time to wait, a run asks what's due and stops, leaving what isn't 
   assert.ok(due.paused() <= 2 * 10_000, "only waits for CodeRabbit's answers");
 });
 
-test("a run asks nothing where CodeRabbit had nothing to say, nor for a push since a review", async () => {
-  // #7: a review asked for finished without a word. #8: a push, rate limited, to a pull request CodeRabbit reviewed.
+test("a run asks for full reviews where CodeRabbit had nothing to say", async () => {
+  // #7: a review asked for finished without a word. #8: CodeRabbit reviewed the push on its own without a word.
   const asked = [comment(ASKER, ASK, 5, { pr: 7 }), comment(CODERABBIT, ACCEPTED, 5, { pr: 7, updated: 15 })];
   const run = fakeRun({
     now: 30,
     answers: { 7: FULL_ACCEPTED, 8: FULL_ACCEPTED },
-    checks: { 7: FINISHED },
+    checks: { 7: FINISHED, 8: FINISHED },
     extra: asked,
     refused: false,
   });
-  assert.deepEqual(await run.run(), {});
-  assert.deepEqual(run.posted, []);
+  await run.run();
+  assert.deepEqual(run.posted, [7, 8]);
+  assert.deepEqual(run.bodies, [`${FULL_ASK}\n\n${BANNER}`, `${FULL_ASK}\n\n${BANNER}`]);
 });
 
 test("a run waits in the run for what's due within its time", async () => {

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { gzipSync } from "node:zlib";
+import JSZip from "jszip";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
@@ -160,12 +161,68 @@ describe("an uploaded archive", () => {
     expect(res.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["inner.zip"]);
   });
 
+  it("refuses an inner archive past the unpack limit, as it would be on its own", async () => {
+    const owner = await kit.user();
+    // Its directory says its one file unpacks to 3.75 GB.
+    const inner = Buffer.from(await zip(`bomb:${kit.nonce()}`, { "part.stl": Buffer.alloc(4096) }));
+    const central = inner.indexOf(Buffer.from("PK\x01\x02", "latin1"));
+    inner.writeUInt32LE(0xf0000000, central + 24);
+    const res = await stage(owner, "wrap.zip", await zip(`wrap:${kit.nonce()}`, { "inner.zip": inner }));
+    expect([res.status, res.body.code]).toEqual([413, "archive_too_large"]);
+  });
+
   it("refuses a file that isn't an archive, and one with no files in it", async () => {
     const owner = await kit.user();
     const notOne = await stage(owner, "fake.zip", Buffer.from("not a zip at all"));
     expect([notOne.status, notOne.body.code]).toEqual([415, "not_an_archive"]);
     const empty = await stage(owner, "empty.zip", await zipOf({ ".DS_Store": null }, kit.nonce()));
     expect(empty.status).toBe(400);
+  });
+
+  it("says it can't read a damaged zip, staged or uploaded alone, rather than failing on the server", async () => {
+    const owner = await kit.user();
+    // A zip by its first bytes, with no directory at its end.
+    const damaged = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), Buffer.alloc(64, 7)]);
+    const staged = await stage(owner, "broken.zip", damaged);
+    expect([staged.status, staged.body.code]).toEqual([400, "archive_unreadable"]);
+    const uploaded = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .attach("files", damaged, "broken.zip");
+    expect([uploaded.status, uploaded.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
+  it("says it can't read a zip whose directory is whole but whose data is damaged", async () => {
+    const owner = await kit.user();
+    const zipped = new JSZip();
+    zipped.file("part.stl", `solid part\n${"facet normal 0 0 1\n".repeat(200)}endsolid part\n`);
+    const bytes = await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    // The compressed data starts after the local header (30 bytes) and its name.
+    const data = 30 + "part.stl".length;
+    bytes.fill(0xff, data, data + 24);
+    const uploaded = await request(app)
+      .post("/api/upload")
+      .set(auth(owner))
+      .field("mode", "multiplate")
+      .attach("files", bytes, "damaged.zip");
+    expect([uploaded.status, uploaded.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
+  it("says it can't read an encrypted zip, before any of its files is offered", async () => {
+    const owner = await kit.user();
+    const zipped = new JSZip();
+    zipped.file("part.stl", `solid part\n${kit.nonce()}\nendsolid part\n`);
+    const bytes = await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    // Marked encrypted (general purpose flag bit 0) in its local header and its directory entry.
+    bytes.writeUInt16LE(bytes.readUInt16LE(6) | 1, 6);
+    const central = bytes.indexOf(Buffer.from("PK\x01\x02", "latin1"));
+    bytes.writeUInt16LE(bytes.readUInt16LE(central + 8) | 1, central + 8);
+    const staged = await stage(owner, "locked.zip", bytes);
+    expect([staged.status, staged.body.code]).toEqual([400, "archive_unreadable"]);
+    expect(await whole(owner)).toEqual([]);
   });
 
   it("is its owner's alone, takes only its own entries, and goes once dropped or left too long", async () => {
@@ -254,6 +311,22 @@ describe("an upload request", () => {
     expect(res.status).toBe(200);
     const plates = await prisma.plate.findMany({ where: { printId: res.body.prints[0].id } });
     expect(plates.map((plate) => plate.filename)).toEqual(["body.stl"]);
+    expect(await whole(owner)).toEqual([]);
+  });
+
+  it("plans a library's worth of paths, past the default size of a request's body", async () => {
+    const owner = await kit.user();
+    // Some 3,000 files: about 200 kB of paths and sizes.
+    const paths = Array.from(
+      { length: 3000 },
+      (_, at) => `Library/Creator ${at % 30}/Model ${at % 600}/part ${at}.stl`,
+    );
+    const res = await request(app)
+      .post("/api/upload/plan")
+      .set(auth(owner))
+      .send({ paths, sizes: paths.map(() => 1000) });
+    expect(res.status).toBe(200);
+    expect(res.body.plans.folder.counts.models).toBe(600);
     expect(await whole(owner)).toEqual([]);
   });
 });

@@ -6,7 +6,14 @@ import { prisma } from "../db";
 import { RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, mimeFromContentType } from "../utils/fileUtils";
 import { normalizeFileName } from "../files/names";
-import { addPlatesIn, createPrint, removePlateIn, type NewPlateInput, type PrintMetaInput } from "./printCreation";
+import {
+  addPlatesIn,
+  createPrint,
+  currentImportKey,
+  removePlateIn,
+  type NewPlateInput,
+  type PrintMetaInput,
+} from "./printCreation";
 import { deletePreparedFileIn, deleteSupportingFileIn, saveFileFromTemp, saveFileFromTempIn } from "./printFileService";
 import { withModel, type Lane } from "../modelFiles/lane";
 import { OperationUnsettledError } from "../modelFiles/journal";
@@ -158,7 +165,7 @@ async function createModelFrom(
     .toSorted((a, b) => (a.kind === b.kind ? byFolderAndName(a, b) : a.kind === "script" ? -1 : 1));
   const nameHint = named ?? path.parse(plateInputs[0]?.filename ?? standing[0].filename).name;
   // The rest saved in the same create: the first sliced file is the prepared print, any others supporting (D4-J).
-  const { print } = await createPrint(userId, meta, nameHint, plateInputs, {
+  const { print, replayed } = await createPrint(userId, meta, nameHint, plateInputs, {
     files: supporting.map((f) => ({
       tempFilePath: f.path,
       filename: f.originalname,
@@ -168,38 +175,81 @@ async function createModelFrom(
     clientKey,
     describe,
   });
+  if (record) await recordUpload(userId, print, replayed);
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
-  // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.
+  // the gallery can't show, or never reached, is kept beside the model as a file instead, as before. A keyed create
+  // adds each one once however often it's asked (its answer lost, or a step after it failed and was retried): a repeat
+  // finds those that went in, and adds the rest.
   if (photos.length) {
+    const key = clientKey ?? currentImportKey();
+    const fileKey = (at: number) => (key ? `${key}:photo-file:${at}` : undefined);
+    // One the first go kept as a file stays one: the gallery isn't offered it again.
+    const kept = replayed
+      ? await keyedSaves(
+          print.id,
+          photos.map((_, at) => fileKey(at)!),
+        )
+      : new Set<string>();
+    const offered = [...photos.keys()].filter((at) => !kept.has(fileKey(at)!));
     const shown: boolean[] = [];
+    let answered = 0;
     try {
       await addUploadedPreviewImages(
         print.id,
         (async function* () {
-          for (const f of photos) yield await fs.readFile(f.path);
+          for (const at of offered) yield await fs.readFile(photos[at].path);
         })(),
-        { onImageResult: (imageId) => shown.push(imageId !== null) },
+        {
+          uploadIds: key ? offered.map((at) => `${key}:photo:${at}`) : undefined,
+          onImageResult: (imageId) => {
+            shown[offered[answered++]] = imageId !== null;
+          },
+        },
       );
     } catch (error) {
       log.warn("couldn't add an upload's photos to its model", { printId: print.id, error });
     }
     for (const [at, f] of photos.entries()) {
-      if (shown[at]) continue;
-      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, { folder: f.folder }).catch(
-        (error: unknown) => {
-          // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
-          if (error instanceof OperationUnsettledError) throw error;
-          log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
-        },
-      );
+      if (shown[at] || kept.has(fileKey(at)!)) continue;
+      // Under a key of its own, so a repeat answers with the file the first one kept.
+      await saveFileFromTemp(userId, print.id, f.path, f.originalname, f.mimetype, {
+        folder: f.folder,
+        clientKey: fileKey(at),
+      }).catch((error: unknown) => {
+        // An outcome still unread is the model's next turn to settle, not a photo lost: the upload answers it (503).
+        if (error instanceof OperationUnsettledError) throw error;
+        log.warn("couldn't keep an upload's photo beside its model", { printId: print.id, error });
+      });
     }
   }
 
-  if (record) {
-    void recordActivity(userId, "upload", print.id, print.name);
-    void createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } });
-  }
   return print;
+}
+
+/** The upload's activity and log entry, each once: a repeat of a keyed create adds what its first go didn't get to
+ *  (its model committed, and it failed before them). */
+async function recordUpload(userId: string, print: Print, replayed: boolean): Promise<void> {
+  const [active, logged] = replayed
+    ? await Promise.all([
+        prisma.activity.count({ where: { userId, kind: "upload", printId: print.id } }),
+        prisma.log.count({ where: { userId, action: "model_uploaded", targetId: print.id } }),
+      ])
+    : [0, 0];
+  await Promise.all([
+    active ? undefined : recordActivity(userId, "upload", print.id, print.name),
+    logged
+      ? undefined
+      : createLog({ userId, action: "model_uploaded", targetId: print.id, details: { name: print.name } }),
+  ]);
+}
+
+/** Which of these keys a save to the model went through under. */
+async function keyedSaves(printId: string, keys: string[]): Promise<Set<string>> {
+  const done = await prisma.modelOperation.findMany({
+    where: { printId, clientKey: { in: keys }, status: "COMMITTED" },
+    select: { clientKey: true },
+  });
+  return new Set(done.flatMap((op) => (op.clientKey ? [op.clientKey] : [])));
 }
 
 export type FileKind = "plate" | "supporting";

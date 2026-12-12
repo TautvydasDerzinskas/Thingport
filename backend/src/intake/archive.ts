@@ -4,10 +4,20 @@ import { IMPORT_MAX_BYTES } from "../config";
 import { isJunk, normalizeFileName, normalizeZipEntryPath } from "../files/names";
 import { stagingPath } from "../modelFiles/staging";
 import { nothingStandsAlone } from "../modelFiles/standAlone";
-import { extractArchiveEntriesToFiles, isOpenedArchiveName, listArchiveEntries } from "../utils/archiveReader";
+import {
+  archiveRefusal,
+  extractArchiveEntriesToFiles,
+  isOpenedArchiveName,
+  listArchiveEntries,
+} from "../utils/archiveReader";
 import { guessMimeFromPath, HttpError } from "../utils/fileUtils";
 import type { UploadedFile } from "../services/uploadService";
 import { folderInModel, planIntake } from "./plan";
+
+/** Says why the archive couldn't be read, to the upload or link it came by. */
+const refuse = (err: unknown): never => {
+  throw archiveRefusal(err);
+};
 
 /** How many archives that each hold nothing but the next are opened on the way to the files (D4-H). */
 export const WRAPPED_DEPTH = 3;
@@ -20,7 +30,7 @@ export const WRAPPED_DEPTH = 3;
  */
 export async function ownArchiveFiles(archivePath: string, depth = 0): Promise<UploadedFile[]> {
   const entries = new Map<string, string>();
-  for (const entry of await listArchiveEntries(archivePath)) {
+  for (const entry of await listArchiveEntries(archivePath).catch(refuse)) {
     const name = normalizeZipEntryPath(entry.name);
     if (entry.isDirectory || !name || isJunk(name)) continue;
     // Two entries can normalize to one path ("a.stl" and "./a.stl"); the one named exactly that wins.
@@ -70,7 +80,7 @@ async function extractOrRefuse(
   const written = await extractArchiveEntriesToFiles(
     archivePath,
     wanted.map(({ name, destPath }) => ({ name, destPath, maxBytes: IMPORT_MAX_BYTES })),
-  );
+  ).catch(refuse);
   const missed = wanted.find((_, at) => written[at] === null);
   if (missed) throw new HttpError(422, `${missed.shown} couldn't be read from the archive, or is too large to import`);
 }

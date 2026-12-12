@@ -103,6 +103,35 @@ describe("a tar", () => {
     await expect(listArchiveEntries(file("long.tar", longName))).rejects.toThrow(/damaged/);
   });
 
+  it("refuses a zip whose files unpack past the cap, by the sizes they declare", async () => {
+    const zipped = new JSZip();
+    zipped.file("a.stl", "x".repeat(3000));
+    zipped.file("b.stl", "y");
+    const big = file("big.zip", await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+    await expect(listArchiveEntries(big, { maxUnpacked: 2000 })).rejects.toThrow(/unpacks to more/);
+    await expect(
+      extractArchiveEntriesToFiles(big, [{ name: "b.stl", destPath: path.join(dir, "zip-b.stl"), maxBytes: 10 }], {
+        maxUnpacked: 2000,
+      }),
+    ).rejects.toThrow(/unpacks to more/);
+    // Within the caps it's read as ever.
+    expect((await listArchiveEntries(big)).map((entry) => entry.name)).toEqual(["a.stl", "b.stl"]);
+  });
+
+  it("refuses a zip with an encrypted file when it's listed, and lists one without as ever", async () => {
+    const zipped = new JSZip();
+    zipped.file("a.stl", "solid a\nendsolid a\n");
+    const bytes = await zipped.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    expect(await listArchiveEntries(file("plain.zip", bytes))).toEqual([
+      { name: "a.stl", size: 19, isDirectory: false },
+    ]);
+    // Marked encrypted (general purpose flag bit 0) in its local header and its directory entry.
+    bytes.writeUInt16LE(bytes.readUInt16LE(6) | 1, 6);
+    const central = bytes.indexOf(Buffer.from("PK\x01\x02", "latin1"));
+    bytes.writeUInt16LE(bytes.readUInt16LE(central + 8) | 1, central + 8);
+    await expect(listArchiveEntries(file("locked.zip", bytes))).rejects.toThrow(/encrypted/);
+  });
+
   it("refuses a header whose size is no size, and counts what a skipped header's body unpacks to", async () => {
     for (const rawSize of ["zzzzzzzzzzz\0", "-1000000000\0"]) {
       const bad = file("bad-size.tar", tar([{ name: "a.stl", body: "a", rawSize }]));

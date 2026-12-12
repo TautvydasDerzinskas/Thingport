@@ -4,6 +4,7 @@ import { resolveCorsOrigins } from "./cors";
 import { HttpError } from "./utils/fileUtils";
 import { trackClients } from "./services/clientActivityService";
 import { pathToken, requireAuth } from "./auth";
+import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH, ArchiveTooLargeError } from "./utils/archiveReader";
 
 import healthRoutes from "./routes/health";
 import mcpRoutes from "./routes/mcp";
@@ -88,6 +89,13 @@ export function createApp(): Express {
   // A model to publish holds a description of up to 100,000 characters, up to four bytes each in UTF-8 and more once
   // escaped, beside its titles and tags: room for that, for someone signed in. The wizard has the description measured.
   app.use(["/api/print/:id/publish", "/api/publish/description-length"], requireAuth, express.json({ limit: "2mb" }));
+  // An upload's or an archive's paths, planned or picked: up to ARCHIVE_MAX_ENTRIES of them, each up to ARCHIVE_MAX_PATH
+  // characters of up to three bytes, with its size. Room for that, for someone signed in.
+  app.use(
+    ["/api/upload/plan", "/api/upload/archive/:id/import", "/api/import/zip"],
+    requireAuth,
+    express.json({ limit: ARCHIVE_MAX_ENTRIES * (3 * ARCHIVE_MAX_PATH + 32) }),
+  );
   app.use(express.json());
   app.use("/api", trackClients);
   // Refuses changes to the models and collections tools bring, whichever router would make them.
@@ -155,6 +163,11 @@ export function createApp(): Express {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) {
       res.status(err.status).json({ detail: err.message, ...(err.code ? { code: err.code } : {}) });
+      return;
+    }
+    // An archive past the reader's caps, wherever it was read.
+    if (err instanceof ArchiveTooLargeError) {
+      res.status(413).json({ detail: err.message, code: "archive_too_large" });
       return;
     }
     // The body parser's own errors: too large, malformed JSON.

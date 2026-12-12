@@ -9,7 +9,10 @@ import { reconcileAtBoot } from "../../src/modelFiles/journal";
 import { removeModel } from "../../src/modelFiles/removeModel";
 import { createPrint, type NewModelFile, type NewPlateInput } from "../../src/services/printCreation";
 import { copyPrintToLibrary } from "../../src/services/modelCopyService";
+import { saveFileFromTemp } from "../../src/services/printFileService";
+import { createUploadedModel } from "../../src/services/uploadService";
 import { checkLibraryInvariants, faults, pauseAt, useStorageKit } from "../harness";
+import { uniqueImage } from "../helpers/fileReuse";
 import { disputeTransactions } from "../helpers/transactions";
 
 // A new model is stored whole or not at all (Journal 1): one operation places its files and one commit writes its row,
@@ -171,6 +174,99 @@ describe("a new model", () => {
     const third = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
     expect(third.print.id).toBe(first.print.id);
     expect(await modelsNamed(owner.id, title)).toHaveLength(1);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("adds each of a keyed upload's photos once, when its create is asked again after it went through", async () => {
+    const owner = await kit.user();
+    const title = `Keyed photos ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const [front, back] = [await uniqueImage(), await uniqueImage()];
+    const upload = (...photos: Buffer[]) => [
+      { path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" },
+      ...photos.map((bytes, n) => ({
+        path: temp(`photo-${n}.png`, bytes),
+        originalname: `photo-${n}.png`,
+        mimetype: "image/png",
+      })),
+    ];
+    // The first go stopped after its first photo; the repeat brings both.
+    const first = await createUploadedModel(owner.id, { title }, upload(front), { clientKey });
+    const again = await createUploadedModel(owner.id, { title }, upload(front, back), { clientKey });
+
+    expect(again.id).toBe(first.id);
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(2);
+    // Neither kept beside it as a file instead.
+    expect(await prisma.printFile.count({ where: { printId: first.id } })).toBe(0);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("leaves a photo the first go kept as a file out of the gallery when the create is asked again", async () => {
+    const owner = await kit.user();
+    const title = `Kept photo ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const photo = await uniqueImage();
+    const stl = () => ({ path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" });
+    // The first go made the model and, its gallery failing, kept the photo as a file under the photo's own key.
+    const first = await createUploadedModel(owner.id, { title }, [stl()], { clientKey });
+    await saveFileFromTemp(owner.id, first.id, temp("photo.png", photo), "photo.png", "image/png", {
+      clientKey: `${clientKey}:photo-file:0`,
+    });
+    const again = await createUploadedModel(
+      owner.id,
+      { title },
+      [stl(), { path: temp("photo.png", photo), originalname: "photo.png", mimetype: "image/png" }],
+      { clientKey },
+    );
+
+    expect(again.id).toBe(first.id);
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(0);
+    expect((await prisma.printFile.findMany({ where: { printId: first.id } })).map((file) => file.filename)).toEqual([
+      "photo.png",
+    ]);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("records a keyed upload once, on a repeat when the first go made the model but failed before recording it", async () => {
+    const owner = await kit.user();
+    const title = `Recorded ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const stl = () => [{ path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" }];
+    // The first go's model committed; nothing recorded the upload.
+    const first = await createPrint(owner.id, { title }, title, plates("Part.stl"), { clientKey });
+    await createUploadedModel(owner.id, { title }, stl(), { clientKey });
+    await createUploadedModel(owner.id, { title }, stl(), { clientKey });
+
+    const where = { userId: owner.id };
+    expect(await prisma.activity.count({ where: { ...where, kind: "upload", printId: first.print.id } })).toBe(1);
+    expect(await prisma.log.count({ where: { ...where, action: "model_uploaded", targetId: first.print.id } })).toBe(1);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
+  it("adds the photo to a model its key makes again once the first was deleted, though that one kept it as a file", async () => {
+    const owner = await kit.user();
+    const title = `Remade photo ${kit.nonce()}`;
+    const clientKey = `test:${kit.nonce()}`;
+    const part = `${SOLID}${kit.nonce()}`;
+    const photo = await uniqueImage();
+    const stl = () => ({ path: temp("Part.stl", part), originalname: "Part.stl", mimetype: "model/stl" });
+    const upload = () => [stl(), { path: temp("photo.png", photo), originalname: "photo.png", mimetype: "image/png" }];
+    // The first model kept its photo as a file, under the photo's own key, and was deleted.
+    const first = await createUploadedModel(owner.id, { title }, [stl()], { clientKey });
+    await saveFileFromTemp(owner.id, first.id, temp("photo.png", photo), "photo.png", "image/png", {
+      clientKey: `${clientKey}:photo-file:0`,
+    });
+    expect((await request(app).delete(`/api/print/${first.id}`).set(owner.auth)).status).toBe(200);
+
+    const remade = await createUploadedModel(owner.id, { title }, upload(), { clientKey });
+    const again = await createUploadedModel(owner.id, { title }, upload(), { clientKey });
+
+    expect([remade.id, again.id]).toEqual([first.id, first.id]);
+    expect(await prisma.previewImage.count({ where: { printId: first.id, generated: false } })).toBe(1);
+    expect(await prisma.printFile.count({ where: { printId: first.id } })).toBe(0);
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
