@@ -114,7 +114,7 @@
       "linkPlaceholder": "Pega el enlace del modelo (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Error al importar",
       "uploadFailed": "No se pudo subir: {{files}}",
-      "archiveUnchecked": "No se pudo comprobar cómo fue {{files}}: la notificación lo dirá",
+      "archiveUnchecked": "No se pudo saber si {{files}} se importó: revisa tus modelos antes de volver a subirlo",
       "notAdded_one": "{{files}} no se añadió: necesita un modelo al que acompañar",
       "notAdded_many": "{{files}} no se añadieron: necesitan un modelo al que acompañar",
       "notAdded_other": "{{files}} no se añadieron: necesitan un modelo al que acompañar",

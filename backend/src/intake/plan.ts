@@ -53,18 +53,18 @@ export function roleCounts(files: readonly string[], sizes?: ReadonlyMap<string,
   const kind = (file: string) => kindOfStored(path.posix.basename(file));
   // A scene is packed into a .glb before the upload sorts it, so it's drawn as one is.
   const renderable = files.filter((file) => LEGACY.renderable.has(ext(file)) || isScene(file));
-  const plates = renderable.length ? renderable : files.filter((file) => standAloneOf(kind(file)) === "plate");
+  const plates = new Set(renderable.length ? renderable : files.filter((file) => standAloneOf(kind(file)) === "plate"));
   const packs = files.some(isScene);
   const rest = files.filter(
     (file) =>
-      !plates.includes(file) &&
+      !plates.has(file) &&
       !(packs && kind(file) === "scene-part") &&
-      !(!plates.length && standAloneOf(kind(file)) === "p0"),
+      !(!plates.size && standAloneOf(kind(file)) === "p0"),
   );
   const pictures = rest.filter(
     (file) => LEGACY.photo.has(ext(file)) && (sizes?.get(file) ?? 0) <= PICTURE_MAX_BYTES,
   ).length;
-  return { plates: plates.length, supporting: rest.length - pictures, pictures };
+  return { plates: plates.size, supporting: rest.length - pictures, pictures };
 }
 
 /** The folders that hold a file that stands alone, each a model in "folder" mode, by path. */

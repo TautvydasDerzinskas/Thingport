@@ -44,12 +44,12 @@ describe("the toasts an upload ends with", () => {
     expect(toast.message).toBe("a.png, b.pdf weren't added: they need a model to go with");
   });
 
-  it("names an archive whose import couldn't be followed, pointing to its notification", () => {
+  it("names an archive whose import couldn't be followed, so it isn't uploaded twice", () => {
     const tally = newUploadTally();
     addUploadResult(tally, { uploaded: 0, failed: [], unchecked: ["kit.zip"] });
     const [toast] = uploadToasts(tally, i18n.t);
     expect([toast.message, toast.severity, toast.keep]).toEqual([
-      "Couldn't check how kit.zip went: its notification will say",
+      "Couldn't tell whether kit.zip was imported: check your models before uploading it again",
       "info",
       true,
     ]);

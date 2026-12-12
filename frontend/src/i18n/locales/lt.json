@@ -115,7 +115,7 @@
       "linkPlaceholder": "Įklijuokite modelio nuorodą (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Importuoti nepavyko",
       "uploadFailed": "Nepavyko įkelti: {{files}}",
-      "archiveUnchecked": "Nepavyko patikrinti, kaip sekėsi {{files}}: pranešimas parodys",
+      "archiveUnchecked": "Nepavyko sužinoti, ar {{files}} importuotas: prieš įkeldami dar kartą, patikrinkite savo modelius",
       "notAdded_one": "{{files}} nepridėtas: reikia modelio, prie kurio jį pridėti",
       "notAdded_few": "{{files}} nepridėti: reikia modelio, prie kurio juos pridėti",
       "notAdded_other": "{{files}} nepridėti: reikia modelio, prie kurio juos pridėti",

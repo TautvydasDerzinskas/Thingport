@@ -113,7 +113,7 @@
       "linkPlaceholder": "Paste model link (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Import failed",
       "uploadFailed": "Failed to upload: {{files}}",
-      "archiveUnchecked": "Couldn't check how {{files}} went: its notification will say",
+      "archiveUnchecked": "Couldn't tell whether {{files}} was imported: check your models before uploading it again",
       "notAdded_one": "{{files}} wasn't added: it needs a model to go with",
       "notAdded_other": "{{files}} weren't added: they need a model to go with",
       "imported": "Imported \"{{name}}\"",

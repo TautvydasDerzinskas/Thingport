@@ -113,7 +113,7 @@
       "linkPlaceholder": "Modelllink einfügen (MakerWorld, Printables, Thingiverse, MyMiniFactory …)",
       "importFailed": "Import fehlgeschlagen",
       "uploadFailed": "Hochladen fehlgeschlagen: {{files}}",
-      "archiveUnchecked": "Wie {{files}} gelaufen ist, ließ sich nicht prüfen: Die Benachrichtigung sagt es",
+      "archiveUnchecked": "Ob {{files}} importiert wurde, ließ sich nicht feststellen: Prüfe deine Modelle, bevor du es erneut hochlädst",
       "notAdded_one": "{{files}} wurde nicht hinzugefügt: Dazu gehört ein Modell",
       "notAdded_other": "{{files}} wurden nicht hinzugefügt: Dazu gehört ein Modell",
       "imported": "„{{name}}“ importiert",

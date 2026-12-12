@@ -3,8 +3,8 @@ import type { Print } from "../../api/prints";
 import type { ToastOptions } from "../ToastProvider";
 
 /** What an upload of several requests came to. `refused`: files that make no model on their own, such as a document
- *  or picture, apart from those that `failed`. `unchecked`: archives the server took to import, whose end couldn't be
- *  asked about; its notification says. */
+ *  or picture, apart from those that `failed`. `unchecked`: archives whose import may or may not have started or ended,
+ *  as the server couldn't be asked: the person checks before uploading one again. */
 export type UploadOutcome = {
   uploaded: number;
   prints: Print[];

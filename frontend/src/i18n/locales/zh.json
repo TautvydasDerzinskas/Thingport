@@ -112,7 +112,7 @@
       "linkPlaceholder": "粘贴模型链接（MakerWorld、Printables、Thingiverse、MyMiniFactory…）",
       "importFailed": "导入失败",
       "uploadFailed": "上传失败：{{files}}",
-      "archiveUnchecked": "无法查看 {{files}} 的导入情况：通知会告诉你结果",
+      "archiveUnchecked": "无法确定 {{files}} 是否已导入：请先查看你的模型，再重新上传",
       "notAdded_other": "{{files}} 未添加：需要有一个模型与之搭配",
       "imported": "已导入“{{name}}”",
       "profileAdded": "已为“{{name}}”添加打印配置",

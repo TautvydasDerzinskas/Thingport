@@ -13,7 +13,7 @@ const ARCHIVE_POLL_TRIES = 5;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The server took an archive to import, and then couldn't be asked how it went: it may still finish. */
+/** The server couldn't be asked about an archive's import: it may have started or not, and may still finish. */
 class ArchiveStatusLost extends Error {}
 
 const lastSegment = (path: string) => path.slice(path.lastIndexOf("/") + 1);
