@@ -65,6 +65,7 @@ export function useImportAsPrompt() {
   const replanTurn = useRef(0);
 
   const allPaths = useMemo(() => config?.entries.map((entry) => entry.path) ?? [], [config]);
+  const standing = useMemo(() => new Set(config?.dryRun.stand_alone ?? []), [config]);
   const modes = useMemo(() => modesFor(allPaths), [allPaths]);
   const ticked = useMemo(() => allPaths.filter((path) => selected.has(path)), [allPaths, selected]);
 
@@ -139,6 +140,7 @@ export function useImportAsPrompt() {
       name={config.name}
       entries={config.entries}
       selected={selected}
+      standing={standing}
       modes={modes}
       mode={mode}
       counts={plan?.counts ?? null}
@@ -162,6 +164,7 @@ type ViewProps = {
   name: string;
   entries: readonly ImportAsEntry[];
   selected: ReadonlySet<string>;
+  standing: ReadonlySet<string>;
   modes: readonly PlanMode[];
   mode: PlanMode;
   /** The chosen mode's counts for the ticked files; null with nothing ticked. */
@@ -182,6 +185,7 @@ export function ImportAsDialogView({
   name,
   entries,
   selected,
+  standing,
   modes,
   mode,
   counts,
@@ -235,6 +239,7 @@ export function ImportAsDialogView({
           <ImportAsEntries
             entries={entries}
             selected={selected}
+            standing={standing}
             disabled={false}
             onToggleFile={onToggleFile}
             onToggleFolder={onToggleFolder}

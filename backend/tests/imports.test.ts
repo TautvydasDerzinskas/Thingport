@@ -522,6 +522,16 @@ describe("the upload plan", () => {
     });
   });
 
+  it("names the files that make a model on their own, and the archives it would open", async () => {
+    const res = await request(app)
+      .post("/api/upload/plan")
+      .set(auth())
+      .send({ paths: ["Kit/a.stl", "Kit/notes.pdf", "parts.ZIP", "old.7z", "box.scad", "Kit/.DS_Store", "b.tar.gz"] });
+    expect(res.body.stand_alone).toEqual(["Kit/a.stl", "box.scad"]);
+    // A 7z is kept as a file, never opened.
+    expect(res.body.archives).toEqual(["parts.ZIP", "b.tar.gz"]);
+  });
+
   it("counts a picture over the gallery's limit as supporting when the sizes come along", async () => {
     const plan = (sizes?: number[]) =>
       request(app)

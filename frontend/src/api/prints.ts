@@ -226,7 +226,14 @@ export type PlanCounts = { models: number; plates: number; supporting: number; p
 export type PlannedModel = { name: string | null; category: string[]; root: string; files: string[] };
 export type UploadPlan = { models: PlannedModel[]; skipped: string[]; counts: PlanCounts };
 /** The server's dry run of a set of paths: what each mode makes, the mode their shape proposes, and whether to ask. */
-export type UploadDryRun = { default_mode: "one" | "folder"; asks: boolean; plans: Record<PlanMode, UploadPlan> };
+export type UploadDryRun = {
+  default_mode: "one" | "folder";
+  asks: boolean;
+  /** The paths that make a model on their own, and those the server opens as an archive. */
+  stand_alone: string[];
+  archives: string[];
+  plans: Record<PlanMode, UploadPlan>;
+};
 /** An archive staged on the server for its owner, with its files and the dry run over them. */
 export type StagedArchive = UploadDryRun & {
   id: string;

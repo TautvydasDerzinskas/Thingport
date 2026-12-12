@@ -3,6 +3,7 @@ import { kindOfStored, LEGACY, standAloneOf } from "../files/kinds";
 import { isJunk, normalizeFileName } from "../files/names";
 import { isGltfName } from "../services/gltfPacker";
 import { PICTURE_MAX_BYTES } from "../uploadMiddleware";
+import { isOpenedArchiveName } from "../utils/archiveReader";
 
 // How a set of files becomes models (D4): one model, a model per folder, or a model per file. It reads paths alone, so
 // a dry run (POST /upload/plan) counts what the import then makes. Junk is dropped without a word; a file no model
@@ -189,6 +190,10 @@ export type PlanCounts = RoleCounts & { models: number; skipped: number };
 export type DryRun = {
   default_mode: "one" | "folder";
   asks: boolean;
+  /** The paths that make a model on their own, and those the server opens as an archive: what a client shows and
+   *  sends on, without a list of kinds of its own. */
+  stand_alone: string[];
+  archives: string[];
   plans: Record<PlanMode, { models: PlannedModel[]; skipped: string[]; counts: PlanCounts }>;
 };
 
@@ -210,5 +215,12 @@ export function dryRun(paths: readonly string[], sizes?: ReadonlyMap<string, num
       return [mode, { models, skipped, counts }];
     }),
   ) as DryRun["plans"];
-  return { default_mode: defaultMode(paths), asks: couldSplit(paths), plans };
+  const kept = [...new Set(paths)].filter((file) => !isJunk(file));
+  return {
+    default_mode: defaultMode(paths),
+    asks: couldSplit(paths),
+    stand_alone: kept.filter(standsAlone),
+    archives: kept.filter((file) => isOpenedArchiveName(normalizeFileName(path.posix.basename(file)))),
+    plans,
+  };
 }

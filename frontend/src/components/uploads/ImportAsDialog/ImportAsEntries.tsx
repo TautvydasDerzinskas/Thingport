@@ -6,11 +6,13 @@ import Typography from "@mui/material/Typography";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import { alpha } from "@mui/material/styles";
 import { formatFileSize } from "../../../utils/fileSize";
-import { extensionTag, folderState, standsAloneKind, treeRows, type ImportAsEntry } from "./importAs";
+import { extensionTag, folderState, treeRows, type ImportAsEntry } from "./importAs";
 
 type Props = {
   entries: readonly ImportAsEntry[];
   selected: ReadonlySet<string>;
+  /** The files that make a model on their own, as the server says: their tags stand out. */
+  standing: ReadonlySet<string>;
   disabled: boolean;
   onToggleFile: (path: string) => void;
   onToggleFolder: (files: readonly string[]) => void;
@@ -19,7 +21,14 @@ type Props = {
 const INDENT = 2.25;
 
 /** The files to import as a tree, each with its checkbox; a folder's ticks or unticks everything below it. */
-export default function ImportAsEntries({ entries, selected, disabled, onToggleFile, onToggleFolder }: Props) {
+export default function ImportAsEntries({
+  entries,
+  selected,
+  standing,
+  disabled,
+  onToggleFile,
+  onToggleFolder,
+}: Props) {
   const { t } = useTranslation("app");
   const rows = useMemo(() => treeRows(entries), [entries]);
 
@@ -31,7 +40,6 @@ export default function ImportAsEntries({ entries, selected, disabled, onToggleF
       {rows.map((row) => {
         const isFolder = row.type === "folder";
         const state = isFolder ? folderState(row.files, selected) : selected.has(row.path) ? "all" : "none";
-        const kind = row.type === "file" ? row.entry.kind : undefined;
         const tag = row.type === "file" ? extensionTag(row.path) : "";
         return (
           <Box
@@ -61,8 +69,9 @@ export default function ImportAsEntries({ entries, selected, disabled, onToggleF
             ) : (
               <Box
                 component="span"
+                data-stands-alone={standing.has(row.path) || undefined}
                 sx={(theme) => {
-                  const lead = standsAloneKind(kind);
+                  const lead = standing.has(row.path);
                   return {
                     flex: "none",
                     minWidth: 38,

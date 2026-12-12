@@ -33,6 +33,9 @@ describe("planning", () => {
   // offers its modes. Its own grouping, extension lists and unzipping stay gone.
   it("is left to the server", async () => {
     expect(await import("../constants/fileTypes")).not.toHaveProperty("UPLOAD_EXTS");
+    // Which files make a model alone and which archives are opened come with the dry run, not a set kept here.
+    const importAs = await import("../components/uploads/ImportAsDialog/importAs");
+    expect(Object.keys(importAs).filter((name) => /archive|alone/i.test(name))).toEqual([]);
     expect(Object.keys(uploadTree).toSorted()).toEqual([
       "categoryResolver",
       "entriesFromDataTransfer",

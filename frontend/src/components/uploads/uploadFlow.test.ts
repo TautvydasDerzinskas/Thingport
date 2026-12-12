@@ -49,12 +49,13 @@ function dryRunOf(
   {
     asks = false,
     default_mode = "one",
+    archives = [],
     plans = {},
-  }: Partial<Pick<UploadDryRun, "asks" | "default_mode">> & {
+  }: Partial<Pick<UploadDryRun, "asks" | "default_mode" | "archives">> & {
     plans?: Partial<UploadDryRun["plans"]>;
   } = {},
 ): UploadDryRun {
-  return { asks, default_mode, plans: { one: plan, folder: plan, files: plan, ...plans } };
+  return { asks, default_mode, stand_alone: [], archives, plans: { one: plan, folder: plan, files: plan, ...plans } };
 }
 
 function setup(answer: (config: ImportAsConfig) => ImportAsChoice | null = () => null) {
@@ -258,7 +259,12 @@ describe("a zip or tar", () => {
     counts: counts(1, 1),
   };
   const lonePick = () => {
-    planUpload.mockResolvedValue(dryRunOf({ models: [], skipped: ["Downloads/dragon-kit.zip"], counts: counts(0, 1) }));
+    planUpload.mockResolvedValue(
+      dryRunOf(
+        { models: [], skipped: ["Downloads/dragon-kit.zip"], counts: counts(0, 1) },
+        { archives: ["Downloads/dragon-kit.zip"] },
+      ),
+    );
     return [entry("Downloads/dragon-kit.zip")];
   };
 

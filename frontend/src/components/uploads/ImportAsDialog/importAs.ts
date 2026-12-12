@@ -1,4 +1,4 @@
-import type { ContentKind, PlanCounts, PlanMode, UploadDryRun } from "../../../api/prints";
+import type { PlanCounts, PlanMode, UploadDryRun } from "../../../api/prints";
 
 // The "Import as" choice (mock 5A): how a zip's, a folder's or a pick's files become models, as the server plans them
 // (backend/src/intake/plan.ts). The browser only offers the modes and shows the server's counts; it never sorts files.
@@ -67,22 +67,7 @@ export function samePaths(a: ReadonlySet<string>, b: readonly string[]): boolean
 }
 
 /** A file the dialog lists: its path in the zip or the pick, its size, and what it is where the server said. */
-export type ImportAsEntry = { path: string; size: number; kind?: ContentKind | string };
-
-/** What the server opens as an archive (its archiveReader's OPENED_ARCHIVE_EXTENSIONS). */
-const ARCHIVE_EXTENSIONS = [".zip", ".tar", ".tar.gz", ".tgz"];
-
-export function isArchiveName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return ARCHIVE_EXTENSIONS.some((ext) => lower.endsWith(ext));
-}
-
-/** The kinds that make a model on their own (the server's standAloneOf), tagged as such in the list. */
-const STANDS_ALONE = new Set(["mesh", "laser", "sliced", "cad", "script"]);
-
-export function standsAloneKind(kind: string | undefined): boolean {
-  return kind !== undefined && STANDS_ALONE.has(kind);
-}
+export type ImportAsEntry = { path: string; size: number };
 
 /** The short tag a row shows: the extension, upper-cased. */
 export function extensionTag(path: string): string {

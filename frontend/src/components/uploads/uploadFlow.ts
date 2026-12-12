@@ -3,7 +3,7 @@ import { UnauthorizedError } from "../../api/client";
 import { NothingStandsAloneError, printsApi, type ArchiveImport, type UploadDryRun } from "../../api/prints";
 import { categoryResolver, type UploadEntry } from "../../utils/uploadTree";
 import type { ImportAsChoice, ImportAsConfig } from "./ImportAsDialog";
-import { folderInModel, isArchiveName } from "./ImportAsDialog/importAs";
+import { folderInModel } from "./ImportAsDialog/importAs";
 import { addUploadResult, type UploadTally } from "./uploadToasts";
 
 // How often an archive's import, running on the server, is asked how it's going.
@@ -152,8 +152,9 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
       replan: (ticked) => printsApi.planUpload(ticked, sizesOf(ticked)).catch(notingSignOut),
     });
     if (!choice) return;
-    const archives = choice.plan.skipped.filter(isArchiveName);
-    tally.refused.push(...choice.plan.skipped.filter((path) => !isArchiveName(path)).map(lastSegment));
+    const opened = new Set(dryRun.archives);
+    const archives = choice.plan.skipped.filter((path) => opened.has(path));
+    tally.refused.push(...choice.plan.skipped.filter((path) => !opened.has(path)).map(lastSegment));
 
     const resolveCategory = categoryResolver(categoryId || null);
     // Batches upload without a notification per request; they get one summary at the end.

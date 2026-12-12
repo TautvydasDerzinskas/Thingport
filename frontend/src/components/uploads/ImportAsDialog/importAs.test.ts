@@ -5,12 +5,10 @@ import {
   extensionTag,
   folderInModel,
   folderState,
-  isArchiveName,
   lastMode,
   modesFor,
   rememberMode,
   startingMode,
-  standsAloneKind,
   toggleFolder,
   treeRows,
 } from "./importAs";
@@ -67,10 +65,10 @@ describe("a file's folder in its model", () => {
 describe("what the list shows", () => {
   const entries = [
     { path: "readme.txt", size: 2 },
-    { path: "Stand/stand.3mf", size: 4, kind: "mesh" },
-    { path: "Dragon/wings.stl", size: 9, kind: "mesh" },
-    { path: "Dragon/docs/assembly.pdf", size: 3, kind: "document" },
-    { path: "Dragon/body.stl", size: 14, kind: "mesh" },
+    { path: "Stand/stand.3mf", size: 4 },
+    { path: "Dragon/wings.stl", size: 9 },
+    { path: "Dragon/docs/assembly.pdf", size: 3 },
+    { path: "Dragon/body.stl", size: 14 },
   ];
 
   it("is a tree: in each folder its folders first, then its files, by name", () => {
@@ -101,20 +99,9 @@ describe("what the list shows", () => {
     expect(folderState(files, toggleFolder(files, all))).toBe("none");
   });
 
-  it("tags each file by its extension, the ones that make a model as such", () => {
+  it("tags each file by its extension", () => {
     expect(extensionTag("Dragon/body.stl")).toBe("STL");
     expect(extensionTag("LICENSE")).toBe("");
     expect(extensionTag(".hidden")).toBe("");
-    expect([
-      standsAloneKind("mesh"),
-      standsAloneKind("script"),
-      standsAloneKind("document"),
-      standsAloneKind(undefined),
-    ]).toEqual([true, true, false, false]);
-  });
-
-  it("knows an archive the server opens by its name", () => {
-    expect(["a.zip", "B.TAR", "c.tar.gz", "d.tgz"].every(isArchiveName)).toBe(true);
-    expect(["a.7z", "a.rar", "a.gz", "a.stl"].some(isArchiveName)).toBe(false);
   });
 });

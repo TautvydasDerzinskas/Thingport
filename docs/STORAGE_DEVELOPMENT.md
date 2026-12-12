@@ -53,16 +53,18 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   supporting file when the sizes come along), the mode a zip's shape proposes (D4-C), and whether to ask (D4-D).
   Pinned by `tests/intakePlan.test.ts`, the cases table (the Z cells and L zip), `tests/imports.test.ts` ("zip import",
   "the upload plan") and `tests/importWorker.test.ts`.
-- **Uploads are planned on the server.** The browser never groups files or opens an archive: the web app sends a
-  pick's or a folder's paths to `POST /upload/plan`, asks "Import as" only where they could split (D4-D), and sends a
-  request per planned model, its `name` and each file's `folders` with it. A zip or tar no model takes is read on the
-  server (`POST /upload/archive`, `intake/uploadSessions.ts`): staged for its owner alone, listed with each mode's dry
-  run, imported in the background as picked (a big one outlasts a request) and polled; one never imported is dropped
-  after an hour, and boot staging takes what a restart leaves. A lone archive sent to `/upload` or MCP `upload_model`
-  makes one model of its files, and `/upload`'s separate mode is planned per file, a .gltf taking its parts. Pinned by
-  `tests/uploadArchive.test.ts`, the cases table (the `web-folders`, `web-files` and `upload-zip` cells, A11, C11 and
-  C12), `frontend/src/components/uploads/uploadFlow.test.ts` and `frontend/src/utils/uploadTree.test.ts` ("is left to
-  the server").
+- **Uploads are planned on the server.** The browser never groups files or opens an archive: the web app sends a pick's
+  or a folder's paths to `POST /upload/plan`, asks "Import as" only where they could split (D4-D), and sends a request
+  per planned model, its `name` and each file's `folders` with it. It keeps no kind or extension set: the dry run names
+  the files that make a model alone (`stand_alone`) and the archives it would open (`archives`). A zip or tar no model
+  takes is read on the server (`POST /upload/archive`, `intake/uploadSessions.ts`): staged for its owner alone, listed
+  with each mode's dry run, imported in the background as picked (a big one outlasts a request) and polled; one never
+  imported is dropped after an hour, and boot staging takes what a restart leaves. A lone archive sent to `/upload` or
+  MCP `upload_model` makes one model of its files, and `/upload`'s separate mode is planned per file, a .gltf taking its
+  parts. Pinned by `tests/uploadArchive.test.ts`, `tests/imports.test.ts` ("names the files that make a model on their
+  own"), the cases table (the `web-folders`, `web-files` and `upload-zip` cells, A11, C11 and C12),
+  `frontend/src/components/uploads/uploadFlow.test.ts` and `frontend/src/utils/uploadTree.test.ts` ("is left to the
+  server").
 - **A site's other files are optional.** A provider only offers what a site lists beside a model's files
   (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by the
   kind table's `fromSite` (`fromCatalogue` for a catalogue site, one in `SITE_FILES_CATALOGUE`; a zip offered whole by

@@ -61,6 +61,8 @@ const ZIP_PLAN: UploadPlan = {
 const zipDryRun = (asks: boolean, plan = ZIP_PLAN): UploadDryRun => ({
   asks,
   default_mode: "folder",
+  stand_alone: ["Frog/frog.stl"],
+  archives: [],
   plans: { one: plan, folder: plan, files: plan },
 });
 

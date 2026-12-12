@@ -11,9 +11,9 @@ vi.mock("@mui/material/Dialog", () => ({
 
 const noop = () => undefined;
 const ENTRIES = [
-  { path: "Dragon/body.stl", size: 14_000_000, kind: "mesh" },
-  { path: "Dragon/assembly.pdf", size: 2_100_000, kind: "document" },
-  { path: "readme.txt", size: 2_000, kind: "document" },
+  { path: "Dragon/body.stl", size: 14_000_000 },
+  { path: "Dragon/assembly.pdf", size: 2_100_000 },
+  { path: "readme.txt", size: 2_000 },
 ];
 
 function view({
@@ -28,6 +28,7 @@ function view({
       name="dragon-kit.zip"
       entries={ENTRIES}
       selected={selected}
+      standing={new Set(["Dragon/body.stl"])}
       modes={modes}
       mode="folder"
       counts={counts}
@@ -74,6 +75,12 @@ describe("the Import as dialog", () => {
     const nothing = view({ counts: { models: 0, plates: 0, supporting: 0, pictures: 0, skipped: 2 } });
     expect(importButton(nothing)).toContain("disabled");
     expect(textOf(nothing)).toContain("0 models · 2 skipped");
+  });
+
+  it("makes the tags of the files the server says make a model on their own stand out", () => {
+    const html = view();
+    expect(html.match(/data-stands-alone="true"[^>]*>STL</g)).toHaveLength(1);
+    expect(html.match(/data-stands-alone/g)).toHaveLength(1);
   });
 
   it("asks for a tick when nothing is ticked", () => {
