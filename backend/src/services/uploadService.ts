@@ -47,7 +47,8 @@ export type UploadedFile = {
 /** How a model of one's own files is made: `clientKey` keys its create (Journal 6), `nameHint` names it without a
  *  title (a folder's or a zip's name; else its first plate's, script's or CAD file's), and `record` false leaves out the
  *  upload's activity and audit lines, for a way in that keeps its own (a zip import's job). */
-export type OwnModelOptions = { clientKey?: string; nameHint?: string; record?: boolean };
+/** `describe`: false when the caller checks the description itself once the model is complete, as an import does. */
+export type OwnModelOptions = { clientKey?: string; nameHint?: string; record?: boolean; describe?: boolean };
 
 /** By the name as it will be kept, so "part.STL " is an STL. */
 function isRenderable(file: UploadedFile): boolean {
@@ -136,7 +137,7 @@ async function createModelFrom(
   userId: string,
   meta: PrintMetaInput,
   files: UploadedFile[],
-  { clientKey, nameHint: named, record = true }: OwnModelOptions,
+  { clientKey, nameHint: named, record = true, describe }: OwnModelOptions,
 ): Promise<Print> {
   const { plates: plateFiles, photos, supporting } = await sortUpload(files);
 
@@ -167,6 +168,7 @@ async function createModelFrom(
       folder: f.folder,
     })),
     clientKey,
+    describe,
   });
   // Its photos once it's made: a gallery photo isn't what the model is, so one that can't be added doesn't undo it. One
   // the gallery can't show, or never reached, is kept beside the model as a file instead, as before.

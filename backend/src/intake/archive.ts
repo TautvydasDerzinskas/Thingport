@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { IMPORT_MAX_BYTES } from "../config";
-import { isJunk, normalizeZipEntryPath } from "../files/names";
+import { isJunk, normalizeFileName, normalizeZipEntryPath } from "../files/names";
 import { stagingPath } from "../modelFiles/staging";
 import { nothingStandsAlone } from "../modelFiles/standAlone";
 import { extractArchiveEntriesToFiles, isOpenedArchiveName, listArchiveEntries } from "../utils/archiveReader";
@@ -27,8 +27,10 @@ export async function ownArchiveFiles(archivePath: string, depth = 0): Promise<U
     if (!entries.has(name) || entry.name === name) entries.set(name, entry.name);
   }
   const [only, ...others] = [...entries.keys()];
-  if (only && !others.length && isOpenedArchiveName(only) && depth < WRAPPED_DEPTH) {
-    const inner = await stagingPath("zip", path.posix.extname(only));
+  // By the name it would be kept as: "inner.zip " is an archive too.
+  const kept = only ? normalizeFileName(path.posix.basename(only)) : "";
+  if (only && !others.length && isOpenedArchiveName(kept) && depth < WRAPPED_DEPTH) {
+    const inner = await stagingPath("zip", path.posix.extname(kept));
     try {
       await extractOrRefuse(archivePath, [{ name: entries.get(only)!, destPath: inner, shown: only }]);
       return await ownArchiveFiles(inner, depth + 1);

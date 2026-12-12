@@ -1954,6 +1954,8 @@ async function importOwnArchive(
     const print = await createUploadedModel(userId, printMeta, files, {
       nameHint: withoutArchiveExtension(filename),
       record: false,
+      // importPrintFromUrl checks the description itself once the pictures are in.
+      ...IMPORTED,
     });
     const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
     await attachImportedPreviewImages(print.id, plates[0]?.id, meta.previewImageUrl, meta.galleryImages);

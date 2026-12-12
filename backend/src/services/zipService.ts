@@ -3,7 +3,7 @@ import { kindUnder } from "./categoryService";
 import path from "node:path";
 import { prisma } from "../db";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { isJunk, normalizeZipEntryPath } from "../files/names";
+import { isJunk, normalizeFileName, normalizeZipEntryPath } from "../files/names";
 import { kindOfStored, type Kind } from "../files/kinds";
 
 export { normalizeZipEntryPath };
@@ -158,8 +158,10 @@ export async function extractZipEntriesToPrints(
   // A selection of one archive alone is what it wraps (D4-H): every file in it takes its place.
   const [only] = ordered;
   const wrapper = ordered.length === 1 ? entryMap.get(only) : undefined;
-  if (wrapper && !wrapper.isDirectory && isOpenedArchiveName(only) && depth < WRAPPED_DEPTH) {
-    const inner = await stagingPath("zip", path.posix.extname(only));
+  // By the name it would be kept as: "inner.zip " is an archive too.
+  const kept = only ? normalizeFileName(path.posix.basename(only)) : "";
+  if (wrapper && !wrapper.isDirectory && isOpenedArchiveName(kept) && depth < WRAPPED_DEPTH) {
+    const inner = await stagingPath("zip", path.posix.extname(kept));
     try {
       if ((await extractArchiveEntryToFile(zipPath, wrapper.rawName, inner, IMPORT_MAX_BYTES)) !== null) {
         const entries = (await listArchiveEntries(inner)).flatMap((entry) => {
