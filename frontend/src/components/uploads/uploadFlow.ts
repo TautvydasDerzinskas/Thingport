@@ -21,6 +21,26 @@ const lastSegment = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const byPath = (a: UploadEntry, b: UploadEntry) =>
   a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true, sensitivity: "base" });
 
+/** The path with " (n)" before its extension: "Kit/body.stl" → "Kit/body (2).stl". */
+function numbered(path: string, n: number): string {
+  const at = path.lastIndexOf("/") + 1;
+  const name = path.slice(at);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? `${path.slice(0, at)}${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${path} (${n})`;
+}
+
+/** Each entry by the path it's planned under. Two picked under one name from different folders (a search's results)
+ *  both stay, the later numbered. */
+function byPlannedPath(entries: readonly UploadEntry[]): Map<string, File> {
+  const files = new Map<string, File>();
+  for (const { relativePath, file } of entries) {
+    let key = relativePath;
+    for (let n = 2; files.has(key); n += 1) key = numbered(relativePath, n);
+    files.set(key, file);
+  }
+  return files;
+}
+
 function failureLabel(name: string, err: unknown) {
   const message = (err instanceof Error ? err.message : typeof err === "string" ? err : "").trim();
   if (!message || message === "Upload failed") return name;
@@ -152,7 +172,7 @@ export function createUploadFlow({ categoryId, t, ask, onUnauthorized, wait = sl
   const uploadPlanned = async (picked: UploadEntry[], tally: UploadTally) => {
     // Files picked go in the order picked; a folder's in name order, not the order the browser read them in.
     const entries = picked.some((entry) => entry.relativePath.includes("/")) ? picked.toSorted(byPath) : picked;
-    const files = new Map(entries.map((entry) => [entry.relativePath, entry.file]));
+    const files = byPlannedPath(entries);
     const paths = [...files.keys()];
     const sizesOf = (some: readonly string[]) => some.map((path) => files.get(path)?.size ?? 0);
     const name = pickName(paths, (count) => t("importAs.files", { count }));

@@ -353,6 +353,26 @@ describe("a zip or tar", () => {
   });
 });
 
+describe("two files picked under one name", () => {
+  it("both go up, the later planned under a numbered name", async () => {
+    planUpload.mockImplementation(async (paths) =>
+      dryRunOf({
+        models: paths.map((path) => ({ name: path.replace(/\.stl$/, ""), category: [], root: "", files: [path] })),
+        skipped: [],
+        counts: counts(paths.length),
+      }),
+    );
+    const { flow, tally } = setup();
+    await flow.uploadPlanned([entry("body.stl", 1), entry("body.stl", 2)], tally);
+    expect(planUpload.mock.calls[0][0]).toEqual(["body.stl", "body (2).stl"]);
+    expect(planUpload.mock.calls[0][1]).toEqual([1, 2]);
+    expect(sent().map((one) => [one.files, one.name])).toEqual([
+      [["body.stl"], "body"],
+      [["body.stl"], "body (2)"],
+    ]);
+  });
+});
+
 describe("the dialog's title", () => {
   it("is the one folder picked, or the count of files", () => {
     const files = (count: number) => `${count} files`;

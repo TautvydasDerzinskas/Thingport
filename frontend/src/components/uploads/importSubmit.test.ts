@@ -317,6 +317,25 @@ describe("a link that may be a zip", () => {
     expect(toasts(deps)[0].message).toContain("files.zip");
   });
 
+  it("sends a zip holding nothing but another as a link, which opens it down to its files", async () => {
+    vi.spyOn(importsApi, "inspectLink").mockResolvedValue({ is_zip: true, filename: "outer.zip" } as never);
+    vi.spyOn(importsApi, "listZipEntries").mockResolvedValue({
+      filename: "outer.zip",
+      entries: [{ path: "inner.zip", size: 9, kind: "archive" }],
+    });
+    const none: UploadPlan = { models: [], skipped: ["inner.zip"], counts: { ...ZIP_PLAN.counts, models: 0 } };
+    vi.spyOn(printsApi, "planUpload").mockResolvedValue({
+      ...zipDryRun(false, none),
+      stand_alone: [],
+      archives: ["inner.zip"],
+    });
+    const { deps, submitImport } = setup();
+    await submitImport(FILE_LINK, CAPTCHA);
+    expect(deps.chooseImportAs).not.toHaveBeenCalled();
+    expect(deps.queue.submitZip).not.toHaveBeenCalled();
+    expect(deps.queue.submitLink).toHaveBeenCalledWith({ url: FILE_LINK, category_id: "cat1", ...CAPTCHA });
+  });
+
   it("offers the dialog back when listing it fails, and hands a sign-out on", async () => {
     vi.spyOn(importsApi, "inspectLink").mockResolvedValue({ is_zip: true, filename: "files.zip" } as never);
     vi.spyOn(importsApi, "listZipEntries").mockRejectedValueOnce(new Error("Too big"));

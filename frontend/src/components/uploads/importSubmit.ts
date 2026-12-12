@@ -181,13 +181,22 @@ export function createImportSubmit({
       }
       // Its files are planned on the server, as an uploaded zip's are, and imported as the plan makes them.
       const { entries } = await importsApi.listZipEntries(payload);
-      const sizes = new Map(entries.map((entry) => [entry.path, entry.size]));
-      const sizesOf = (paths: readonly string[]) => paths.map((path) => sizes.get(path) ?? 0);
       const paths = entries.map((entry) => entry.path);
+      const dryRun = await printsApi.planUpload(
+        paths,
+        entries.map((entry) => entry.size),
+      );
+      // A zip holding nothing but another goes in as a link, which opens it down to its files (D4-H).
+      if (paths.length === 1 && dryRun.archives.includes(paths[0])) {
+        announce(await queue.submitLink(payload));
+        return;
+      }
+      const sizes = new Map(entries.map((entry) => [entry.path, entry.size]));
+      const sizesOf = (some: readonly string[]) => some.map((path) => sizes.get(path) ?? 0);
       const choice = await chooseImportAs({
         name: inspect.filename,
         entries,
-        dryRun: await printsApi.planUpload(paths, sizesOf(paths)),
+        dryRun,
         replan: (ticked) => notingSignOut(() => printsApi.planUpload(ticked, sizesOf(ticked))),
       });
       if (!choice) return;
