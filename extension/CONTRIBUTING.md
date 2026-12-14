@@ -524,7 +524,8 @@ What it takes:
 The next versioned release signs, notarizes and staples the app (`publish-safari` in
 `extension-store-release.yml`): it imports the certificate into a throwaway keychain, runs `npm run zip:safari` with
 the `SAFARI_*` variables below, and deletes the keychain and key afterwards. With the certificate but no notarization
-key it signs only and warns, since Gatekeeper still blocks a downloaded copy. A certificate that doesn't match
+key it signs only and warns, since Gatekeeper still blocks a downloaded copy; the `extension-latest` notes say so. If
+the job fails, `extension-latest` goes without the Safari app until a release has one again. A certificate that doesn't match
 `APPLE_TEAM_ID` fails the job. The per-change builds in `extension-release.yml` never sign: they run pull request code.
 
 **Signing locally**, with the certificate in your login keychain: store the notarization key once, then build:

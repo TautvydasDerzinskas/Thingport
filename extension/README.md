@@ -141,10 +141,10 @@ macOS 14 or newer with Safari 18 or newer.
 1. Download `thingport-grab-safari.zip` from the
    [`extension-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/extension-latest),
    unzip it and move **Thingport Grab** to Applications.
-2. If the release notes say the app is unsigned, macOS blocks it until the download's quarantine flag is removed:
-   `xattr -dr com.apple.quarantine "/Applications/Thingport Grab.app"`. Then, in Safari, turn on **Settings ->
-   Advanced -> Show features for web developers** and **Settings -> Developer -> Allow unsigned extensions** (Safari
-   turns this off again each time it quits). A signed release needs neither.
+2. If the release notes say the app is unsigned or not notarized, macOS blocks it until the download's quarantine flag
+   is removed: `xattr -dr com.apple.quarantine "/Applications/Thingport Grab.app"`. If it's unsigned, also turn on
+   **Settings -> Advanced -> Show features for web developers** and **Settings -> Developer -> Allow unsigned
+   extensions** in Safari (which turns this off again each time it quits). A notarized release needs neither.
 3. Open the app once; that registers the extension. Then turn on **Thingport Grab** in Safari -> **Settings ->
    Extensions**.
 4. Safari runs extensions only on sites you allow: click the Thingport icon on each model site, and on your instance,

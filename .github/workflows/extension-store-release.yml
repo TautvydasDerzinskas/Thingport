@@ -196,6 +196,7 @@ jobs:
       contents: write # attaches the app to the release
     outputs:
       signed: ${{ steps.creds.outputs.signed }}
+      notarized: ${{ steps.creds.outputs.notarized }}
     defaults:
       run:
         working-directory: extension
@@ -240,6 +241,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           echo "SAFARI_SIGN_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
           if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
             printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary-key.p8"
             {
@@ -247,7 +249,7 @@ jobs:
               echo "SAFARI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
               echo "SAFARI_NOTARY_ISSUER=$NOTARY_ISSUER"
             } >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Signing without notarizing (APPLE_NOTARY_KEY_P8_BASE64, APPLE_NOTARY_KEY_ID or APPLE_NOTARY_ISSUER_ID isn't set): Gatekeeper blocks a downloaded copy."
           fi
@@ -329,9 +331,12 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
           TAG: ${{ needs.release.outputs.tag }}
           SAFARI_SIGNED: ${{ needs.publish-safari.outputs.signed }}
+          SAFARI_NOTARIZED: ${{ needs.publish-safari.outputs.notarized }}
         run: |
-          if [ "$SAFARI_SIGNED" = true ]; then
+          if [ "$SAFARI_NOTARIZED" = true ]; then
             safari_trust="It's signed and notarized."
+          elif [ "$SAFARI_SIGNED" = true ]; then
+            safari_trust="It's signed but not notarized: remove the quarantine flag first (see \`extension/README.md\`)."
           else
             safari_trust="It's unsigned: remove the quarantine flag first, and turn on Safari → Settings → Developer → **Allow unsigned extensions**, which Safari turns off each time it quits (see \`extension/README.md\`)."
           fi
@@ -346,15 +351,24 @@ jobs:
             \`thingport-grab-firefox.xpi\` is Mozilla-signed; open it directly, or drag it onto a Firefox window.
           - **Edge**: [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/kahfidpmojfocohinlmglnfoaimocbol).
             \`thingport-grab-edge.zip\` loads by hand (\`edge://extensions\` → **Developer mode** → **Load unpacked**).
+          EOF
+          files="dist/zips/thingport-grab-chrome.zip dist/zips/thingport-grab-edge.zip dist/signed/thingport-grab-firefox.xpi"
+          if [ -f dist/zips/thingport-grab-safari.zip ]; then
+            files="$files dist/zips/thingport-grab-safari.zip"
+            cat >> "$RUNNER_TEMP/notes.md" <<EOF
           - **Safari** (macOS 14 or newer, Safari 18 or newer): \`thingport-grab-safari.zip\` holds the Thingport Grab app;
             move it to Applications, open it once, then turn the extension on in Safari → Settings → Extensions.
             $safari_trust
           EOF
-          files="dist/zips/thingport-grab-chrome.zip dist/zips/thingport-grab-edge.zip dist/signed/thingport-grab-firefox.xpi"
-          if [ -f dist/zips/thingport-grab-safari.zip ]; then files="$files dist/zips/thingport-grab-safari.zip"; fi
+          fi
           # Updated in place: deleting and recreating it would 404 the Download page's links in between.
           if gh release view extension-latest >/dev/null 2>&1; then
             gh release upload extension-latest $files --clobber
+            # No Safari app this time: an earlier release's would pass for this one.
+            if [ ! -f dist/zips/thingport-grab-safari.zip ] &&
+              gh release view extension-latest --json assets --jq '.assets[].name' | grep -qx thingport-grab-safari.zip; then
+              gh release delete-asset extension-latest thingport-grab-safari.zip --yes
+            fi
             gh api -X PATCH "repos/${{ github.repository }}/git/refs/tags/extension-latest" -f sha="$(git rev-parse HEAD)" -F force=true
             gh release edit extension-latest --notes-file "$RUNNER_TEMP/notes.md"
           else
