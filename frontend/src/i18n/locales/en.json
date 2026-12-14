@@ -8306,6 +8306,7 @@
       "detailsFailed": "Could not open the print record. Find it in Print history.",
       "filamentChip": "{{name}}, colour {{color}}",
       "tooLong": "At most {{max}} characters.",
+      "tooManyTags": "At most {{max}} tags.",
       "clearPrinter": "Clear printer"
     }
   },

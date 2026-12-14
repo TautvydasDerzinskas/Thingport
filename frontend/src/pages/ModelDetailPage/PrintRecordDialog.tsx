@@ -37,7 +37,10 @@ import TagInput from "../../components/TagInput";
 import {
   fitsRecordText,
   preselectPrinter,
+  RECORD_TAG_MAX,
+  RECORD_TAGS_MAX,
   RECORD_TEXT_MAX,
+  recordTagsProblem,
   type PrinterChoice,
 } from "../../components/printers/printerChoice";
 import { useToast } from "../../components/ToastProvider";
@@ -273,8 +276,13 @@ export default function PrintRecordDialog({
   const count = copiesFrom(copies);
   // A profile's filament name can be longer than the field takes when typed.
   const filamentFits = fitsRecordText(filament.name);
+  const tagsProblem = recordTagsProblem(tags);
   const valid =
-    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) && count !== null && fitsRecordText(printer?.name ?? "") && filamentFits;
+    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) &&
+    count !== null &&
+    fitsRecordText(printer?.name ?? "") &&
+    filamentFits &&
+    tagsProblem === null;
 
   async function run(write: () => Promise<Print>, after: (updated: Print) => void) {
     if (pending.current) return;
@@ -416,6 +424,13 @@ export default function PrintRecordDialog({
                 placeholder={t("printRecord.addTags")}
                 aria-label={t("printRecord.tags")}
               />
+              {tagsProblem && (
+                <Typography variant="caption" color="error">
+                  {tagsProblem === "tooLong"
+                    ? t("printRecord.tooLong", { max: RECORD_TAG_MAX })
+                    : t("printRecord.tooManyTags", { max: RECORD_TAGS_MAX })}
+                </Typography>
+              )}
             </Stack>
             {notesOpen ? (
               <TextField

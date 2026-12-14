@@ -8678,6 +8678,7 @@
       "detailsFailed": "No se pudo abrir el registro de impresión. Búscalo en el historial de impresión.",
       "filamentChip": "{{name}}, color {{color}}",
       "tooLong": "Como máximo {{max}} caracteres.",
+      "tooManyTags": "Como máximo {{max}} etiquetas.",
       "clearPrinter": "Borrar impresora"
     }
   },

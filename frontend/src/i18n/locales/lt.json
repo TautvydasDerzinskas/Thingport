@@ -8868,6 +8868,7 @@
       "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
       "filamentChip": "{{name}}, spalva {{color}}",
       "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "tooManyTags": "Ne daugiau kaip {{max}} žymų.",
       "clearPrinter": "Išvalyti spausdintuvą"
     }
   },
