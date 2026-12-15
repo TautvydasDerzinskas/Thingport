@@ -8,13 +8,20 @@ type TagInputProps = {
   onChange: (tags: string[]) => void;
   placeholder?: string;
   "aria-label"?: string;
+  disabled?: boolean;
 };
 
 function normalized(t: string) {
   return t.trim().replace(/\s+/g, " ");
 }
 
-export default function TagInput({ value, onChange, placeholder, "aria-label": ariaLabel }: TagInputProps) {
+export default function TagInput({
+  value,
+  onChange,
+  placeholder,
+  "aria-label": ariaLabel,
+  disabled = false,
+}: TagInputProps) {
   const [draft, setDraft] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -45,12 +52,12 @@ export default function TagInput({ value, onChange, placeholder, "aria-label": a
   };
 
   const handleBlur = () => {
-    if (draft.trim()) addTag(draft);
+    if (!disabled && draft.trim()) addTag(draft);
   };
 
   return (
     <Box
-      onClick={() => inputRef.current?.focus()}
+      onClick={() => !disabled && inputRef.current?.focus()}
       sx={{
         display: "flex",
         flexWrap: "wrap",
@@ -62,14 +69,16 @@ export default function TagInput({ value, onChange, placeholder, "aria-label": a
         borderColor: "divider",
         bgcolor: "background.paper",
         fontSize: 14,
-        cursor: "text",
+        cursor: disabled ? "default" : "text",
+        opacity: disabled ? 0.6 : 1,
       }}
     >
       {value.map((tag, idx) => (
-        <TagBadge key={tag} tag={tag} onRemove={() => removeTag(idx)} />
+        <TagBadge key={tag} tag={tag} onRemove={disabled ? undefined : () => removeTag(idx)} />
       ))}
       <InputBase
         inputRef={inputRef}
+        disabled={disabled}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={handleKeyDown}

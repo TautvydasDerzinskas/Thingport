@@ -423,6 +423,7 @@ export default function PrintRecordDialog({
                 onChange={setTags}
                 placeholder={t("printRecord.addTags")}
                 aria-label={t("printRecord.tags")}
+                disabled={busy}
               />
               {tagsProblem && (
                 <Typography variant="caption" color="error">
