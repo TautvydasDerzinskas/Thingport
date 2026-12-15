@@ -419,6 +419,7 @@ export default function PrintRecordDialog({
                 {t("printRecord.tags")}
               </Typography>
               <TagInput
+                key={editing?.id ?? "new"}
                 value={tags}
                 onChange={setTags}
                 placeholder={t("printRecord.addTags")}
