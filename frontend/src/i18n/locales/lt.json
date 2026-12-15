@@ -8842,6 +8842,8 @@
       "recent": "Neseniai naudotos",
       "notes": "Pastabos",
       "addNotes": "Pridėti pastabų",
+      "tags": "Žymos",
+      "addTags": "Pridėti žymų",
       "empty": "Spausdinimų dar neužregistruota.",
       "copyCount_one": "{{count}} kopija",
       "copyCount_few": "{{count}} kopijos",
@@ -8866,6 +8868,7 @@
       "detailsFailed": "Nepavyko atidaryti spausdinimo įrašo. Raskite jį spausdinimo istorijoje.",
       "filamentChip": "{{name}}, spalva {{color}}",
       "tooLong": "Ne daugiau kaip {{max}} simbolių.",
+      "tooManyTags": "Ne daugiau kaip {{max}} žymų.",
       "clearPrinter": "Išvalyti spausdintuvą"
     }
   },

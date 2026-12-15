@@ -8666,6 +8666,8 @@
       "recent": "Récents",
       "notes": "Notes",
       "addNotes": "Ajouter des notes",
+      "tags": "Étiquettes",
+      "addTags": "Ajouter des étiquettes",
       "empty": "Aucune impression enregistrée pour l’instant.",
       "copyCount_one": "{{count}} exemplaire",
       "copyCount_many": "{{count}} d’exemplaires",
@@ -8689,6 +8691,7 @@
       "detailsFailed": "Impossible d’ouvrir l’impression. Retrouvez-la dans l’historique d’impression.",
       "filamentChip": "{{name}}, couleur {{color}}",
       "tooLong": "{{max}} caractères au maximum.",
+      "tooManyTags": "{{max}} étiquettes au maximum.",
       "clearPrinter": "Effacer l’imprimante"
     }
   },

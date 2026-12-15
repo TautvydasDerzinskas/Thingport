@@ -8292,6 +8292,8 @@
       "recent": "Zuletzt",
       "notes": "Notizen",
       "addNotes": "Notizen hinzufügen",
+      "tags": "Tags",
+      "addTags": "Tags hinzufügen",
       "empty": "Noch keine Drucke erfasst.",
       "copyCount_one": "{{count}} Exemplar",
       "copyCount_other": "{{count}} Exemplare",
@@ -8314,6 +8316,7 @@
       "detailsFailed": "Der Druckeintrag konnte nicht geöffnet werden. Du findest ihn im Druckverlauf.",
       "filamentChip": "{{name}}, Farbe {{color}}",
       "tooLong": "Höchstens {{max}} Zeichen.",
+      "tooManyTags": "Höchstens {{max}} Tags.",
       "clearPrinter": "Drucker leeren"
     }
   },

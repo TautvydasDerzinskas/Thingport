@@ -8653,6 +8653,8 @@
       "recent": "Recientes",
       "notes": "Notas",
       "addNotes": "Añadir notas",
+      "tags": "Etiquetas",
+      "addTags": "Añadir etiquetas",
       "empty": "Aún no hay impresiones registradas.",
       "copyCount_one": "{{count}} copia",
       "copyCount_many": "{{count}} de copias",
@@ -8676,6 +8678,7 @@
       "detailsFailed": "No se pudo abrir el registro de impresión. Búscalo en el historial de impresión.",
       "filamentChip": "{{name}}, color {{color}}",
       "tooLong": "Como máximo {{max}} caracteres.",
+      "tooManyTags": "Como máximo {{max}} etiquetas.",
       "clearPrinter": "Borrar impresora"
     }
   },

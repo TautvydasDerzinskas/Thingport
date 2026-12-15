@@ -32,10 +32,15 @@ import {
 import type { UserPrinter } from "../../api/printers";
 import { UnauthorizedError } from "../../api/client";
 import PrinterPicker from "../../components/printers/PrinterPicker";
+import TagBadge from "../../components/TagBadge";
+import TagInput from "../../components/TagInput";
 import {
   fitsRecordText,
   preselectPrinter,
+  RECORD_TAG_MAX,
+  RECORD_TAGS_MAX,
   RECORD_TEXT_MAX,
+  recordTagsProblem,
   type PrinterChoice,
 } from "../../components/printers/printerChoice";
 import { useToast } from "../../components/ToastProvider";
@@ -139,6 +144,38 @@ function formatDay(iso: string, language: string): string {
   });
 }
 
+/** A recorded print as the history lists it: its day and copies, printer and filament, tags and notes. */
+export function RecordSummary({ record }: { record: PrintRecord }) {
+  const { t, i18n } = useTranslation(["models", "common"]);
+  return (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography variant="body2" fontWeight={600}>
+        {formatDay(record.printedOn, i18n.language)} · {t("printRecord.copyCount", { count: record.quantity })}
+      </Typography>
+      {(record.printer || record.filament) && (
+        <Stack direction="row" spacing={0.75} alignItems="center" sx={{ color: "text.secondary" }}>
+          {record.printer && <Typography variant="caption">{record.printer}</Typography>}
+          {record.printer && record.filament && <Typography variant="caption">·</Typography>}
+          {record.filamentColor && <Swatch color={record.filamentColor} size={10} />}
+          {record.filament && <Typography variant="caption">{record.filament}</Typography>}
+        </Stack>
+      )}
+      {record.tags.length > 0 && (
+        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={0.5} sx={{ mt: 0.5 }}>
+          {record.tags.map((tag) => (
+            <TagBadge key={tag} tag={tag} />
+          ))}
+        </Stack>
+      )}
+      {record.notes && (
+        <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {record.notes}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 /** Records a print of the model (date, copies, printer, filament, notes), or edits one, and lists the ones recorded
  *  before. */
 export default function PrintRecordDialog({
@@ -152,7 +189,7 @@ export default function PrintRecordDialog({
   onUnauthorized,
   onClose,
 }: Props) {
-  const { t, i18n } = useTranslation(["models", "common"]);
+  const { t } = useTranslation(["models", "common"]);
   const showToast = useToast();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", { noSsr: true });
   const [editing, setEditing] = useState<PrintRecord | null>(initialRecord ?? null);
@@ -167,6 +204,7 @@ export default function PrintRecordDialog({
     name: initialRecord?.filament ?? "",
     color: initialRecord?.filamentColor ?? null,
   }));
+  const [tags, setTags] = useState<string[]>(() => initialRecord?.tags ?? []);
   const [notes, setNotes] = useState(initialRecord?.notes ?? "");
   const [notesOpen, setNotesOpen] = useState(Boolean(initialRecord?.notes));
   const notesField = useRef<HTMLInputElement | null>(null);
@@ -200,6 +238,7 @@ export default function PrintRecordDialog({
     printerTouched.current = Boolean(record);
     setPrinter(record ? recordPrinter(record) : preselectPrinter(myPrinters, recent?.printerIds ?? []));
     setFilament({ name: record?.filament ?? "", color: record?.filamentColor ?? null });
+    setTags(record?.tags ?? []);
     setNotes(record?.notes ?? "");
     notesAsked.current = false;
     setNotesOpen(Boolean(record?.notes));
@@ -237,8 +276,13 @@ export default function PrintRecordDialog({
   const count = copiesFrom(copies);
   // A profile's filament name can be longer than the field takes when typed.
   const filamentFits = fitsRecordText(filament.name);
+  const tagsProblem = recordTagsProblem(tags);
   const valid =
-    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) && count !== null && fitsRecordText(printer?.name ?? "") && filamentFits;
+    /^\d{4}-\d{2}-\d{2}$/.test(printedOn) &&
+    count !== null &&
+    fitsRecordText(printer?.name ?? "") &&
+    filamentFits &&
+    tagsProblem === null;
 
   async function run(write: () => Promise<Print>, after: (updated: Print) => void) {
     if (pending.current) return;
@@ -270,6 +314,7 @@ export default function PrintRecordDialog({
       filament: filament.name.trim(),
       filamentColor: filament.name.trim() ? filament.color : null,
       notes: notes.trim(),
+      tags,
     };
     return run(
       () =>
@@ -369,6 +414,26 @@ export default function PrintRecordDialog({
                 onPick={setFilament}
               />
             </Stack>
+            <Stack spacing={0.75}>
+              <Typography variant="caption" color="text.secondary">
+                {t("printRecord.tags")}
+              </Typography>
+              <TagInput
+                key={editing?.id ?? "new"}
+                value={tags}
+                onChange={setTags}
+                placeholder={t("printRecord.addTags")}
+                aria-label={t("printRecord.tags")}
+                disabled={busy}
+              />
+              {tagsProblem && (
+                <Typography variant="caption" color="error">
+                  {tagsProblem === "tooLong"
+                    ? t("printRecord.tooLong", { max: RECORD_TAG_MAX })
+                    : t("printRecord.tooManyTags", { max: RECORD_TAGS_MAX })}
+                </Typography>
+              )}
+            </Stack>
             {notesOpen ? (
               <TextField
                 inputRef={notesField}
@@ -459,25 +524,7 @@ export default function PrintRecordDialog({
                     bgcolor: editing?.id === record.id ? alpha(theme.palette.primary.main, 0.08) : "transparent",
                   })}
                 >
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2" fontWeight={600}>
-                      {formatDay(record.printedOn, i18n.language)} ·{" "}
-                      {t("printRecord.copyCount", { count: record.quantity })}
-                    </Typography>
-                    {(record.printer || record.filament) && (
-                      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ color: "text.secondary" }}>
-                        {record.printer && <Typography variant="caption">{record.printer}</Typography>}
-                        {record.printer && record.filament && <Typography variant="caption">·</Typography>}
-                        {record.filamentColor && <Swatch color={record.filamentColor} size={10} />}
-                        {record.filament && <Typography variant="caption">{record.filament}</Typography>}
-                      </Stack>
-                    )}
-                    {record.notes && (
-                      <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                        {record.notes}
-                      </Typography>
-                    )}
-                  </Box>
+                  <RecordSummary record={record} />
                   <Tooltip title={t("printRecord.editOne")}>
                     <span>
                       <IconButton
