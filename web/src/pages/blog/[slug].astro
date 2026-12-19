@@ -5,9 +5,10 @@ import Comments from "../../components/Comments.astro";
 import VideoPoster from "../../components/VideoPoster.astro";
 import { LINKS } from "../../lib/site.mjs";
 import { formatDate, url } from "../../lib/url";
+import { isVisiblePost } from "../../lib/posts.mjs";
 
 export async function getStaticPaths() {
-  const posts = await getCollection("blog", ({ data }) => !data.draft);
+  const posts = await getCollection("blog", isVisiblePost);
   return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
 }
 

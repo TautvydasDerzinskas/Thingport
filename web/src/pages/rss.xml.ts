@@ -3,9 +3,10 @@ import type { APIContext } from "astro";
 import { getCollection } from "astro:content";
 import { SITE_NAME } from "../lib/site.mjs";
 import { url } from "../lib/url";
+import { isVisiblePost } from "../lib/posts.mjs";
 
 export async function GET(context: APIContext) {
-  const posts = (await getCollection("blog", ({ data }) => !data.draft)).sort(
+  const posts = (await getCollection("blog", isVisiblePost)).sort(
     (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
   );
   return rss({
