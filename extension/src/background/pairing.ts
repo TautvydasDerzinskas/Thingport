@@ -2,6 +2,9 @@
 // Grab opens Thingport's approval page with the hash of a secret it keeps; once the user approves, the page puts a
 // code in its #fragment. Grab sees that on the tab (it has the instance's host permission), trades the code and
 // the secret for a connection token, and closes the tab. The code is worthless without the secret.
+//
+// Chrome, Edge and Firefox report the fragment through tabs.onUpdated. Safari doesn't (27.2 sends no update for a
+// fragment-only change), so while a pairing waits Grab also looks at the tab itself (watchPendingPairing).
 
 import type { LoginResult } from "../shared/api";
 import {
@@ -23,6 +26,13 @@ let rerunRequested = false;
 let rerunRetries = false;
 const claimingTabs = new Set<number>();
 
+// Looks at the approval tab every WATCH_MS while the background is awake, and on the alarm once the browser stops
+// it. A page that doesn't answer the script reading its address (still navigating, say) is given READ_TIMEOUT_MS.
+export const PAIRING_ALARM = "pairing-watch";
+const WATCH_MS = 2000;
+const READ_TIMEOUT_MS = 3000;
+let watchTimer: ReturnType<typeof setTimeout> | undefined;
+
 function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -31,8 +41,7 @@ function base64url(bytes: Uint8Array): string {
 }
 
 /** e.g. "Chrome on macOS", so the user can tell their browsers apart in Thingport. */
-function browserName(): string {
-  const ua = navigator.userAgent;
+export function browserName(ua = navigator.userAgent): string {
   const browser = /Edg\//.test(ua)
     ? "Edge"
     : /Firefox\//.test(ua)
@@ -41,7 +50,10 @@ function browserName(): string {
         ? "Opera"
         : /Chrome\//.test(ua)
           ? "Chrome"
-          : "Browser";
+          : // Every Chromium browser's agent says Safari too, so only once those are ruled out.
+            /Safari\//.test(ua)
+            ? "Safari"
+            : "Browser";
   const os = /Mac OS X|Macintosh/.test(ua)
     ? "macOS"
     : /Windows/.test(ua)
@@ -77,6 +89,7 @@ export async function startPairing(rawInstanceUrl: string): Promise<null> {
     await chrome.tabs.remove(tab.id).catch(() => undefined);
     throw error;
   }
+  void watchPendingPairing();
   return null;
 }
 
@@ -223,4 +236,51 @@ async function forgetPairing(pending: PendingPairing): Promise<void> {
 export async function onPairingTabClosed(tabId: number): Promise<void> {
   const { pendingPairing: pending } = await getStoredConfig();
   if (pending?.tabId === tabId) await chrome.storage.local.remove(STORAGE_KEYS.pendingPairing);
+}
+
+/** Looks at a waiting pairing's tab, for browsers that don't report its #fragment (Safari), and keeps looking until
+ *  the pairing ends: run on each wake of the background, then by its own timer and PAIRING_ALARM. Where the browser
+ *  does report it, onPairingTabUrl's guard keeps the code claimed once. */
+export async function watchPendingPairing(): Promise<void> {
+  clearTimeout(watchTimer);
+  watchTimer = undefined;
+  const { pendingPairing: pending } = await getStoredConfig();
+  if (!pairingFresh(pending)) {
+    await chrome.alarms.clear(PAIRING_ALARM);
+    return;
+  }
+  // Created again on every look, so it fires only once the timer has stopped with the background.
+  await chrome.alarms.create(PAIRING_ALARM, { periodInMinutes: 0.5 });
+  const url = await approvalTabUrl(pending);
+  if (url) await onPairingTabUrl(pending.tabId, url);
+  // One timer however many looks ran at once.
+  watchTimer ??= setTimeout(() => void watchPendingPairing().catch(() => undefined), WATCH_MS);
+}
+
+/** The approval tab's address, #fragment included. Safari may report it without the fragment, or not at all, so then
+ *  the page is asked, and answers only if it is the instance's approval page: no other page's address is read
+ *  (PRIVACY.md). A tab the browser says is on another site, which a stale tab id may point at, isn't asked. */
+async function approvalTabUrl({ tabId, instanceUrl }: PendingPairing): Promise<string | undefined> {
+  const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+  if (tab?.status !== "complete") return undefined;
+  const origin = new URL(instanceUrl).origin;
+  if (tab.url && new URL(tab.url).origin !== origin) return undefined;
+  if (tab.url?.includes("#")) return tab.url;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const [read] = await Promise.race([
+      chrome.scripting.executeScript({
+        target: { tabId },
+        func: (instanceOrigin: string) =>
+          location.origin === instanceOrigin && location.pathname === "/connect-grab" ? location.href : null,
+        args: [origin],
+      }),
+      new Promise<never>((_, reject) => (timeout = setTimeout(() => reject(new Error("no answer")), READ_TIMEOUT_MS))),
+    ]);
+    return typeof read?.result === "string" ? read.result : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
