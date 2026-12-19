@@ -6,6 +6,7 @@ import Icon from "../components/Icon.astro";
 import { communityItems } from "../lib/community";
 import { LINKS, PROVIDER_NAMES, SITE_NAME } from "../lib/site.mjs";
 import { formatDate, url } from "../lib/url";
+import { isVisiblePost } from "../lib/posts.mjs";
 import grabCollection from "../../../extension/docs/screenshots/collection-makerworld.jpg";
 import grabCollectionDark from "../../../extension/docs/screenshots/collection-makerworld-dark.jpg";
 import models from "../../../frontend/src/assets/screenshots/light/04_models.png";
@@ -120,7 +121,7 @@ const OWN_TOOL_SHOTS = [
   { light: toolWindow, dark: toolWindowDark, caption: "Every tool opens in a window of its own" },
 ];
 
-const posts = (await getCollection("blog", ({ data }) => !data.draft))
+const posts = (await getCollection("blog", isVisiblePost))
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
   .slice(0, 3);
 
