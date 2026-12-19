@@ -45,6 +45,12 @@
 - name: roadmap
   color: d64a00
   description: Planned to implement task/feature
+- name: harness-test
+  color: f1c674
+  description: Issues the Harness may take in and work on
+- name: harness
+  color: 5319e7
+  description: Pull requests opened by the Harness
 # A label per provider, which .github/workflows/issue-provider-label.yml puts on issues by their bug form's answer.
 # providers:labels
 # Written by scripts/sync-providers.mjs from providers/: change it there.
