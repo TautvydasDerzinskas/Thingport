@@ -622,6 +622,7 @@
       "noResults": "Aucun résultat pour « {{query}} ».",
       "sectionModels": "Modèles",
       "sectionShared": "Partagé avec vous",
+      "sectionPartners": "Des partenaires",
       "seeAllShared": "Voir tous les modèles partagés correspondant à « {{query}} » dans Explorer",
       "seeAllModels": "Voir tous les modèles correspondant à « {{query}} »",
       "resultsTitle": "« {{query}} »",

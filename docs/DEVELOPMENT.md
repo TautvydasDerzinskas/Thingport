@@ -462,6 +462,10 @@ version inside it: one that names another is never shown. Then replace the file'
 - `images` are relative to the file (put them in `release-notes/screenshots/`, named after the version) or full
   `https://` URLs; up to six per item. Crop them to the control being shown rather than the whole page; WebP keeps them
   small. Everything but `type` and `title` is optional.
+- `decor` dresses the dialog's header for the season: `winter` drifts snow onto a bank along its lower edge. A blog
+  post takes the same `decor` in its frontmatter. Leave it out the rest of the year; a value the backend doesn't draw
+  is ignored. To put the same snow into the pictures, take them with `release-shots.mjs --decor winter`, or decorate
+  ones already taken from clean copies with `regression/shot-decor.mjs`.
 - Limits: `title` 200 characters, `summary` and `description` 2000, `code` 1000, and 100 `contributors`. One item
   past a limit fails the whole file, which then falls back to the changelog, so check the longest one-line fixes.
 - A file that doesn't parse falls back to the changelog, as does one naming a version outside the running

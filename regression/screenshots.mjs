@@ -902,7 +902,9 @@ const SHOTS = [
     run: async (page, ctx) => {
       await openStudioPlates(page, ctx.studioPlatesDesign);
       await page.getByRole("button", { name: "Edit design" }).click();
-      await page.getByRole("tab", { name: "Print" }).click();
+      // Print is a panel of its own on a rail; a fresh browser has the default layout, Print folded.
+      const show = page.getByRole("button", { name: "Show Print" });
+      if (await show.isVisible().catch(() => false)) await show.click();
       await page.getByRole("button", { name: "Suggest with AI" }).waitFor();
     },
   },
@@ -952,6 +954,27 @@ const SHOTS = [
       await dialog.getByRole("button", { name: /^Add \d+ pictures?$/ }).waitFor();
       // Each picture is rendered on the page, on its own surface.
       await page.waitForTimeout(10000);
+    },
+  },
+  {
+    name: "65_admin_storage_browser",
+    run: async (page) => {
+      await open(page, "/admin-storage");
+      await page.getByRole("button", { name: "Browse files" }).first().click();
+      // Its folder tree and the list beside it, the biggest folders first, each split by kind: one level down, as the
+      // top holds only a folder per person.
+      await page.getByPlaceholder("Search all storage").waitFor();
+      await page
+        .getByRole("dialog")
+        .getByText(/^\d[\d,]* files ·/)
+        .first()
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByText(/^\d[\d,]* files ·/)
+        .nth(3)
+        .waitFor({ timeout: 15000 });
+      await settle(page, 1500);
     },
   },
   {

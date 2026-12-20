@@ -24,6 +24,8 @@ The filter button at the top of the Models page, after the sort order, narrows t
 
 - **Generative models** shows only the models that came with the script they were generated from, which you can
   [customise and generate again](supporting-files.md#models-you-can-generate-again).
+- **Printed** shows **All** models, only the **Printed** ones (those with a [print record](../guides/tools.md#record-a-completed-print)),
+  or only those **Not printed** yet.
 - **Sources** has a chip for every site your library has models from, with its logo and how many, and **Thingport** for
   the ones you added yourself. Click a chip to hide that site's models, and again to bring them back; **All sites**
   shows every one again.
@@ -92,8 +94,8 @@ both, and the dialog says how many were skipped.
 ## Search
 
 The search bar at the top (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd>) searches model names, tags, notes and
-authors, plus collections and tags, as you type. Model lists can be sorted by relevance, newest, popularity,
-downloads or name. Name goes by the title on the card, with numbers in order: Cable 2 comes before Cable 10. Click the
+authors, plus collections and tags, as you type, and the models people share under **Shared with you**. Model lists
+can be sorted by relevance, newest, popularity or name. Name goes by the title on the card, with numbers in order: Cable 2 comes before Cable 10. Click the
 chosen sort again to flip it, and its label says which way the list runs: **Newest** becomes **Oldest**, **Name**
 becomes **Name (Z–A)**.
 

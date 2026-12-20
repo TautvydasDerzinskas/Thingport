@@ -54,8 +54,9 @@ jobs:
   build:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Up to 40 minutes for each of the other two, then the build.
-    timeout-minutes: 100
+    # Up to 90 minutes for the backend's run: on develop its tests alone take 30 to 40 minutes, then its build about 10.
+    # Up to 45 more for the frontend's, which is done by then unless only it ran. Then this build.
+    timeout-minutes: 160
     permissions:
       actions: read # the other two's runs
       contents: read
@@ -74,12 +75,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB: ${{ github.ref == 'refs/heads/main' && 'build / publish' || 'build / build' }}
-        run: node .github/scripts/wait-for-job.mjs backend-image.yml "$JOB" 40
+        run: node .github/scripts/wait-for-job.mjs backend-image.yml "$JOB" 90
 
       - name: Wait for the frontend's image
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/wait-for-job.mjs frontend-image.yml "build / publish" 40
+        run: node .github/scripts/wait-for-job.mjs frontend-image.yml "build / publish" 45
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3

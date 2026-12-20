@@ -600,6 +600,7 @@
       "noResults": "Keine Ergebnisse für „{{query}}“.",
       "sectionModels": "Modelle",
       "sectionShared": "Mit dir geteilt",
+      "sectionPartners": "Von Partnern",
       "seeAllShared": "Alle geteilten Modelle zu „{{query}}“ in Entdecken ansehen",
       "seeAllModels": "Alle Modelle zu „{{query}}“ anzeigen",
       "resultsTitle": "„{{query}}“",

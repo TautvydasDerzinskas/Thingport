@@ -1712,6 +1712,7 @@
       "noResults": "Няма вынікаў для «{{query}}».",
       "sectionModels": "Мадэлі",
       "sectionShared": "Даступна вам",
+      "sectionPartners": "Ад партнёраў",
       "seeAllShared": "Усе агульныя мадэлі па запыце «{{query}}» у «Агляде»",
       "seeAllModels": "Паказаць усе мадэлі па запыце «{{query}}»",
       "resultsTitle": "«{{query}}»",
