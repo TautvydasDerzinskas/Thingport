@@ -121,8 +121,8 @@ describe("GET /explore/search", () => {
     const strangers = await search(stranger, `?q=${word}&kind=collections`);
     expect(strangers.body.items.map((item: { id: string }) => item.id)).toEqual([publicCollection]);
     const viewers = await search(viewer, `?q=${word}&kind=collections`);
-    expect(viewers.body.items.map((item: { id: string }) => item.id).sort()).toEqual(
-      [publicCollection, sharedCollection].sort(),
+    expect(viewers.body.items.map((item: { id: string }) => item.id).toSorted()).toEqual(
+      [publicCollection, sharedCollection].toSorted(),
     );
     expect(viewers.body.total).toBe(2);
   });
