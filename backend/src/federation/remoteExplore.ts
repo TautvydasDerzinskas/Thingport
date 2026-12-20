@@ -241,7 +241,8 @@ export async function remoteSearch(
   offset: number,
 ): Promise<{ models: RemoteModelCardOut[]; collections: RemoteCollectionCardOut[]; total: number }> {
   const peer: Prisma.PeerWhereInput = peerId ? { ...ACTIVE, id: peerId } : ACTIVE;
-  const needle = rawQuery.trim();
+  // Prisma passes `contains` to ILIKE unescaped, so `_` and `%` in what was typed would act as wildcards.
+  const needle = rawQuery.trim().replace(/[\\%_]/g, "\\$&");
   if (kind === "models") {
     const where: Prisma.RemoteModelWhereInput = {
       peer,

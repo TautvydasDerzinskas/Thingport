@@ -429,6 +429,26 @@ describe("Explore with partners", () => {
     }
   });
 
+  it("treats _ and % in a search as plain characters", async () => {
+    const make = (slug: string, title: string) =>
+      prisma.remoteModel.create({
+        data: { peerId, personId, apId: `${PARTNER}/api/ap/models/${slug}`, title, images: [], limited: false },
+      });
+    const boxed = await make("gear-box", "gear_box");
+    const joined = await make("gearbox", "gearbox");
+    try {
+      const ids = async (q: string) =>
+        (await request(app).get(`/api/explore/search?q=${q}&kind=models`).set(auth(viewer))).body.elsewhere.items.map(
+          (item: { id: string }) => item.id,
+        );
+      expect(await ids("gear_")).toEqual([boxed.id]);
+      expect(await ids("gear%25")).toEqual([]);
+      expect((await ids("gear")).sort()).toEqual([boxed.id, joined.id].sort());
+    } finally {
+      await prisma.remoteModel.deleteMany({ where: { id: { in: [boxed.id, joined.id] } } });
+    }
+  });
+
   it("opens a partner's person, model and collection", async () => {
     const person = await request(app).get(`/api/explore/elsewhere/person/${personId}`).set(auth(viewer));
     expect(person.body.person).toMatchObject({
