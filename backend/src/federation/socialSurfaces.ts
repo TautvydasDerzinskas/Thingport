@@ -16,6 +16,10 @@ export const SOCIAL_SURFACES: Record<string, FederationPlan> = {
     kind: "federates",
     how: "Partners' people, public collections and models beside these, from the index of their directories (remoteIndex.ts)",
   },
+  "GET /explore/search": {
+    kind: "federates",
+    how: "This instance's shared models and collections ranked by their search vector; partners' from the index, matched on title or name and description",
+  },
   "GET /explore/user/:id": {
     kind: "federates",
     how: "This instance's people; a partner's open at /explore/elsewhere/person/:id, read from their Person",

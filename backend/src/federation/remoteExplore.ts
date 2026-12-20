@@ -230,6 +230,64 @@ export async function remoteOverview(peerId: string | null, viewerId: string): P
   };
 }
 
+/** A page of what partners (`peerId`'s, or every connected partner's) share that `rawQuery` is in the title or name or
+ *  the description of, newest first: models shared openly, or collections shared openly or with `viewerId`. */
+export async function remoteSearch(
+  kind: "models" | "collections",
+  peerId: string | null,
+  viewerId: string,
+  rawQuery: string,
+  limit: number,
+  offset: number,
+): Promise<{ models: RemoteModelCardOut[]; collections: RemoteCollectionCardOut[]; total: number }> {
+  const peer: Prisma.PeerWhereInput = peerId ? { ...ACTIVE, id: peerId } : ACTIVE;
+  const needle = rawQuery.trim();
+  if (kind === "models") {
+    const where: Prisma.RemoteModelWhereInput = {
+      peer,
+      limited: false,
+      OR: [
+        { title: { contains: needle, mode: "insensitive" } },
+        { description: { contains: needle, mode: "insensitive" } },
+      ],
+    };
+    const [rows, total] = await Promise.all([
+      prisma.remoteModel.findMany({
+        where,
+        orderBy: [{ sharedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
+        take: limit,
+        skip: offset,
+        include: { peer: true, person: true },
+      }),
+      prisma.remoteModel.count({ where }),
+    ]);
+    return { models: rows.map(modelCardOut), collections: [], total };
+  }
+  const where: Prisma.RemoteCollectionWhereInput = {
+    peer,
+    OR: [{ limited: false }, { viewers: { some: { userId: viewerId } } }],
+    AND: [
+      {
+        OR: [
+          { name: { contains: needle, mode: "insensitive" } },
+          { description: { contains: needle, mode: "insensitive" } },
+        ],
+      },
+    ],
+  };
+  const [rows, total] = await Promise.all([
+    prisma.remoteCollection.findMany({
+      where,
+      orderBy: [{ updatedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
+      take: limit,
+      skip: offset,
+      include: { peer: true, person: true },
+    }),
+    prisma.remoteCollection.count({ where }),
+  ]);
+  return { models: [], collections: await collectionCardsOut(rows), total };
+}
+
 /** Whether `viewerId` may open a partner's collection: one public there, or shared with them. */
 async function canSeeCollection(row: { id: string; limited: boolean }, viewerId: string): Promise<boolean> {
   if (!row.limited) return true;

@@ -378,6 +378,57 @@ describe("Explore with partners", () => {
     expect(there.body.elsewhere.people).toHaveLength(1);
   });
 
+  it("searches partners' models and collections beside this instance's", async () => {
+    const models = await request(app).get("/api/explore/search?q=gridfinity&kind=models").set(auth(viewer));
+    expect(models.body.elsewhere.total).toBe(1);
+    expect(models.body.elsewhere.items.map((item: { id: string }) => item.id)).toEqual([modelId]);
+    // By description too.
+    const byDescription = await request(app).get("/api/explore/search?q=supports&kind=models").set(auth(viewer));
+    expect(byDescription.body.elsewhere.items.map((item: { id: string }) => item.id)).toEqual([modelId]);
+    const collections = await request(app).get("/api/explore/search?q=tool&kind=collections").set(auth(viewer));
+    expect(collections.body.elsewhere.items.map((item: { id: string }) => item.id)).toEqual([remoteCollectionId]);
+    // The scope narrows it.
+    const here = await request(app).get("/api/explore/search?q=gridfinity&kind=models&scope=here").set(auth(viewer));
+    expect(here.body.elsewhere).toEqual({ items: [], total: 0 });
+    const there = await request(app).get(`/api/explore/search?q=gridfinity&scope=${peerId}`).set(auth(viewer));
+    expect(there.body.elsewhere.total).toBe(1);
+  });
+
+  it("searches only what a partner shares openly, or with the viewer", async () => {
+    const limitedModel = await prisma.remoteModel.create({
+      data: {
+        peerId,
+        personId,
+        apId: `${PARTNER}/api/ap/models/limited`,
+        title: "Gridfinity secret",
+        images: [],
+        limited: true,
+      },
+    });
+    const limited = await prisma.remoteCollection.create({
+      data: {
+        peerId,
+        personId,
+        apId: `${PARTNER}/api/ap/collections/limited`,
+        name: "Tool secret",
+        modelApIds: [],
+        limited: true,
+      },
+    });
+    try {
+      const models = await request(app).get("/api/explore/search?q=gridfinity&kind=models").set(auth(viewer));
+      expect(models.body.elsewhere.items.map((item: { id: string }) => item.id)).not.toContain(limitedModel.id);
+      const before = await request(app).get("/api/explore/search?q=tool&kind=collections").set(auth(viewer));
+      expect(before.body.elsewhere.items.map((item: { id: string }) => item.id)).not.toContain(limited.id);
+      await prisma.remoteCollectionViewer.create({ data: { collectionId: limited.id, userId: viewer.id } });
+      const after = await request(app).get("/api/explore/search?q=tool&kind=collections").set(auth(viewer));
+      expect(after.body.elsewhere.items.map((item: { id: string }) => item.id)).toContain(limited.id);
+    } finally {
+      await prisma.remoteModel.delete({ where: { id: limitedModel.id } });
+      await prisma.remoteCollection.delete({ where: { id: limited.id } });
+    }
+  });
+
   it("opens a partner's person, model and collection", async () => {
     const person = await request(app).get(`/api/explore/elsewhere/person/${personId}`).set(auth(viewer));
     expect(person.body.person).toMatchObject({
@@ -650,6 +701,8 @@ describe("Explore with partners", () => {
       const res = await request(app).get("/api/explore").set(auth(viewer));
       expect(res.body.elsewhere.people).toEqual([]);
       expect(res.body.instances).toEqual([]);
+      const found = await request(app).get("/api/explore/search?q=gridfinity").set(auth(viewer));
+      expect(found.body.elsewhere).toEqual({ items: [], total: 0 });
       expect((await request(app).get(`/api/explore/elsewhere/model/${modelId}`).set(auth(viewer))).status).toBe(404);
     } finally {
       await prisma.peer.update({ where: { id: peerId }, data: { status: "ACTIVE" } });
@@ -658,6 +711,8 @@ describe("Explore with partners", () => {
     try {
       const res = await request(app).get("/api/explore").set(auth(viewer));
       expect(res.body.elsewhere.people).toEqual([]);
+      const found = await request(app).get("/api/explore/search?q=gridfinity").set(auth(viewer));
+      expect(found.body.elsewhere).toEqual({ items: [], total: 0 });
       expect((await request(app).get(`/api/explore/elsewhere/person/${personId}`).set(auth(viewer))).status).toBe(404);
     } finally {
       await updateFederationSettings({ enabled: true });
