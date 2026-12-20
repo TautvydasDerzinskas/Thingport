@@ -19,8 +19,9 @@ if (!workflow || !(Number(minutes) > 0)) {
 }
 const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF_NAME, GH_TOKEN } = process.env;
 const deadline = Date.now() + Number(minutes) * 60_000;
-// GITHUB_TOKEN may make 1,000 API requests an hour for the repository, shared by every workflow.
-const POLL_MS = 15_000;
+// GITHUB_TOKEN may make 1,000 API requests an hour for the repository, shared by every workflow, and a wait can last
+// an hour and a half (app-image.yml on develop), with up to three waiting at once on main.
+const POLL_MS = 30_000;
 // How long no run for this commit is taken as "not yet created" before it means "not triggered".
 const NO_RUN_GRACE_MS = 2 * 60_000;
 

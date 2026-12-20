@@ -163,8 +163,9 @@ jobs:
     needs: build
     if: inputs.push && inputs.wait_for_workflow != ''
     runs-on: ubuntu-latest
-    # The wait gives up after 40 minutes, time for the other image's build or a re-run of it.
-    timeout-minutes: 45
+    # The wait gives up after 90 minutes, time for the other image's whole run (on develop its tests alone can take 40)
+    # or a re-run of it.
+    timeout-minutes: 95
     permissions:
       actions: read # the other workflow's run
       contents: read
@@ -190,7 +191,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ inputs.wait_for_workflow }}
           JOB: ${{ inputs.wait_for_job }}
-        run: node .github/scripts/wait-for-job.mjs "$WORKFLOW" "$JOB" 40
+        run: node .github/scripts/wait-for-job.mjs "$WORKFLOW" "$JOB" 90
 
       - name: Tag the image
         env:
