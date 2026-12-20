@@ -443,7 +443,7 @@ describe("Explore with partners", () => {
         );
       expect(await ids("gear_")).toEqual([boxed.id]);
       expect(await ids("gear%25")).toEqual([]);
-      expect((await ids("gear")).sort()).toEqual([boxed.id, joined.id].sort());
+      expect((await ids("gear")).toSorted()).toEqual([boxed.id, joined.id].toSorted());
     } finally {
       await prisma.remoteModel.deleteMany({ where: { id: { in: [boxed.id, joined.id] } } });
     }
