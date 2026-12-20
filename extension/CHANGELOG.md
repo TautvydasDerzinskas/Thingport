@@ -1,5 +1,18 @@
 # Thingport Grab changelog
 
+# [thingport-grab-v1.15.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.14.1...thingport-grab-v1.15.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **thingiverse:** download files again, and import NSFW things through Grab or your own sign-in ([#528](https://github.com/TautvydasDerzinskas/Thingport/issues/528)) ([15ccf8e](https://github.com/TautvydasDerzinskas/Thingport/commit/15ccf8e7659cedf520c7665ee9ce82f16a0df8a4)), closes [#470](https://github.com/TautvydasDerzinskas/Thingport/issues/470)
+
+
+### Features
+
+* Grab's Include supporting files switch, sent with each import to an instance that takes it ([#558](https://github.com/TautvydasDerzinskas/Thingport/issues/558)) ([692cd1e](https://github.com/TautvydasDerzinskas/Thingport/commit/692cd1ecb5673c6e8e4d59d591e350701a785b40))
+* MakerOnline's extras, signed by Grab within time limits, and restored through it ([#561](https://github.com/TautvydasDerzinskas/Thingport/issues/561)) ([6376b44](https://github.com/TautvydasDerzinskas/Thingport/commit/6376b44339f4b82461f8f23c51fb1840a23d1e51)), closes [#76](https://github.com/TautvydasDerzinskas/Thingport/issues/76)
+
 # [thingport-grab-v1.14.1](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-grab-v1.14.0...thingport-grab-v1.14.1) (2026-12-09)
 
 
