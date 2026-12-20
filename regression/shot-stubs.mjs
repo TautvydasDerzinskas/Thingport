@@ -125,3 +125,42 @@ const PARTNER_ROOMS = [
 export async function stubPartnerRooms(page) {
   await page.route(/\/api\/chats\/partner-rooms(\?.*)?$/, (route) => route.fulfill({ json: { rooms: PARTNER_ROOMS } }));
 }
+
+// A Christmas model's files as a MakerWorld import keeps them, for the 1.10.0 What's new pictures: a README, two guides
+// and the CAD source. With `missing`, the last two are gone from storage, and MakerWorld can give them back in its zip.
+export async function stubSiteFiles(page, id, { missing = false } = {}) {
+  const caps = (view) => ({ preview3d: false, openInSlicer: false, openInStudio: false, customize: false, view });
+  const file = (fileId, filename, folder, mime, size, kind, view, gone) => ({
+    id: fileId,
+    filename,
+    folder,
+    mime,
+    size,
+    url: `/print/${id}/files/${fileId}`,
+    content_kind: kind,
+    caps: caps(view),
+    ...(gone && missing && { missing: true, restore: "zip" }),
+  });
+  const files = [
+    file("shotreadme", "README.md", null, "text/markdown", 2140, "document", "markdown"),
+    file("shothang", "Hanging loops guide.pdf", "Instructions", "application/pdf", 1843200, "document", "pdf"),
+    file(
+      "shotpaint",
+      "Painting the snowflakes.pdf",
+      "Instructions",
+      "application/pdf",
+      3276800,
+      "document",
+      "pdf",
+      true,
+    ),
+    file("shotstep", "Snowflake ornaments.step", "Source", "application/octet-stream", 6291456, "cad", null, true),
+  ];
+  await page.route(new RegExp(`/api/print/${id}(/files)?(\\?.*)?$`), async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.supporting_files = files;
+    if ("supporting_file_count" in body) body.supporting_file_count = files.length;
+    await route.fulfill({ response: res, json: body });
+  });
+}

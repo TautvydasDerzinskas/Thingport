@@ -40,6 +40,7 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Repair models whose files are gone](features/storage.md#when-the-files-are-gone)**
 - **[Multi-user](features/multi-user.md)**
 - **[Social: collections shared with the people you pick or with everyone, public models, Explore, profiles and chats](features/social.md)**
+- **[Search Explore for the models and collections people share, here and on connected instances](features/social.md#explore)**
 - **[Connected instances: pair with other Thingport instances, even from a home network, and share public chat rooms](features/connected-instances.md)**
 - **[Single sign-on, beside email and password or instead of it](guides/single-sign-on.md)**
 - **[Administration](features/administration.md)**

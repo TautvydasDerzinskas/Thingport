@@ -256,7 +256,7 @@ model's page. An assistant can save it too when you ask.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../frontend/src/assets/screenshots/dark/61_studio_print_profile.png">
-  <img src="../../frontend/src/assets/screenshots/light/61_studio_print_profile.png" alt="Studio's Print tab: the Toy preset for Bambu Studio and a Bambu Lab P1S, with its settings by section" width="100%">
+  <img src="../../frontend/src/assets/screenshots/light/61_studio_print_profile.png" alt="Studio's Print panel: the Toy preset for Bambu Studio and a Bambu Lab P1S, with its settings by section" width="100%">
 </picture>
 
 The **Print** panel (the 3D printer icon on the rail, while editing) sets the design's print profile. **Choose a preset** offers

@@ -21,6 +21,11 @@ slicer projects do, uses it right away, and so does a G-code or binary G-code fi
 embedded: the card shows it centred, until the model has a picture of its own. For an STL, OBJ, STEP or glTF file, Thingport renders a thumbnail the first time
 the model is shown.
 
+A 3MF saved by Bambu Studio, OrcaSlicer and the other Bambu-family slicers, PrusaSlicer or Cura shows its slicer
+settings on the model's page, as a print profile: the printer, nozzle, layers, infill, walls and supports, and, from a
+Bambu-family project sliced before it was saved, its plates, print time and filament. PrusaSlicer and Cura projects don't
+keep slice results, so they show no time or filament.
+
 No photos of the print yet? **Generate** under Pictures in the edit dialog renders the model on photo-scanned surfaces
 (oak, walnut, plywood, a workbench, a leather pad, a wool mat or a plain studio floor), lit like a real room. Each
 picture gets its own angle and background, and a model without colours of its own can be shown in a filament colour.

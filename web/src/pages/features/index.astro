@@ -5,8 +5,6 @@ import FeatureJump from "../../components/FeatureJump.astro";
 import FeatureSections, { type FeatureSection } from "../../components/FeatureSections.astro";
 import { LINKS, PROVIDER_NAMES } from "../../lib/site.mjs";
 import { url } from "../../lib/url";
-import models from "../../../../frontend/src/assets/screenshots/light/04_models.png";
-import modelsDark from "../../../../frontend/src/assets/screenshots/dark/04_models.png";
 import preview3d from "../../../../frontend/src/assets/screenshots/light/07_model_3d_preview.png";
 import preview3dDark from "../../../../frontend/src/assets/screenshots/dark/07_model_3d_preview.png";
 import customize from "../../../../frontend/src/assets/screenshots/light/35_model_customize.png";
@@ -29,6 +27,8 @@ import profile from "../../../../frontend/src/assets/screenshots/light/14_profil
 import profileDark from "../../../../frontend/src/assets/screenshots/dark/14_profile.png";
 import toolWindow from "../../../../frontend/src/assets/screenshots/light/32_tool_window.png";
 import toolWindowDark from "../../../../frontend/src/assets/screenshots/dark/32_tool_window.png";
+import storageBrowser from "../../../../frontend/src/assets/screenshots/light/65_admin_storage_browser.png";
+import storageBrowserDark from "../../../../frontend/src/assets/screenshots/dark/65_admin_storage_browser.png";
 import adminOverview from "../../../../frontend/src/assets/screenshots/light/16_admin_overview.png";
 import adminOverviewDark from "../../../../frontend/src/assets/screenshots/dark/16_admin_overview.png";
 import grabMakerworld from "../../../../extension/docs/screenshots/panel-makerworld.jpg";
@@ -186,7 +186,8 @@ const SECTIONS: FeatureSection[] = [
       "How far it gets is down to the model: Claude and other frontier models take a paragraph to a finished, printable part, and a small local model manages simple ones.",
       "Or build it yourself: sketches, extrudes, fillets, holes, shells, threads, patterns and text, in a list of features that stays editable, and splits with pins and sockets, plus a fit test to find the clearance your printer needs.",
       "Give a design a print profile, from a preset such as Strong, Outdoor or Vase, with the settings your slicer reads. It travels in every 3MF the design is saved or opened as.",
-      "Group plates into several print profiles, each its own 3MF with its own settings, put plates in the order you want and hide the ones you don't, and float the Parameters panel over the view as you try values.",
+      "Group plates into several print profiles, each its own 3MF with its own settings, and put plates in the order you want and hide the ones you don't.",
+      "Arrange Studio around your screen: put each side panel on the left, the right or the bottom, pin it there or let it open over the view, or float it as a window, as the Parameters panel over the design while you try values.",
       "Open it straight in your slicer with your printer picked, export a 3MF or an STL per plate, or save it to your library as a model, or as one more print profile of a model you have.",
       "An assistant connected over MCP gets the same tools, and you watch its changes appear on the page.",
     ],
@@ -351,15 +352,15 @@ const SECTIONS: FeatureSection[] = [
       "Choose the folder layout, for example category / model / file. Change it later and existing files are moved to match in the background.",
       "Renaming a model renames its file too, so the folders stay readable.",
       "See what takes the disk, from model files and 3D previews to photos and slicer copies, and Free up space clears what nothing needs: old previews, slicer copies and, if you choose, extra photos or the supporting files of the kinds you pick.",
-      "Each model's pictures and 3D previews sit in a folder beside its files, so they move and go with it. Browse and search the storage folder from the browser, with each folder's size by kind.",
+      "Each model's pictures and 3D previews sit in a folder beside its files, so they move and go with it. Browse and search the storage folder from the browser, with each folder's size by kind, and download, restore or delete a file from its menu.",
       "Back up the storage folder with whatever tool you already use.",
       "A model with a licence gets a LICENSE.txt beside its files, saying what it allows and how to credit it, unless an admin turns them off, and every ZIP download carries one either way.",
-      "If models lose their files, say after a move without the storage volume, Thingport offers to fetch them again from their sites, keeping names, tags and collections, or to delete those models.",
+      "If models lose their files, say after a move without the storage volume, Thingport offers to fetch them again from their sites, keeping names, tags and collections, or to delete those models. A supporting file that goes missing comes back from its site too.",
     ],
     link: { label: "Plain files on your disk", href: url("docs/features/storage/") },
-    image: models,
-    dark: modelsDark,
-    alt: "The Thingport model library",
+    image: storageBrowser,
+    dark: storageBrowserDark,
+    alt: "Browse files: the storage folder tree with each folder's size, and the biggest folders listed beside it, each split by kind",
   },
   {
     id: "team",

@@ -72,7 +72,7 @@ system's. Click a screenshot to open it full size.
   </tr>
   <tr>
     <td width="33%"><a href="../frontend/src/assets/screenshots/light/60_studio_plates.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/60_studio_plates.png"><img src="../frontend/src/assets/screenshots/light/60_studio_plates.png" width="100%" alt="Studio with a 3MF opened in it: the penguin's parts in their colours on one plate, the connectors on another"></picture></a><br><sub><b>Studio — Plates and Colours</b></sub></td>
-    <td width="33%"><a href="../frontend/src/assets/screenshots/light/61_studio_print_profile.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/61_studio_print_profile.png"><img src="../frontend/src/assets/screenshots/light/61_studio_print_profile.png" width="100%" alt="Studio's Print tab: the Toy preset for Bambu Studio and a Bambu Lab P1S, with its settings by section"></picture></a><br><sub><b>Studio — Print Profile</b></sub></td>
+    <td width="33%"><a href="../frontend/src/assets/screenshots/light/61_studio_print_profile.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/61_studio_print_profile.png"><img src="../frontend/src/assets/screenshots/light/61_studio_print_profile.png" width="100%" alt="Studio's Print panel: the Toy preset for Bambu Studio and a Bambu Lab P1S, with its settings by section"></picture></a><br><sub><b>Studio — Print Profile</b></sub></td>
   </tr>
 </table>
 
@@ -117,6 +117,7 @@ system's. Click a screenshot to open it full size.
   <tr>
     <td width="33%"><a href="../frontend/src/assets/screenshots/light/53_admin_social.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/53_admin_social.png"><img src="../frontend/src/assets/screenshots/light/53_admin_social.png" width="100%" alt="Administration, Social: social features, chats and connected instances, each with its switch"></picture></a><br><sub><b>Administration — Social</b></sub></td>
     <td width="33%"><a href="../frontend/src/assets/screenshots/light/54_admin_migrate.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/54_admin_migrate.png"><img src="../frontend/src/assets/screenshots/light/54_admin_migrate.png" width="100%" alt="The Migrate page: from Manyfold or another Thingport instance, and a token for moving away"></picture></a><br><sub><b>Administration — Migrate</b></sub></td>
+    <td width="33%"><a href="../frontend/src/assets/screenshots/light/65_admin_storage_browser.png" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="../frontend/src/assets/screenshots/dark/65_admin_storage_browser.png"><img src="../frontend/src/assets/screenshots/light/65_admin_storage_browser.png" width="100%" alt="Browse files: the storage folder tree with each folder's size, and the biggest folders listed beside it, each split by kind"></picture></a><br><sub><b>Administration — Browse Files</b></sub></td>
   </tr>
 </table>
 
