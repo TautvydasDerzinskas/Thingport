@@ -77,9 +77,9 @@ import { matchSystemCollections } from "./systemCollections";
 import { matchPages, pagesFor, SEARCH_PAGES, type PageId, type SearchPage } from "./pages";
 import { addRecent, readRecents, RECENTS_SHOWN, type RecentEntry, type RecentKind } from "./recents";
 import { ListRowSkeletons } from "../../ListSkeleton";
+import { emptyState, isSearchQuery, MIN_QUERY_LENGTH } from "./status";
 import { PROVIDER_IDS } from "../../../providers/index.generated";
 
-const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 250;
 // Other people's shared models listed in the search box; the rest are one click away on Explore.
 const SHARED_RESULT_LIMIT = 4;
@@ -208,6 +208,7 @@ export default function GlobalSearch({
   const [error, setError] = useState<string | null>(null);
   // Other people's shared models matching the query, from Explore: null until found, or when Explore says no.
   const [shared, setShared] = useState<{ models: Print[]; total: number } | null>(null);
+  const [sharedLoading, setSharedLoading] = useState(false);
   // A page that no longer exists is dropped.
   const [recents, setRecents] = useState<RecentEntry[]>(() =>
     readRecents().filter((entry) => entry.kind !== "page" || pageFor(entry)),
@@ -305,7 +306,7 @@ export default function GlobalSearch({
   }, [open]);
 
   useEffect(() => {
-    if (debouncedQuery.length < MIN_QUERY_LENGTH || isBangQuery(debouncedQuery)) {
+    if (!isSearchQuery(debouncedQuery)) {
       setResult(null);
       setLoading(false);
       setError(null);
@@ -338,19 +339,26 @@ export default function GlobalSearch({
 
   // What others share, beside the library's results: only while Explore is on, and quietly nothing if it can't say.
   useEffect(() => {
-    if (!explore || debouncedQuery.length < MIN_QUERY_LENGTH || isBangQuery(debouncedQuery)) {
+    if (!explore || !isSearchQuery(debouncedQuery)) {
       setShared(null);
+      setSharedLoading(false);
       return;
     }
     let cancelled = false;
-    socialApi.search({ q: debouncedQuery, kind: "models", scope: "here", limit: SHARED_RESULT_LIMIT, offset: 0 }).then(
-      (data) => {
-        if (!cancelled) setShared({ models: data.items, total: data.total });
-      },
-      () => {
-        if (!cancelled) setShared(null);
-      },
-    );
+    setSharedLoading(true);
+    socialApi
+      .search({ q: debouncedQuery, kind: "models", scope: "here", limit: SHARED_RESULT_LIMIT, offset: 0 })
+      .then(
+        (data) => {
+          if (!cancelled) setShared({ models: data.items, total: data.total });
+        },
+        () => {
+          if (!cancelled) setShared(null);
+        },
+      )
+      .finally(() => {
+        if (!cancelled) setSharedLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -572,6 +580,38 @@ export default function GlobalSearch({
           )
         : [];
     let sharedSection: Section | null = null;
+    // Shown whether or not the library search answered: one failing doesn't hide the other's matches.
+    if (shared?.models.length && isSearchQuery(trimmedQuery)) {
+      const openShared = (path: string) => () => {
+        finish();
+        navigate(path);
+      };
+      const sharedItems: Item[] = shared.models.map((print) => ({
+        key: `shared:${print.id}`,
+        title: print.title || print.name,
+        subtitle: print.owner?.display_name,
+        accessory: kindLabel("model"),
+        icon: KIND_ICONS.model,
+        thumbUrl: print.thumb_url ? printsApi.fileUrl(print.thumb_url) : null,
+        actionLabel: t("app:search.open"),
+        run: openShared(`/models/${print.id}`),
+        path: `/models/${print.id}`,
+      }));
+      if (shared.total > shared.models.length) {
+        // Kept out of recents: it's the query, not a place.
+        const path = `/explore?${new URLSearchParams({ find: trimmedQuery })}`;
+        sharedItems.push({
+          key: "more:shared",
+          title: t("app:search.seeAllShared", { query: trimmedQuery }),
+          accessory: "",
+          icon: <ArrowForwardIcon />,
+          actionLabel: t("app:search.open"),
+          run: openShared(path),
+          path,
+        });
+      }
+      sharedSection = { id: "shared", label: t("app:search.sectionShared"), items: sharedItems };
+    }
     // Kept from the previous query while the next one loads, so the list doesn't flicker as you type.
     if (result && trimmedQuery.length >= MIN_QUERY_LENGTH) {
       const models = result.models.map((print) =>
@@ -630,47 +670,16 @@ export default function GlobalSearch({
           path,
         });
       }
-      if (shared?.models.length) {
-        const openShared = (path: string) => () => {
-          finish();
-          navigate(path);
-        };
-        const sharedItems: Item[] = shared.models.map((print) => ({
-          key: `shared:${print.id}`,
-          title: print.title || print.name,
-          subtitle: print.owner?.display_name,
-          accessory: kindLabel("model"),
-          icon: KIND_ICONS.model,
-          thumbUrl: print.thumb_url ? printsApi.fileUrl(print.thumb_url) : null,
-          actionLabel: t("app:search.open"),
-          run: openShared(`/models/${print.id}`),
-          path: `/models/${print.id}`,
-        }));
-        if (shared.total > shared.models.length) {
-          // Kept out of recents: it's the query, not a place.
-          const path = `/explore?${new URLSearchParams({ find: trimmedQuery })}`;
-          sharedItems.push({
-            key: "more:shared",
-            title: t("app:search.seeAllShared", { query: trimmedQuery }),
-            accessory: "",
-            icon: <ArrowForwardIcon />,
-            actionLabel: t("app:search.open"),
-            run: openShared(path),
-            path,
-          });
-        }
-        sharedSection = { id: "shared", label: t("app:search.sectionShared"), items: sharedItems };
-      }
       if (models.length) sections.push({ id: "models", label: t("app:search.sectionModels"), items: models });
       if (collections.length) {
         sections.push({ id: "collections", label: t("app:search.sectionCollections"), items: collections });
       }
       if (tags.length) sections.push({ id: "tags", label: t("app:search.sectionTags"), items: tags });
-      // After the library's own results: those come first.
-      if (sharedSection) sections.push(sharedSection);
     } else if (systemCollections.length) {
       sections.push({ id: "collections", label: t("app:search.sectionCollections"), items: systemCollections });
     }
+    // After the library's own results: those come first.
+    if (sharedSection) sections.push(sharedSection);
     const pageLabels = Object.fromEntries(SEARCH_PAGES.map((page) => [page.id, t(page.labelKey)])) as Record<
       PageId,
       string
@@ -848,7 +857,6 @@ export default function GlobalSearch({
   }, [open]);
 
   // The panel stays open while focused; with no rows it says why.
-  const searchPending = trimmedQuery !== debouncedQuery || loading;
   let emptyText: string | null = null;
   let searching = false;
   if (bang) {
@@ -856,8 +864,14 @@ export default function GlobalSearch({
   } else if (error) {
     emptyText = error;
   } else if (!flatItems.length && trimmedQuery) {
-    if (trimmedQuery.length < MIN_QUERY_LENGTH) emptyText = t("app:search.keepTyping");
-    else if (searchPending) searching = true;
+    const state = emptyState({
+      query: trimmedQuery,
+      typing: trimmedQuery !== debouncedQuery,
+      libraryLoading: loading,
+      sharedLoading,
+    });
+    if (state === "keepTyping") emptyText = t("app:search.keepTyping");
+    else if (state === "searching") searching = true;
     else emptyText = t("app:search.noResults", { query: trimmedQuery });
   }
   const panelOpen = open;
