@@ -1,5 +1,45 @@
 # Thingport frontend changelog
 
+# [thingport-frontend-v1.10.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-frontend-v1.9.1...thingport-frontend-v1.10.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* a failed script-only repair stays repairable, and an import answers its primary file ([9b2cc4a](https://github.com/TautvydasDerzinskas/Thingport/commit/9b2cc4a75e0af44131278fbde35232b1456ceb83))
+* admin storage settings save in order ([#534](https://github.com/TautvydasDerzinskas/Thingport/issues/534)) ([de9ac5b](https://github.com/TautvydasDerzinskas/Thingport/commit/de9ac5b2c7c9d5cbadda76bba4f9011e93d29a3c))
+* **dashboard:** dragging a panel onto one of its size swaps them, and new widgets go on top ([#529](https://github.com/TautvydasDerzinskas/Thingport/issues/529)) ([6eed983](https://github.com/TautvydasDerzinskas/Thingport/commit/6eed9836562d0741b4f9ee8619892b62adf167cb))
+* models with no model files show and work everywhere ([3488fb0](https://github.com/TautvydasDerzinskas/Thingport/commit/3488fb0b1fdeb899c8250f9abe3bf3c8d5bc65d9))
+* **models:** an old link's unknown sort lists in the default order, not its direction ([e26fb4d](https://github.com/TautvydasDerzinskas/Thingport/commit/e26fb4d0a4dd3963a2431a51d68cd33675b960e7))
+* **publish:** quiet notes in place of warning boxes, and a real photos note on Pictures ([#533](https://github.com/TautvydasDerzinskas/Thingport/issues/533)) ([35eed07](https://github.com/TautvydasDerzinskas/Thingport/commit/35eed0768869ef00598c771dee712925afa667e0))
+* **search:** list partners' matching models in the search box ([cfc7b0e](https://github.com/TautvydasDerzinskas/Thingport/commit/cfc7b0ec87b346dc3a53c69459f89f909dd55646))
+* **selection:** clear a partial selection in one click from the count chip ([#532](https://github.com/TautvydasDerzinskas/Thingport/issues/532)) ([9d902e5](https://github.com/TautvydasDerzinskas/Thingport/commit/9d902e5be984ec4db6d1aaf3df515e501e8e7984))
+* **storage:** adds and removals follow a rename that ran first; file actions match the server ([#535](https://github.com/TautvydasDerzinskas/Thingport/issues/535)) ([15260f6](https://github.com/TautvydasDerzinskas/Thingport/commit/15260f6da3d29e3ef128ff4fc38e3d5ba5c1bd53))
+* **thingiverse:** download files again, and import NSFW things through Grab or your own sign-in ([#528](https://github.com/TautvydasDerzinskas/Thingport/issues/528)) ([15ccf8e](https://github.com/TautvydasDerzinskas/Thingport/commit/15ccf8e7659cedf520c7665ee9ce82f16a0df8a4)), closes [#470](https://github.com/TautvydasDerzinskas/Thingport/issues/470)
+* **ui:** stop visually hidden labels widening menus and the splash loader ([d23da7a](https://github.com/TautvydasDerzinskas/Thingport/commit/d23da7a3eb59ebed38b539c203a3427b9b98780c))
+
+
+### Features
+
+* an Include supporting files switch on imports, and MakerWorld's profile extras ([#557](https://github.com/TautvydasDerzinskas/Thingport/issues/557)) ([0b78de6](https://github.com/TautvydasDerzinskas/Thingport/commit/0b78de6794f8b62b462b96b8994c98d4c446c6e5))
+* **explore:** search shared models and collections on Explore ([#573](https://github.com/TautvydasDerzinskas/Thingport/issues/573)) ([01d4273](https://github.com/TautvydasDerzinskas/Thingport/commit/01d42732be7b1ef9d0ae8dd6589eaeda333666dd))
+* Free up space deletes supporting files by kind and format, with a dry run by person ([#565](https://github.com/TautvydasDerzinskas/Thingport/issues/565)) ([1376cb5](https://github.com/TautvydasDerzinskas/Thingport/commit/1376cb5900910fa3a4f97fa4af26ee2dee65598a))
+* imports keep a site's other files within a storage limit, starting with Thingiverse ([#538](https://github.com/TautvydasDerzinskas/Thingport/issues/538)) ([5ab0d05](https://github.com/TautvydasDerzinskas/Thingport/commit/5ab0d053a4a8fbc67e67dc973093040d92883649))
+* imports list the site files they left out ([#539](https://github.com/TautvydasDerzinskas/Thingport/issues/539)) ([e4f242e](https://github.com/TautvydasDerzinskas/Thingport/commit/e4f242ee87e6b0293059a01682d8cb563454a2e9))
+* keep designs that are only scripts, CAD or sliced files ([#527](https://github.com/TautvydasDerzinskas/Thingport/issues/527)) ([1435fef](https://github.com/TautvydasDerzinskas/Thingport/commit/1435feff52cd67c9e62303bfd7b3f3329c998615))
+* MakerOnline's extras, signed by Grab within time limits, and restored through it ([#561](https://github.com/TautvydasDerzinskas/Thingport/issues/561)) ([6376b44](https://github.com/TautvydasDerzinskas/Thingport/commit/6376b44339f4b82461f8f23c51fb1840a23d1e51)), closes [#76](https://github.com/TautvydasDerzinskas/Thingport/issues/76)
+* **models:** filter models by whether they were printed instead of sorting by print count ([cbecaeb](https://github.com/TautvydasDerzinskas/Thingport/commit/cbecaeb472815ed3f9485f7a49b1606782946d95))
+* **release-notes:** seasonal winter decor for What's new, the blog and release pictures ([cc1e5f7](https://github.com/TautvydasDerzinskas/Thingport/commit/cc1e5f79a2c413df24d96e7e24070ac7718a4924))
+* restore or remove missing supporting files across the library ([#553](https://github.com/TautvydasDerzinskas/Thingport/issues/553)) ([0a7717a](https://github.com/TautvydasDerzinskas/Thingport/commit/0a7717a536afafb4e175b60906143c5ee5c56975))
+* run Thingport in one container, with one version for the backend and frontend ([#559](https://github.com/TautvydasDerzinskas/Thingport/issues/559)) ([4ccdd4e](https://github.com/TautvydasDerzinskas/Thingport/commit/4ccdd4e00a80611c890f30cd34dad8cbdeef49b3)), closes [#560](https://github.com/TautvydasDerzinskas/Thingport/issues/560)
+* set the upload size limit once, with UPLOAD_MAX_MB in .env ([#550](https://github.com/TautvydasDerzinskas/Thingport/issues/550)) ([f372ed1](https://github.com/TautvydasDerzinskas/Thingport/commit/f372ed1c414d27f6188a49b4869cdc65fc7fa006)), closes [#547](https://github.com/TautvydasDerzinskas/Thingport/issues/547)
+* show missing supporting files, and restore them from their source or remove them ([#549](https://github.com/TautvydasDerzinskas/Thingport/issues/549)) ([2261a65](https://github.com/TautvydasDerzinskas/Thingport/commit/2261a6551285d196c07dec96208c0f3d6c16f1d9))
+* show the slicer settings an uploaded 3MF holds, from Bambu, PrusaSlicer and Cura projects ([#554](https://github.com/TautvydasDerzinskas/Thingport/issues/554)) ([77f3f91](https://github.com/TautvydasDerzinskas/Thingport/commit/77f3f91aa04d5fdcdc4fcd36edee7e17f795bd71)), closes [#551](https://github.com/TautvydasDerzinskas/Thingport/issues/551)
+* **studio:** side panels that dock to any side or float, and profiles drawn as boxes ([#537](https://github.com/TautvydasDerzinskas/Thingport/issues/537)) ([0339d90](https://github.com/TautvydasDerzinskas/Thingport/commit/0339d908519ab6c927883bb6c0412dda08f4df44))
+* the server plans how zips, zip links and the consume folder's folders become models ([#563](https://github.com/TautvydasDerzinskas/Thingport/issues/563)) ([3a29075](https://github.com/TautvydasDerzinskas/Thingport/commit/3a290751b55390b5af64ea1b935f14eaf53f3b84))
+* the storage browser finds, sizes and acts on files ([#566](https://github.com/TautvydasDerzinskas/Thingport/issues/566)) ([17a0387](https://github.com/TautvydasDerzinskas/Thingport/commit/17a0387c64d9fed81a7a98fddfbeb8471ce54cad))
+* the upload picker takes any file, and sliced files show their slicer's picture ([#530](https://github.com/TautvydasDerzinskas/Thingport/issues/530)) ([57784e8](https://github.com/TautvydasDerzinskas/Thingport/commit/57784e8a7d728fe56ef9ae512d4f499fe945c622))
+* uploaded zips are read on the server, with one "Import as" choice for files, folders and zips ([#564](https://github.com/TautvydasDerzinskas/Thingport/issues/564)) ([7b85ee1](https://github.com/TautvydasDerzinskas/Thingport/commit/7b85ee13ae8f87a1ca5c0923c8233b3f2e88b23e))
+
 # [thingport-frontend-v1.9.1](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-frontend-v1.9.0...thingport-frontend-v1.9.1) (2026-12-09)
 
 
