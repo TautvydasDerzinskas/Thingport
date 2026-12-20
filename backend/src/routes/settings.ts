@@ -119,6 +119,7 @@ import {
 import { getUserAuthorPreviewEnabled, setUserAuthorPreviewEnabled } from "../services/authorPreviewPreferenceService";
 import { getHoverSlideshowEnabled, setHoverSlideshowEnabled } from "../services/hoverSlideshowService";
 import { checkForUpdates } from "../services/versionService";
+import { getSetupNotice } from "../services/systemNotificationService";
 import { getWeatherLocation, setWeatherLocation, weatherLocationSchema } from "../services/weatherLocationService";
 import { dropPreviewsAffectedBySimplification } from "../services/modelPreviewCache";
 import { aiCategorizationRunActive, listAiProviderModels, testAiProvider } from "../services/aiCategorizationService";
@@ -333,13 +334,15 @@ async function storageSettingsOut(template: string) {
   };
 }
 
-// Compares the latest backend/ and frontend/ commits on main against this build's commit. The
-// frontend compares its own baked-in commit against latest_frontend_sha.
+// The latest published builds, for the page to compare with this one's commit (versionService.ts). A two-container
+// frontend compares its own baked-in commit with latest_frontend_sha. setup_notice is what to say about moving to one
+// container.
 router.get(
   "/settings/version-check",
   requireAdmin,
   asyncHandler(async (_req, res) => {
-    res.json(await checkForUpdates());
+    const [check, setup_notice] = await Promise.all([checkForUpdates(), getSetupNotice()]);
+    res.json({ ...check, setup_notice });
   }),
 );
 

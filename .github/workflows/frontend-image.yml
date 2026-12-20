@@ -1,6 +1,8 @@
 name: Frontend image
 
-# Runs when frontend/ or the build workflow changes. Use "Manual image publish" to force a build.
+# Runs when frontend/ or the build workflow changes, and on a push to main or develop when backend/ changes too: the two
+# share one version, so a release of either is a release of both, and each version needs both images. Use "Manual image
+# publish" to force a build.
 # Pull requests into develop only run the checks; the image build waits for the merge, which publishes :dev for
 # testers, and the develop -> main pull request builds it again before a release.
 # A merge into main isn't tested again, its pull request was, and when it changes the backend too the two images go
@@ -12,6 +14,7 @@ on:
     branches: [main, develop]
     paths:
       - "frontend/**"
+      - "backend/**"
       - ".github/workflows/frontend-image.yml"
       - ".github/workflows/build-image.yml"
   pull_request:

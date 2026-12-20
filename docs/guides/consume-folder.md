@@ -6,12 +6,12 @@ libraries already on a NAS, and anything you want to add on a schedule, for exam
 
 ## 1. Mount the folder (once, by whoever runs the server)
 
-Add a volume to the **backend** service in your `docker-compose.yml`, pointing a folder on the host at
-`/app/consume`. The install files ship with this line commented out, so you can just uncomment it and set the path:
+Add a volume to the **thingport** service in your `docker-compose.yml` (**backend** on the
+[two-container setup](one-container.md)), pointing a folder on the host at `/app/consume`. The install files ship with this line commented out, so you can just uncomment it and set the path:
 
 ```yaml
 services:
-  backend:
+  thingport:
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}

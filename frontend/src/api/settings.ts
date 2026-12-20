@@ -316,12 +316,27 @@ export type ImportProvider = ProviderId;
 /** An admin can turn a provider off for the whole instance; menus hide it then. */
 export type ProviderSetting = { id: ImportProvider; enabled: boolean };
 
+/** What a two-container instance's admins are told about moving to one container; null for one container. */
+export type SetupNotice = {
+  /** "available" until the repo says the two-container setup is deprecated, then "ended" once it gets no updates. */
+  status: "available" | "deprecated" | "ended";
+  /** Its last release, once ended. */
+  last_version: string | null;
+  /** The migration guide, https. */
+  guide: string;
+};
+
 export type VersionCheck = {
-  /** Null from a backend older than versioning. */
+  /** "single" for the one-container image. Missing from a backend older than 1.10.0, which is "split". */
+  setup?: "single" | "split";
+  /** Null from a backend older than versioning. The one-container image's own, which the frontend shares. */
   backend_version?: string | null;
   backend_sha: string | null;
   latest_backend_sha: string | null;
   latest_frontend_sha: string | null;
+  /** The one-container image's latest build, compared with backend_sha there. */
+  latest_app_sha?: string | null;
+  setup_notice?: SetupNotice | null;
 };
 
 // Inlined by Vite from the GIT_SHA build arg; null in dev, which the update checker treats as

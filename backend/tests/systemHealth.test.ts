@@ -101,6 +101,19 @@ describe("system health", () => {
     expect(res.body.full_checked_at).toBe(before.full_checked_at);
   });
 
+  it("says which database a one-container instance uses: its own, or the one in DATABASE_URL", async () => {
+    const sourceOf = async () => {
+      const res = await request(app).post("/api/admin/health/test").set(as(admin)).send({ component: "database" });
+      return (resultOf(res.body, "database")!.facts as { source: string | null }).source;
+    };
+    expect(await sourceOf()).toBeNull();
+    vi.stubEnv("THINGPORT_SETUP", "single");
+    expect(await sourceOf()).toBe("external");
+    vi.stubEnv("THINGPORT_DATABASE", "bundled");
+    expect(await sourceOf()).toBe("bundled");
+    vi.unstubAllEnvs();
+  });
+
   it("tests everything in a full test, and says when it ran", async () => {
     const res = await request(app).post("/api/admin/health/test").set(as(admin)).send({});
     expect(res.status).toBe(200);

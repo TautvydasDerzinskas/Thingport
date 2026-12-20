@@ -24,14 +24,15 @@ RUN npm run build
 # ─── Production image (nginx) ─────────────────────────────────────────────────
 # The frontend always calls same-origin /api/*; nginx reverse-proxies that to the backend
 # container over the compose network (see nginx.conf). No build-time API URL needed.
+# The one-container image (docker/Dockerfile) takes its app files, nginx.conf and nginx-config.sh from here.
 FROM nginx:1.30-alpine AS runtime
 
 # The most one upload may carry, in MB: compose passes the UPLOAD_MAX_MB in .env, which the backend reads too.
 ENV UPLOAD_MAX_MB=512
 COPY nginx.conf /etc/nginx/thingport/default.conf.template
-COPY upload-limit.sh /docker-entrypoint.d/40-thingport-upload-limit.sh
+COPY nginx-config.sh /docker-entrypoint.d/40-thingport-config.sh
 # Written once here as well, so the config is whole where the script can't write it when the container starts.
-RUN chmod 755 /docker-entrypoint.d/40-thingport-upload-limit.sh && /docker-entrypoint.d/40-thingport-upload-limit.sh
+RUN chmod 755 /docker-entrypoint.d/40-thingport-config.sh && /docker-entrypoint.d/40-thingport-config.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

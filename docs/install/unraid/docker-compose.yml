@@ -10,9 +10,10 @@
 #
 # See docs/install/unraid/README.md in the Thingport repo for the full walkthrough.
 #
-# This mirrors the project's root docker-compose.yml, adapted for Unraid conventions:
-# appdata paths under /mnt/user/appdata, and net.unraid.docker.* labels so the frontend
-# and backend containers get Thingport's icon and a WebUI button in the Docker tab.
+# This is the project's docker-compose.deploy.yml, adapted for Unraid conventions:
+# appdata paths under /mnt/user/appdata, port 8580 (Unraid's own web UI has 80), and
+# net.unraid.docker.* labels that give the thingport container Thingport's icon and a
+# WebUI button in the Docker tab.
 
 services:
   db:
@@ -41,18 +42,22 @@ services:
     networks:
       - app-net
 
-  # Container must stay named "backend" -- the frontend's nginx.conf proxies /api/* to
-  # http://backend:8000 by container/service name, not by an env var.
-  backend:
-    image: ghcr.io/tautvydasderzinskas/thingport-backend:latest
-    container_name: backend
+  # Thingport: the web app and the backend in one container. It uses the db service above through DATABASE_URL.
+  thingport:
+    # Pin to a release instead of :latest by adding THINGPORT_IMAGE to .env, e.g. :1.10.0, or :1 for every 1.x:
+    #   THINGPORT_IMAGE=ghcr.io/tautvydasderzinskas/thingport:1.10.0
+    image: ${THINGPORT_IMAGE:-ghcr.io/tautvydasderzinskas/thingport:latest}
     restart: unless-stopped
+    # Time for saves under way to finish when it's stopped (SHUTDOWN_GRACE_MS), and for the parts to close in turn.
+    stop_grace_period: 30s
     environment:
       # Unraid's conventional "nobody:users" ids -- change if your appdata share uses different ownership
       - PUID=${PUID:-99}
       - PGID=${PGID:-100}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - SHUTDOWN_GRACE_MS=${SHUTDOWN_GRACE_MS:-8000}
+      # The most one upload may carry, in MB: the web server's limit and the backend's cap on one file.
       - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
@@ -71,6 +76,8 @@ services:
         condition: service_healthy
       flaresolverr:
         condition: service_started
+    ports:
+      - "${WEB_PORT:-8580}:8080"
     volumes:
       - /mnt/user/appdata/thingport/storage:/app/storage
       # Optional consume folder: files and folders dropped in it are imported automatically
@@ -82,22 +89,7 @@ services:
       - app-net
     labels:
       - net.unraid.docker.icon=https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/unraid/icon.png
-
-  frontend:
-    image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
-    restart: unless-stopped
-    environment:
-      # The most one upload may carry, in MB. The backend reads the same setting as its cap on one file.
-      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
-    ports:
-      - "${WEB_PORT:-80}:80"
-    depends_on:
-      - backend
-    networks:
-      - app-net
-    labels:
-      - net.unraid.docker.icon=https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/unraid/icon.png
-      - net.unraid.docker.webui=http://[IP]:[PORT:80]/
+      - net.unraid.docker.webui=http://[IP]:[PORT:8080]/
 
 networks:
   app-net:

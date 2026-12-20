@@ -1,0 +1,184 @@
+name: App image
+
+# The one-container image (docker/Dockerfile): the backend's and frontend's images put together, with nginx and a
+# database of their own. A push that may publish either of them runs this too; it waits until they've published this
+# commit, then builds from the images they've left under the branch's tag (:latest on main, :dev on develop), so a
+# merge that changed only one of them takes the other's newest. The build is tagged only once it has started and
+# answered (scripts/test-single-image.sh). The other two never wait for this one.
+# Single installs' update checker reads this workflow's successful push runs (backend/src/services/versionService.ts),
+# in installs of every version: don't rename it, and keep a run succeeding only once its image is out.
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "docker/**"
+      - "scripts/test-single-image.sh"
+      - ".github/workflows/app-image.yml"
+      - ".github/workflows/backend-image.yml"
+      - ".github/workflows/frontend-image.yml"
+      - ".github/workflows/build-image.yml"
+  # Pull requests build it from their own checkout, when they change what it's made of beyond the two images' code.
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "docker/**"
+      - "backend/Dockerfile"
+      - "backend/docker-entrypoint.sh"
+      - "frontend/Dockerfile"
+      - "frontend/nginx.conf"
+      - "frontend/nginx-config.sh"
+      - "scripts/build-single-image.sh"
+      - "scripts/test-single-image.sh"
+      - ".github/workflows/app-image.yml"
+
+concurrency:
+  group: app-image-${{ github.ref }}
+  # As the other two: a newer push replaces an older run, but runs on main queue.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: scripts/build-single-image.sh thingport:test
+      - run: scripts/test-single-image.sh thingport:test
+
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # Up to 40 minutes for each of the other two, then the build.
+    timeout-minutes: 100
+    permissions:
+      actions: read # the other two's runs
+      contents: read
+      packages: write
+    env:
+      CHANNEL_TAG: ${{ github.ref == 'refs/heads/main' && 'latest' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The release tags, for the version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # On develop the backend's image is tagged by its build job; everywhere else by a publish job, after the other's.
+      - name: Wait for the backend's image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ github.ref == 'refs/heads/main' && 'build / publish' || 'build / build' }}
+        run: node .github/scripts/wait-for-job.mjs backend-image.yml "$JOB" 40
+
+      - name: Wait for the frontend's image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/wait-for-job.mjs frontend-image.yml "build / publish" 40
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # By digest, so the build and its smoke test use the same images whatever is tagged meanwhile.
+      - name: The images to build from
+        id: images
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          registry="ghcr.io/${OWNER,,}"
+          for project in backend frontend; do
+            digest=$(docker buildx imagetools inspect "$registry/thingport-$project:$CHANNEL_TAG" \
+              --format '{{json .Manifest}}' | jq -r .digest)
+            if [[ "$digest" != sha256:* ]]; then
+              echo "::error::No digest for $registry/thingport-$project:$CHANNEL_TAG."
+              exit 1
+            fi
+            echo "$project=$registry/thingport-$project@$digest" >> "$GITHUB_OUTPUT"
+          done
+          echo "name=$registry/thingport" >> "$GITHUB_OUTPUT"
+
+      # The version both projects were last released as (they share one), from their tags on this branch. A release
+      # made by this push is tagged on a commit after it, and gets this image its version tags.
+      - name: Version
+        id: version
+        run: |
+          git fetch --force --tags origin "+refs/heads/$GITHUB_REF_NAME:refs/remotes/origin/$GITHUB_REF_NAME"
+          tag=$(git tag --merged "origin/$GITHUB_REF_NAME" --list 'thingport-backend-v*' 'thingport-frontend-v*' |
+            sed 's/^thingport-[a-z]*-v//' | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::No release tag on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          released=false
+          for project in backend frontend; do
+            if git rev-parse -q --verify "refs/tags/thingport-$project-v$tag" > /dev/null &&
+              git merge-base --is-ancestor "$GITHUB_SHA" "thingport-$project-v$tag^{commit}" &&
+              [ "$(git rev-parse "thingport-$project-v$tag^{commit}")" != "$GITHUB_SHA" ]; then
+              released=true
+            fi
+          done
+          echo "Version $tag, released by this push: $released"
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+
+      - name: Compute image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.images.outputs.name }}
+          tags: |
+            type=ref,event=branch,enable=${{ github.ref != 'refs/heads/develop' }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}},value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.released == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.released == 'true' }}
+            type=semver,pattern={{major}},value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.released == 'true' }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: thingport:smoke
+          build-args: &build-args |
+            BACKEND_IMAGE=${{ steps.images.outputs.backend }}
+            FRONTEND_IMAGE=${{ steps.images.outputs.frontend }}
+            APP_GIT_SHA=${{ github.sha }}
+            APP_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      - name: Smoke test
+        run: scripts/test-single-image.sh thingport:smoke
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker
+          file: docker/Dockerfile
+          # arm64 under QEMU, as the other two: only the packages it adds are installed per platform.
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: *build-args
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app

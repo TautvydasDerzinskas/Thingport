@@ -8,10 +8,12 @@ import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
 import NewReleasesOutlinedIcon from "@mui/icons-material/NewReleasesOutlined";
 import { UnauthorizedError } from "../../api/client";
-import { settingsApi, FRONTEND_GIT_SHA, FRONTEND_VERSION } from "../../api/settings";
+import { settingsApi, FRONTEND_GIT_SHA, FRONTEND_VERSION, type VersionCheck } from "../../api/settings";
 import SectionHeader from "../../components/SectionHeader";
+import { SETUP_NOTICE_SEVERITY, SetupNoticeAlert } from "../../components/SetupNotice";
 import { AnimatedTile } from "../../components/storageAnimations/parts";
 import UpdateCheckAnimation, { type UpdateCheckState } from "../../components/adminAnimations/UpdateCheckAnimation";
 import { useWhatsNew } from "../../components/whatsNew/WhatsNewProvider";
@@ -20,12 +22,55 @@ type Props = {
   onUnauthorized?: () => void;
 };
 
-type Status =
+type Part = "app" | "backend" | "frontend";
+
+export type Status =
   | { kind: "checking" }
   | { kind: "unknown" }
   | { kind: "error" }
   | { kind: "up-to-date" }
-  | { kind: "outdated"; backend: boolean; frontend: boolean };
+  | { kind: "outdated"; parts: Part[] };
+
+const OUTDATED_TEXT: Record<Part, string> = {
+  app: "adminSettings.updateCheck.appOutdated",
+  backend: "adminSettings.updateCheck.backendOutdated",
+  frontend: "adminSettings.updateCheck.frontendOutdated",
+};
+
+/** Whether a newer build is out. One container is one build, of its own workflow; two containers are two, and the
+ *  frontend knows its own commit. A build without commits (dev, a local docker build) can't be checked, and no newest
+ *  build from GitHub (offline, or no answer) is a failed check, not an up-to-date one. */
+export function updateStatus(check: VersionCheck, frontendSha: string | null): Status {
+  const newer = (latest: string | null | undefined, own: string | null) => latest != null && latest !== own;
+  if (check.setup === "single") {
+    if (!check.backend_sha) return { kind: "unknown" };
+    if (check.latest_app_sha == null) return { kind: "error" };
+    return newer(check.latest_app_sha, check.backend_sha)
+      ? { kind: "outdated", parts: ["app"] }
+      : { kind: "up-to-date" };
+  }
+  if (!check.backend_sha || !frontendSha) return { kind: "unknown" };
+  const parts: Part[] = [];
+  if (newer(check.latest_backend_sha, check.backend_sha)) parts.push("backend");
+  if (newer(check.latest_frontend_sha, frontendSha)) parts.push("frontend");
+  if (parts.length) return { kind: "outdated", parts };
+  // Up to date only when both halves were checked: the one GitHub didn't answer for may be behind.
+  return check.latest_backend_sha == null || check.latest_frontend_sha == null
+    ? { kind: "error" }
+    : { kind: "up-to-date" };
+}
+
+/** "Running Thingport 1.10.0", or each half's version when two containers run different ones. */
+export function runningText(
+  check: VersionCheck | null,
+  frontendVersion: string,
+): { key: string; values: Record<string, string> } {
+  const version = check?.backend_version ?? null;
+  // Before the check answers, the frontend's, which is the usual answer.
+  if (!check || check.setup === "single" || version === frontendVersion)
+    return { key: "adminSettings.updateCheck.runningVersion", values: { version: version ?? frontendVersion } };
+  return { key: "adminSettings.updateCheck.running", values: { backend: version ?? "—", frontend: frontendVersion } };
+}
 
 const ANIMATION_STATE: Record<Status["kind"], UpdateCheckState> = {
   checking: "checking",
@@ -39,7 +84,7 @@ const ANIMATION_STATE: Record<Status["kind"], UpdateCheckState> = {
 export default function UpdateCheckSection({ onUnauthorized }: Props) {
   const { t } = useTranslation("app");
   const [status, setStatus] = React.useState<Status>({ kind: "checking" });
-  const [backendVersion, setBackendVersion] = React.useState<string | null>(null);
+  const [check, setCheck] = React.useState<VersionCheck | null>(null);
   const openWhatsNew = useWhatsNew();
 
   React.useEffect(() => {
@@ -48,18 +93,8 @@ export default function UpdateCheckSection({ onUnauthorized }: Props) {
       try {
         const data = await settingsApi.getVersionCheck();
         if (!active) return;
-        setBackendVersion(data.backend_version ?? null);
-        if (!data.backend_sha || !FRONTEND_GIT_SHA) {
-          setStatus({ kind: "unknown" });
-          return;
-        }
-        const backendOutdated = data.latest_backend_sha !== null && data.latest_backend_sha !== data.backend_sha;
-        const frontendOutdated = data.latest_frontend_sha !== null && data.latest_frontend_sha !== FRONTEND_GIT_SHA;
-        setStatus(
-          backendOutdated || frontendOutdated
-            ? { kind: "outdated", backend: backendOutdated, frontend: frontendOutdated }
-            : { kind: "up-to-date" },
-        );
+        setCheck(data);
+        setStatus(updateStatus(data, FRONTEND_GIT_SHA));
       } catch (err) {
         if (!active) return;
         if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -70,6 +105,10 @@ export default function UpdateCheckSection({ onUnauthorized }: Props) {
       active = false;
     };
   }, [onUnauthorized]);
+
+  const single = check?.setup === "single";
+  const notice = check?.setup_notice ?? null;
+  const running = runningText(check, FRONTEND_VERSION);
 
   return (
     <Stack spacing={3}>
@@ -88,12 +127,19 @@ export default function UpdateCheckSection({ onUnauthorized }: Props) {
             <UpdateCheckAnimation size={76} state={ANIMATION_STATE[status.kind]} />
           </AnimatedTile>
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              {t("adminSettings.updateCheck.running", {
-                backend: backendVersion ?? "—",
-                frontend: FRONTEND_VERSION,
-              })}
-            </Typography>
+            <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ mb: 1.5, flexWrap: "wrap" }}>
+              <Typography variant="body2" color="text.secondary">
+                {t(running.key, running.values)}
+              </Typography>
+              {check && (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={t(single ? "adminSettings.updateCheck.setupSingle" : "adminSettings.updateCheck.setupSplit")}
+                  color={notice ? SETUP_NOTICE_SEVERITY[notice.status] : "default"}
+                />
+              )}
+            </Stack>
             {status.kind === "checking" && (
               <Stack direction="row" alignItems="center" spacing={1}>
                 <CircularProgress size={14} />
@@ -121,19 +167,19 @@ export default function UpdateCheckSection({ onUnauthorized }: Props) {
               <Alert severity="info">
                 <AlertTitle>{t("adminSettings.updateCheck.availableTitle")}</AlertTitle>
                 <Box component="ul" sx={{ mt: 0.5, mb: 1, pl: 2.5 }}>
-                  {status.backend && (
-                    <li>
-                      <Typography variant="body2">{t("adminSettings.updateCheck.backendOutdated")}</Typography>
+                  {status.parts.map((part) => (
+                    <li key={part}>
+                      <Typography variant="body2">{t(OUTDATED_TEXT[part])}</Typography>
                     </li>
-                  )}
-                  {status.frontend && (
-                    <li>
-                      <Typography variant="body2">{t("adminSettings.updateCheck.frontendOutdated")}</Typography>
-                    </li>
-                  )}
+                  ))}
                 </Box>
                 <Typography variant="body2">{t("adminSettings.updateCheck.howTo")}</Typography>
               </Alert>
+            )}
+            {notice && (
+              <Box sx={{ mt: 1.5 }}>
+                <SetupNoticeAlert notice={notice} />
+              </Box>
             )}
           </Box>
         </Stack>

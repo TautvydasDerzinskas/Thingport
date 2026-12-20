@@ -38,6 +38,7 @@ import { DISPLAY_FONT_STACK } from "../../theme";
 import CodeBlock from "../CodeBlock";
 import { ListRowSkeletons } from "../ListSkeleton";
 import SupportLink from "../SupportLink";
+import { SetupNoticeBand } from "../SetupNotice";
 import ReleaseContributors from "./ReleaseContributors";
 import ReleaseVideo from "./ReleaseVideo";
 
@@ -575,6 +576,8 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
             </Button>
           )}
         </Box>
+
+        {notes?.setup_notice && <SetupNoticeBand notice={notes.setup_notice} />}
 
         <Box ref={body} sx={{ px: 3, pt: 2, pb: 2, overflowY: "auto", flex: "1 1 auto", minHeight: 0 }}>
           {loading && <ListRowSkeletons count={5} lead="circle" leadSize={24} twoLines />}

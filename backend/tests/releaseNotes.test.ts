@@ -121,6 +121,20 @@ describe("release notes", () => {
     expect(items.map((i) => i.title)).not.toContain("Pick an accent colour");
   });
 
+  it("shows a frontend-only release under the shared version, whose backend entry is empty", () => {
+    const backend = parseChangelog(
+      "# [thingport-backend-v1.10.0](https://github.com/o/r/compare/a...b) (2026-12-20)\n\n" + BACKEND_CHANGELOG,
+    );
+    const frontend = parseChangelog(
+      "# [thingport-frontend-v1.10.0](https://github.com/o/r/compare/a...b) (2026-12-20)\n\n\n### Features\n\n" +
+        "* show the setup in the update checker ([abcdef1](https://github.com/o/r/commit/abcdef1a))\n\n" +
+        FRONTEND_CHANGELOG,
+    );
+    expect(backend[0]).toMatchObject({ version: "1.10.0", items: [] });
+    const items = notesFromChangelogs(backend, frontend, { version: "1.10.0", frontendVersion: "1.10.0" });
+    expect(items.map((i) => i.title)).toEqual(["Show the setup in the update checker"]);
+  });
+
   it("takes only the releases before the version, and not its frontend, for curated notes that cover it", () => {
     const items = notesFromChangelogs(parseChangelog(BACKEND_CHANGELOG), parseChangelog(FRONTEND_CHANGELOG), {
       version: "1.2.0",

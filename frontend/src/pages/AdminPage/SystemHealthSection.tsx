@@ -79,6 +79,8 @@ function factsLine(
   const lines: string[] = [];
   const bytes = (key: string) => (typeof facts[key] === "number" ? formatFileSize(facts[key] as number) : null);
   if (typeof facts.version === "string" && facts.version) lines.push(facts.version);
+  if (facts.source === "bundled") lines.push(t("adminSettings.health.facts.databaseBundled"));
+  if (facts.source === "external") lines.push(t("adminSettings.health.facts.databaseExternal"));
   if (typeof facts.model === "string") lines.push(`${facts.model} @ ${facts.host}`);
   if (typeof facts.host === "string" && result.component === "smtp") lines.push(`${facts.host}:${facts.port}`);
   if (typeof facts.host === "string" && result.component === "internet") lines.push(facts.host);
