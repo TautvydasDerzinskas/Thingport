@@ -41,6 +41,7 @@ import SupportLink from "../SupportLink";
 import { SetupNoticeBand } from "../SetupNotice";
 import ReleaseContributors from "./ReleaseContributors";
 import ReleaseVideo from "./ReleaseVideo";
+import { WinterHeaderSnow, WinterIconCap } from "./WinterDecor";
 
 export type WhatsNewRequest = {
   /** This instance's version when null. */
@@ -499,6 +500,7 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
   const empty = failed || (notes !== null && notes.items.length === 0);
   // Screenshots and a video need the room; a plain list of changes reads better narrow.
   const wide = Boolean(notes?.video) || (notes?.items.some((item) => item.images.length > 0) ?? false);
+  const winter = notes?.decor === "winter";
   const releasesUrl = notes?.releases_url ?? "https://github.com/TautvydasDerzinskas/Thingport/releases";
 
   return (
@@ -520,8 +522,10 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
             pb: 2,
             background: `linear-gradient(160deg, ${alpha(accent, 0.2)} 0%, ${alpha(accent, 0.03)} 70%)`,
             borderBottom: `1px solid ${alpha(accent, 0.25)}`,
+            overflow: "hidden",
           }}
         >
+          {winter && <WinterHeaderSnow />}
           <Stack direction="row" spacing={0.5} sx={{ position: "absolute", right: 12, top: 12 }}>
             {menu && menu.earlier.length > 0 && (
               <Tooltip title={t("whatsNew.earlier")}>
@@ -540,9 +544,16 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
               <CloseIcon fontSize="small" />
             </IconButton>
           </Stack>
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ pr: menu?.earlier.length ? 9 : 5 }}>
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            // Above the snow, which drifts behind the title.
+            sx={{ position: "relative", zIndex: 1, pr: menu?.earlier.length ? 9 : 5 }}
+          >
             <Box
               sx={{
+                position: "relative",
                 width: 40,
                 height: 40,
                 flexShrink: 0,
@@ -555,6 +566,7 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
               }}
             >
               <NewReleasesOutlinedIcon />
+              {winter && <WinterIconCap />}
             </Box>
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.6, letterSpacing: "0.08em" }}>

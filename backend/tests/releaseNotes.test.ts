@@ -349,6 +349,21 @@ describe("release notes", () => {
     expect(parse()?.video).toBeNull();
   });
 
+  it("takes the release's seasonal decor, and leaves out one it doesn't draw rather than the notes", () => {
+    const parse = (decor?: unknown) =>
+      parseCuratedNotes(
+        { version: "1.10.0", decor, items: [{ type: "fix", title: "A fix" }] },
+        "https://x.example/a.json",
+      );
+    expect(parse("winter")?.decor).toBe("winter");
+    for (const other of ["fireworks", 3, { kind: "winter" }]) {
+      const notes = parse(other);
+      expect(notes?.decor).toBeNull();
+      expect(notes?.items).toHaveLength(1);
+    }
+    expect(parse()?.decor).toBeNull();
+  });
+
   it("previews a checkout's latest notes, read afresh at their own version, with its pictures served", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-notes-"));
     const write = (file: string, body: string) => {
