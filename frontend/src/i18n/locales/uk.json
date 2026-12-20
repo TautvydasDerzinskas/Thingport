@@ -1714,6 +1714,7 @@
       "noResults": "Немає результатів для «{{query}}».",
       "sectionModels": "Моделі",
       "sectionShared": "Доступно вам",
+      "sectionPartners": "Від партнерів",
       "seeAllShared": "Усі спільні моделі за запитом «{{query}}» в «Огляді»",
       "seeAllModels": "Показати всі моделі за запитом «{{query}}»",
       "resultsTitle": "«{{query}}»",

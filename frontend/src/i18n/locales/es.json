@@ -622,6 +622,7 @@
       "noResults": "No hay resultados para “{{query}}”.",
       "sectionModels": "Modelos",
       "sectionShared": "Compartido contigo",
+      "sectionPartners": "De instancias asociadas",
       "seeAllShared": "Ver todos los modelos compartidos que coinciden con «{{query}}» en Explorar",
       "seeAllModels": "Ver todos los modelos que coinciden con “{{query}}”",
       "resultsTitle": "“{{query}}”",

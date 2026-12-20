@@ -629,6 +629,7 @@
       "noResults": "Nerasta rezultatų pagal „{{query}}“.",
       "sectionModels": "Modeliai",
       "sectionShared": "Bendrinama su jumis",
+      "sectionPartners": "Iš partnerių",
       "seeAllShared": "Peržiūrėti visus bendrinamus modelius pagal „{{query}}“ per Naršyti",
       "seeAllModels": "Visi modeliai pagal „{{query}}“",
       "resultsTitle": "„{{query}}“",

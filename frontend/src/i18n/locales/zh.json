@@ -578,6 +578,7 @@
       "noResults": "没有找到与“{{query}}”相关的结果。",
       "sectionModels": "模型",
       "sectionShared": "与你共享",
+      "sectionPartners": "来自伙伴实例",
       "seeAllShared": "在“探索”中查看所有匹配“{{query}}”的共享模型",
       "seeAllModels": "查看所有匹配“{{query}}”的模型",
       "resultsTitle": "“{{query}}”",

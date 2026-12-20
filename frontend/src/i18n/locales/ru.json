@@ -1718,6 +1718,7 @@
       "noResults": "Нет результатов для «{{query}}».",
       "sectionModels": "Модели",
       "sectionShared": "Доступно вам",
+      "sectionPartners": "От партнёров",
       "seeAllShared": "Все общие модели по запросу «{{query}}» в разделе «Обзор»",
       "seeAllModels": "Показать все модели по запросу «{{query}}»",
       "resultsTitle": "«{{query}}»",

@@ -600,6 +600,7 @@
       "noResults": "No results for “{{query}}”.",
       "sectionModels": "Models",
       "sectionShared": "Shared with you",
+      "sectionPartners": "From partners",
       "seeAllShared": "See all shared models matching “{{query}}” on Explore",
       "seeAllModels": "See all models matching “{{query}}”",
       "resultsTitle": "“{{query}}”",

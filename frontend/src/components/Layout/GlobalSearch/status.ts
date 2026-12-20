@@ -17,3 +17,13 @@ export function emptyState(args: {
   if (args.query.length < MIN_QUERY_LENGTH) return "keepTyping";
   return args.typing || args.libraryLoading || args.sharedLoading ? "searching" : "noResults";
 }
+
+/** Which section ends with the "See all on Explore" row: partners' when they have rows, else the shared one; null when
+ *  both lists are shown whole. */
+export function seeAllAfter(
+  shared: { shown: number; total: number },
+  partners: { shown: number; total: number },
+): "shared" | "partners" | null {
+  if (shared.total <= shared.shown && partners.total <= partners.shown) return null;
+  return partners.shown ? "partners" : "shared";
+}
