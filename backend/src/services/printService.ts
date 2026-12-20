@@ -5,6 +5,7 @@ import { HttpError } from "../utils/fileUtils";
 import { normalizeFileName, numberedName } from "../files/names";
 import { STORAGE } from "../config";
 import { prisma } from "../db";
+import { slicerPicture } from "../files/slicerPicture";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { photoJpeg } from "./imageProcessing";
 import {
@@ -43,9 +44,9 @@ import {
 import { printTemplateValues } from "../modelFiles/templateValues";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { entryState, sameEntry } from "../modelFiles/storageFs";
-import { abort, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
+import { abandon, beginOp, bytesAfter, commit, move, sameStamp, type Moved, type Op } from "../modelFiles/journal";
 import { createLogger } from "../logger";
-import { assertLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
+import { assertLane, assertNoLane, inTurnOf, withModel, type Lane } from "../modelFiles/lane";
 
 export {
   DEFAULT_STORAGE_TEMPLATE,
@@ -83,6 +84,8 @@ type PathOwner = {
   assetsOf?: string;
   at?: string;
   replacing?: ReadonlySet<string>;
+  /** Its own file is gone and stored again: a place its own row reserves is free only while nothing is there. */
+  refill?: boolean;
 };
 
 async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boolean> {
@@ -94,7 +97,7 @@ async function pathTaken(relative: string, owner: PathOwner = {}): Promise<boole
 async function placeAt(relative: string, owner: PathOwner): Promise<"free" | "taken" | "blocked"> {
   const abs = path.join(STORAGE, relative);
   const reserved = await reservedBy(relative, owner);
-  if (reserved === "own") return "free";
+  if (reserved === "own" && !owner.refill) return "free";
   // Anything there is in the way, a folder or a link that leads nowhere too, unless it's the owner's own file. A look
   // that fails throws: nothing is saved over a file it couldn't see. A folder on the way being a file blocks every
   // name in it, also one a row reserves, so no numbered name is tried.
@@ -161,16 +164,14 @@ async function freePlatePath(relative: string, printId: string, owner: PathOwner
  *  files already has its name. */
 async function freePrintFilePath(
   relative: string,
-  printFileId?: string,
-  at?: string,
+  owner: PathOwner = {},
   taken?: ReadonlySet<string>,
-  plateId?: string,
 ): Promise<string> {
   const name = normalizeFileName(path.basename(relative));
   let candidate = relative;
   for (let suffix = 2; ; suffix++) {
     if (!taken?.has(candidate)) {
-      const place = await placeAt(candidate, { printFileId, plateId, at });
+      const place = await placeAt(candidate, owner);
       if (place === "free") return candidate;
       // Every number goes in the same folder: a file in that folder's way is in the way of them all.
       if (place === "blocked") throw new HttpError(409, `A file is in the way of the folder for ${relative}`);
@@ -189,12 +190,7 @@ export async function renderPrintFileStoragePath(
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
-  return freePrintFilePath(
-    renderFilePath(print, template, values, filename, null, folder),
-    undefined,
-    undefined,
-    taken,
-  );
+  return freePrintFilePath(renderFilePath(print, template, values, filename, null, folder), {}, taken);
 }
 
 /** Where one of the model's files goes as a supporting or prepared file under `filename`: a renamed one, or a plate
@@ -202,17 +198,19 @@ export async function renderPrintFileStoragePath(
  *  temporary name); else the next free place, its own file and row not counting as in the way. */
 export async function printFileStoragePathFor(
   print: PrintLike,
-  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string },
+  file: { storagePath: string; folder: string | null; printFileId?: string; plateId?: string; refill?: boolean },
   filename: string,
 ): Promise<string> {
   const template = validateStorageTemplate(await getStorageTemplate());
   const values = await printTemplateValues(print, template);
   const relative = renderFilePath(print, template, values, filename, null, file.folder);
-  const at = path.join(STORAGE, file.storagePath);
-  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows.
-  const own = { printFileId: file.printFileId, plateId: file.plateId, at };
+  // Its own place under another case, unless another file has that spelling, as a case-sensitive disk allows. A file
+  // stored again whose place holds something else now, a folder or a link that leads nowhere, goes beside it instead.
+  const own: PathOwner = file.refill
+    ? { printFileId: file.printFileId, refill: true }
+    : { printFileId: file.printFileId, plateId: file.plateId, at: path.join(STORAGE, file.storagePath) };
   if (relative.toLowerCase() === file.storagePath.toLowerCase() && !(await pathTaken(relative, own))) return relative;
-  return freePrintFilePath(relative, file.printFileId, at, undefined, file.plateId);
+  return freePrintFilePath(relative, own);
 }
 
 /** Where one of the model's supporting or prepared files goes as a plate under `filename` at `position`: its own place
@@ -476,13 +474,14 @@ class Relocation {
       const same = await entryState(to, "rename.look").then(
         (state) => sameStamp(state, now),
         async (err: unknown) => {
-          await abort(op);
-          throw err;
+          throw await abandon(op, err);
         },
       );
       if (same) continue;
-      await abort(op);
-      throw new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed");
+      throw await abandon(
+        op,
+        new HttpError(409, "A file changed while the model's files were being moved; try again", "file_changed"),
+      );
     }
     await commit(
       op,
@@ -493,8 +492,9 @@ class Relocation {
     );
   }
 
-  async abort(): Promise<void> {
-    if (this.op) await abort(this.op);
+  /** Puts the pass back, and answers what to throw for `err` (journal's abandon). */
+  async abandon(err: unknown): Promise<unknown> {
+    return this.op ? abandon(this.op, err) : err;
   }
 }
 
@@ -509,8 +509,7 @@ async function relocating<T>(
   try {
     value = await fn(moves);
   } catch (err) {
-    await moves.abort();
-    throw err;
+    throw await moves.abandon(err);
   }
   await moves.commit();
   return { value, moved: moves.moved, missing: moves.missing, movedFrom: moves.movedFrom, stayed: moves.stayed };
@@ -532,7 +531,7 @@ async function relocatePrintFiles(
     const rendered = renderFilePath(print, template, printValues, file.filename, null, file.folder);
     const newRelative = samePath(file.storagePath, rendered)
       ? rendered
-      : await freePrintFilePath(rendered, file.id, at);
+      : await freePrintFilePath(rendered, { printFileId: file.id, at });
     if (file.storagePath === newRelative) continue;
     await moves.move(at, path.join(STORAGE, newRelative), (tx, moved) =>
       tx.printFile.update({
@@ -1042,6 +1041,20 @@ export async function extract3mfThumbnail(plateId: string, srcPath: string, lane
 export async function ensurePlateThumbnail(plateId: string, srcPath: string, lane?: Lane): Promise<boolean> {
   if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
   return extract3mfThumbnail(plateId, srcPath, lane);
+}
+
+/** The picture a slicer embedded in a sliced plate's G-code or binary G-code file, as the plate's thumbnail. Read and
+ *  encoded outside any turn, then written in a short turn of its own: a caller holding the model's turn starts it once
+ *  that has ended (Lane 4). False when there's none, or the plate has gone meanwhile. */
+export async function extractSlicerThumbnail(plateId: string, srcPath: string, filename: string): Promise<boolean> {
+  assertNoLane("Reading a slicer's picture");
+  if (plateThumbExists(plateId, await plateAssetHome(plateId))) return true;
+  const picture = await slicerPicture(srcPath, filename).catch(() => null);
+  const jpeg = picture && (await encodeThumb(picture).catch(() => null));
+  if (!jpeg) return false;
+  const plate = await prisma.plate.findUnique({ where: { id: plateId }, select: { printId: true } });
+  if (!plate) return false;
+  return withModel(plate.printId, "plate-thumbnail", (turn) => writeThumb(plateId, jpeg, undefined, turn));
 }
 
 /** `home` is the plate's model's Print.assetsPath. */

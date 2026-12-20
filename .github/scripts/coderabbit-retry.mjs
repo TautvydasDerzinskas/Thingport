@@ -4,16 +4,18 @@
 // if something is still to come. A waiting run stops, with success, once a newer one has started: a cancelled run
 // would leave a failed check on its commit.
 //
-// Pushes aren't reviewed on their own (.coderabbit.yaml turns auto_incremental_review off): a review comes when someone
-// asks, and this only makes sure an ask, or a pull request's first review, isn't lost to CodeRabbit's rate limit. It
-// never asks for a full review by itself. For each open pull request (drafts, paused ones and ones whose description
-// says `@coderabbitai ignore` aside), the newest thing since its head commit decides:
+// For each open pull request (drafts, paused ones and ones whose description says `@coderabbitai ignore` aside), the
+// newest thing since its head commit decides:
+//   - the commit itself, with no CodeRabbit review of it (rate limited, stuck, never started, or skipped as a stacked
+//     pull request): `full review` if CodeRabbit never reviewed the pull request, else `review`. A head CodeRabbit
+//     reviewed without a word (its check "Finished", no review posted) gets a `full review`, as a plain one would be
+//     declined as "Already reviewed the last commit". Not into main, though: a release or hotfix is reviewed only when
+//     someone asks (.coderabbit.yaml);
 //   - CodeRabbit refusing an ask under its rate limit: the same ask again once the wait it gave is over;
 //   - an ask CodeRabbit took that never finished: `review`;
-//   - a pull request CodeRabbit never reviewed, whose first review was rate limited, got stuck or never started:
-//     `review`;
-//   - anything else (a review of the head, an answer that found nothing to say, "Already reviewed the last commit", a
-//     push since the last review, an ask still unanswered): nothing.
+//   - CodeRabbit declining as "Already reviewed the last commit", or finishing a plain review without a word:
+//     `full review`;
+//   - a review of the head, a full review taken, other declines, or an ask still unanswered: nothing.
 // A CodeRabbit "review" with no body and no top-level comment is its answer to a thread reply, not a review of the
 // commit, so it doesn't count.
 // Every notice and refusal, on any pull request, says when the allowance is back, and the latest holds back every ask,
@@ -59,9 +61,8 @@ const SETTLE_MS = 3 * MINUTE;
 // A waiting run looks again just after the time it waited for, and never sooner than this after its last look.
 const WAKE_MARGIN_MS = 1000;
 const MIN_PAUSE_MS = 30_000;
-// How a CodeRabbit check ends when the review finished, or was skipped on purpose: neither comes out differently asked
-// again. Rate-limited checks end "neutral" too, and are told apart by their title.
-const SETTLED = new Set(["success", "skipped", "neutral"]);
+// Releases (develop into it) and hotfixes go into this branch; CodeRabbit reviews them only when asked.
+const RELEASE_BRANCH = "main";
 // How often a waiting run looks for a newer one to leave the rest to.
 const HANDOVER_POLL_MS = 60_000;
 
@@ -226,7 +227,12 @@ export function pullState({ pull, checkRuns, headDate, comments, reviews = [], r
         limited: true,
       });
     }
-    if (outcome === "declined") return no(`CodeRabbit declined: ${declineReason(reply.body)}`);
+    if (outcome === "declined") {
+      if (/already\s+reviewed/i.test(plain(reply.body))) {
+        return wait({ since: last.at, why: "CodeRabbit had already reviewed the last commit", ask: FULL_ASK });
+      }
+      return no(`CodeRabbit declined: ${declineReason(reply.body)}`);
+    }
     if (outcome !== "accepted") return no(`CodeRabbit's answer at ${reply.created_at} isn't one this knows`);
     if (full) return no(`CodeRabbit took the full review asked for at ${ask.created_at}`);
     // A plain review it finished: with a review posted that would be the newest thing, so this one found nothing.
@@ -238,29 +244,31 @@ export function pullState({ pull, checkRuns, headDate, comments, reviews = [], r
     }
     const done = time(reply.updated_at);
     if (now - done < SETTLE_MS) return no("CodeRabbit only just finished", done + SETTLE_MS);
-    return no(`the review asked for at ${ask?.created_at ?? reply.created_at} found nothing to say`);
+    return wait({ since: done, why: "the review asked for found nothing to say", ask: FULL_ASK });
   }
 
-  // Nothing since the push. Only an ask brings a review of a push, so all a pull request can be owed here is its first
-  // review: one that was rate limited, got stuck or never started.
-  // A review that finished without a word left no review behind, only its reply, and still reviewed the pull request.
-  const reviewedBefore =
-    reviews.some((r) => isReview(r, topLevel)) ||
-    comments.some((c) => isSummary(c) && c.body.includes(WALKTHROUGH_MARKER)) ||
-    comments.some((c) => isReply(c) && replyOutcome(c.body) === "accepted" && /finished/i.test(plain(c.body)));
-  if (reviewedBefore) return no("pushed to since CodeRabbit's last review; a push is reviewed when someone asks");
+  // Nothing since the push, which CodeRabbit reviews on its own: a head it didn't review is owed one, but for a release
+  // or hotfix, whose check is skipped on purpose.
+  if (pull.base?.ref === RELEASE_BRANCH) {
+    return no(`a pull request into ${RELEASE_BRANCH} is reviewed only when someone asks`);
+  }
   if (!check && now - headDate < MISSED_HEAD_MS) {
     return no("no CodeRabbit check on its head yet", headDate + MISSED_HEAD_MS);
   }
   if (check?.status === "completed" && now - time(check.completed_at) < SETTLE_MS) {
     return no("CodeRabbit only just finished", time(check.completed_at) + SETTLE_MS);
   }
+  if (check?.conclusion === "success") {
+    return wait({ since: time(check.completed_at), why: "CodeRabbit reviewed the push without a word", ask: FULL_ASK });
+  }
+  // A review that finished without a word left no review behind, only its reply, and still reviewed the pull request.
+  const reviewedBefore =
+    reviews.some((r) => isReview(r, topLevel)) ||
+    comments.some((c) => isSummary(c) && c.body.includes(WALKTHROUGH_MARKER)) ||
+    comments.some((c) => isReply(c) && replyOutcome(c.body) === "accepted" && /finished/i.test(plain(c.body)));
   const summary = comments.find(isSummary);
   const limited = check ? rateLimited(check) : Boolean(summary?.body.includes(RATE_LIMIT_MARKER));
   const said = check ? `CodeRabbit's check on the push says "${check.output?.title ?? check.conclusion}"` : "";
-  // Finished, or skipped on purpose, and not for its limit: asking again would get the same. One that ended any
-  // other way (cancelled, failed, timed out) reviewed nothing, so it's still owed.
-  if (check?.status === "completed" && !limited && SETTLED.has(check.conclusion)) return no(said);
   const own = limited ? noticesFrom(comments, now).filter((n) => n.kind === "summary" && n.at >= headDate) : [];
   const notBefore = own.length
     ? Math.max(...own.map((n) => n.until))
@@ -271,7 +279,7 @@ export function pullState({ pull, checkRuns, headDate, comments, reviews = [], r
     since: headDate,
     notBefore,
     why: said || `CodeRabbit never picked up the push of ${iso(headDate)}`,
-    ask: ASK,
+    ask: reviewedBefore ? ASK : FULL_ASK,
     limited,
   });
 }

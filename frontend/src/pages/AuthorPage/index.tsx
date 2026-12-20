@@ -79,7 +79,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
   const showToast = useToast();
   const isSelf = authorId === SELF_AUTHOR_ID;
   const filters = useModelFilters();
-  const { generative, hiddenProviders, licenseAllows, licensed } = filters;
+  const { generative, hiddenProviders, licenseAllows, licensed, printed } = filters;
   const sources = useLibrarySources(null);
   const finishedVersion = useFinishedVersion();
   const isBackgroundReload = useBackgroundReload(finishedVersion);
@@ -283,6 +283,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit,
@@ -320,7 +321,18 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authorId, isSelf, generative, hiddenProviders, licenseAllows, licensed, sortMode, direction, finishedVersion]);
+  }, [
+    authorId,
+    isSelf,
+    generative,
+    hiddenProviders,
+    licenseAllows,
+    licensed,
+    printed,
+    sortMode,
+    direction,
+    finishedVersion,
+  ]);
 
   const loadMore = async () => {
     if (loading || loadingMore || !hasMore || !authorId) return;
@@ -333,6 +345,7 @@ export default function AuthorPage({ theme, previewMode, onUnauthorized, viewer,
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit: PAGE_SIZE,

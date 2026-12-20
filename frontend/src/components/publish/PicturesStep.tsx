@@ -16,6 +16,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import type { PublishForm, PublishInput } from "../../api/publish";
 import { printsApi } from "../../api/prints";
 import type { PublishRules } from "../../providers/_lib/types.generated";
+import InlineNote from "../InlineNote";
 import { menuPosition, reopenContextMenuBelow } from "../Layout/ConfigurationDialog/AppTiles";
 
 type Props = {
@@ -45,12 +46,21 @@ export default function PicturesStep({ form, input, rules, onChange }: Props) {
   const menuPicture = menu ? form.pictures.find((p) => p.id === menu.id) : undefined;
   const tooFew = picked.length < rules.minPictures;
   const tooMany = picked.length > rules.maxPictures;
+  // Sites review a public model, and most turn down one with no photo of it printed: amber once it's going public with
+  // Thingport's renders alone.
+  const renders = new Set(form.pictures.filter((p) => p.generated).map((p) => p.id));
+  const rendersOnly = picked.length > 0 && picked.every((id) => renders.has(id));
 
   return (
     <>
       <Typography variant="body2" color={tooFew || tooMany ? "error" : "text.secondary"} sx={{ mb: 1.5 }}>
         {t("publish.pictures.count", { count: picked.length, min: rules.minPictures, max: rules.maxPictures })}
       </Typography>
+      {rules.visibilities.includes("public") && (
+        <InlineNote tone={input.visibility === "public" && rendersOnly ? "warning" : "info"} sx={{ mt: -0.5, mb: 1.5 }}>
+          {t("publish.pictures.realPhotos")}
+        </InlineNote>
+      )}
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: 1 }}>
         {form.pictures.map(({ id, generated, url }) => {
           const at = picked.indexOf(id);

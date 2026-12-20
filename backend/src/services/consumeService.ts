@@ -3,10 +3,11 @@ import fsSync from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { prisma } from "../db";
-import { CONSUME_DIR, IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS, UPLOADABLE_EXTS } from "../config";
+import { CONSUME_DIR, IMPORT_MAX_BYTES, RENDERABLE_MODEL_EXTS } from "../config";
 import { HttpError, guessMimeFromPath } from "../utils/fileUtils";
-import { LEGACY } from "../files/kinds";
+import { LEGACY, kindOfStored, standAloneOf } from "../files/kinds";
 import { isJunk, normalizeFileName, numberedName, type NormalName } from "../files/names";
+import { folderInModel, planIntake } from "../intake/plan";
 import { listZipEntries, readZipEntry } from "../utils/zipReader";
 import { normalizeZipEntryPath, resolveZipCategoryId } from "./zipService";
 import { createPrint, savedSources, type NewPlateInput } from "./printCreation";
@@ -781,8 +782,13 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     ...pictures.map((picture) => `picture:${picture.source}`),
   ];
 
+  /** What a file makes on its own (D4-A K3): a plate, a model with no plates (a script or CAD file), or nothing. */
+  const standsAs = (item: Item) => standAloneOf(kindOfStored(path.basename(item.rel)));
+
   const importEach = async (item: Item) => {
-    if (!UPLOADABLE_EXTS.has(extOf(item.rel))) return notImported(item);
+    // A picture, document or archive on its own makes no model (D4-B): it's set aside. A zip inside a zip beside other
+    // files is one of those files (D4-H).
+    if (!standsAs(item)) return notImported(item);
     const copies: string[] = [];
     const key = modelKey(userId, [item]);
     const counted = (printId: string) => {
@@ -792,6 +798,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     };
     try {
       const filename = normalizeFileName(path.basename(item.rel));
+      const file = { filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) };
+      // A script or CAD file is a model with no plates, standing on it.
+      const p0 = standsAs(item) === "p0";
       const { print } = await createPrint(
         userId,
         {
@@ -799,8 +808,8 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           categorySource: "MANUAL",
         },
         path.parse(filename).name,
-        [{ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) }],
-        { clientKey: key, sources: sourcesOf([item]) },
+        p0 ? [] : [file],
+        { clientKey: key, sources: sourcesOf([item]), files: p0 ? [file] : [] },
       );
       await gone(item);
       counted(print.id);
@@ -822,11 +831,13 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     }
   };
 
-  /** One model from a folder: its 3D files the plates, its other files saved with them in the one create (the first
+  /** One model from a folder: its 3D files the plates, or with none its laser and sliced files, or with neither none
+   *  (it stands on its scripts and CAD files, D4-A K3); its other files saved with them in the one create (the first
    *  sliced file its prepared print, D4-J), and its pictures added after. */
   const importFolder = async (folders: string[], group: Item[]) => {
     const sorted = group.toSorted(byName);
-    const plates = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
+    const renderable = sorted.filter((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)));
+    const plates = renderable.length ? renderable : sorted.filter((i) => standsAs(i) === "plate");
     const pictures = sorted.filter(
       (i) => !plates.includes(i) && PREVIEW_IMAGE_EXTS.has(extOf(i.rel)) && i.size <= PREVIEW_IMAGE_MAX_BYTES,
     );
@@ -840,12 +851,24 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
       const inputs: NewPlateInput[] = [];
       for (const item of plates) {
         const filename = normalizeFileName(path.basename(item.rel));
-        inputs.push({ filename, mime: guessMimeFromPath(filename), tempFilePath: await checkedCopy(item, copies) });
+        inputs.push({
+          filename,
+          mime: guessMimeFromPath(filename),
+          tempFilePath: await checkedCopy(item, copies),
+          folder: folderInModel(item.rel, { root: folders.join("/") }),
+        });
       }
       const kept = [];
       for (const item of others) {
         const filename = path.basename(item.rel);
-        kept.push({ tempFilePath: await checkedCopy(item, copies), filename, mime: guessMimeFromPath(filename) });
+        // A file of a folder inside the model's, which joined it, keeps that folder.
+        const folder = folderInModel(item.rel, { root: folders.join("/") });
+        kept.push({
+          tempFilePath: await checkedCopy(item, copies),
+          filename,
+          mime: guessMimeFromPath(filename),
+          folder,
+        });
       }
       const { print, plates: created } = await createPrint(
         userId,
@@ -892,11 +915,12 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
     summary.models += 1;
     summary.files += plates.length + others.length;
     summary.printIds.push(printId);
-    await addPictures(printId, firstPlateId, pictures);
+    await addPictures(printId, firstPlateId, pictures, folders.join("/"));
   };
 
-  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file. */
-  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[]) => {
+  /** A folder's pictures added to its model, the first taking over from renders; one it can't show kept as a file, in
+   *  its folder under the model's `root` (at the model's top when a run cut off left the root unknown). */
+  const addPictures = async (printId: string, firstPlateId: string | undefined, pictures: Item[], root?: string) => {
     let preferred = false;
     for (const item of pictures) {
       try {
@@ -912,7 +936,9 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
           await fs.copyFile(item.path, copy);
           try {
             const filename = path.basename(item.rel);
-            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename));
+            await saveFileFromTemp(userId, printId, copy, filename, guessMimeFromPath(filename), {
+              folder: root === undefined ? null : folderInModel(item.rel, { root }),
+            });
           } finally {
             await fs.rm(copy, { force: true });
           }
@@ -927,18 +953,22 @@ export async function consumeFolder(dir = CONSUME_DIR): Promise<ConsumeSummary |
   };
 
   if (mode === "folder") {
-    const groups = new Map<string, Item[]>();
-    for (const item of importable) {
-      const key = foldersOf(item.rel).join("/");
-      groups.set(key, [...(groups.get(key) ?? []), item]);
+    // A folder with a file that stands on its own is a model, the folders inside it with none joining it (intake/plan.ts);
+    // the files at the top, and those under no such folder, are each tried alone.
+    const plan = planIntake(
+      importable.map((item) => item.rel),
+      "folder",
+    );
+    // Every item at a path: two zips can each bring one there.
+    const byRel = new Map<string, Item[]>();
+    for (const item of importable) byRel.set(item.rel, [...(byRel.get(item.rel) ?? []), item]);
+    const planned = new Set(plan.models.flatMap((model) => model.files));
+    for (const model of plan.models) {
+      const group = model.files.flatMap((rel) => byRel.get(rel) ?? []);
+      if (model.root) await importFolder(model.root.split("/"), group);
+      else for (const item of group) await importEach(item);
     }
-    for (const [key, group] of groups) {
-      if (key && group.some((i) => RENDERABLE_MODEL_EXTS.has(extOf(i.rel)))) {
-        await importFolder(key.split("/"), group);
-      } else {
-        for (const item of group) await importEach(item);
-      }
-    }
+    for (const item of importable) if (!planned.has(item.rel)) await importEach(item);
   } else {
     for (const item of importable) await importEach(item);
   }

@@ -75,7 +75,7 @@ main() {
   printf '%s\n' "Your secrets are in .env there. Keep it; the database password is needed to start Thingport again."
   printf '%s\n' "Update later with: docker compose pull && docker compose up -d"
   printf '%s\n' "If the page does not load after a minute, check the logs:"
-  printf '  cd "%s" && docker compose logs backend\n' "$PWD"
+  printf '  cd "%s" && docker compose logs thingport\n' "$PWD"
 }
 
 main "$@"

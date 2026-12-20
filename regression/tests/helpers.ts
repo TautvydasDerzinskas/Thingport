@@ -70,6 +70,8 @@ export type Print = {
   preview_images: { id: string; position: number; generated?: boolean }[];
   supporting_file_count: number;
   thumb_url: string | null;
+  /** What a model with no plates stands on: its script, else its CAD file. */
+  primary_file: { role: "plate" | "supporting"; filename: string } | null;
 };
 export type Category = { id: string; name: string; parent_id: string | null; kind: "category" | "folder" };
 export type Summary = { model_count: number; category_count: number; collection_count: number };
@@ -102,6 +104,21 @@ export class Api {
     });
     if (!res.ok()) throw new Error(`POST /api/upload -> ${res.status()}${why(res.status())}`);
     return ((await res.json()) as { prints: { id: string }[] }).prints[0].id;
+  }
+
+  /** Test setup: a model imported from a link the fake provider answers (fixtures/fake-provider.cjs), and its id. */
+  async importLink(url: string): Promise<string> {
+    const headers = { Authorization: `Bearer ${this.token}` };
+    // The fake provider takes any sign-in, but the import asks for one.
+    const signIn = await this.request.patch("/api/settings/makerworld", {
+      headers,
+      data: { cookie: "token=regression" },
+    });
+    if (!signIn.ok()) throw new Error(`PATCH /api/settings/makerworld -> ${signIn.status()}${why(signIn.status())}`);
+    const res = await this.request.post("/api/import", { headers, data: { url } });
+    if (!res.ok()) throw new Error(`POST /api/import -> ${res.status()}${why(res.status())}`);
+    const body = (await res.json()) as { print?: { id: string }; id?: string };
+    return (body.print?.id ?? body.id)!;
   }
 
   /** Test setup: a file kept beside a model's plates. */

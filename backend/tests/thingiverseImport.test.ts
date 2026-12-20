@@ -217,6 +217,25 @@ describe("importPrintFromUrl -- Thingiverse", () => {
     expect(result.previewImages.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("imports a Thing of only a script as a model with no plates, standing on it", async () => {
+    await setThingiverseAccessToken(ACCESS_TOKEN);
+    const scad = "https://cdn.thingiverse.com/assets/test/box.scad";
+    const site = mockThingiverseFetch({
+      detailBody: { ...THING_DETAIL, zip_data: { files: [{ name: "box.scad", url: scad }], images: [] } },
+    });
+    global.fetch = (async (input: RequestInfo | URL) =>
+      String(input) === scad ? new Response("cube(10);", { status: 200 }) : site(input)) as typeof fetch;
+    // Its own owner: the Thing is in the other one's library already.
+    const owner = await prisma.user.create({
+      data: { email: `thing-script-${Date.now()}@example.com`, displayName: "S" },
+    });
+
+    const result = await importPrintFromUrl(owner.id, THING_URL, { url: THING_URL, tags: [] });
+    expect(result.plates).toEqual([]);
+    const files = await prisma.printFile.findMany({ where: { printId: result.print.id } });
+    expect(files.map((file) => [file.filename, file.role])).toEqual([["box.scad", "SUPPORTING"]]);
+  });
+
   it("dedupes a re-import of the same Thing instead of hitting the API again", async () => {
     await setThingiverseAccessToken(ACCESS_TOKEN);
     const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async () => {

@@ -117,7 +117,7 @@ and `claude-opus-5-5`.
 Any other service with an OpenAI-compatible chat completions API that supports structured (JSON schema) output should
 work as well.
 
-> **Running the model on the same machine as Thingport?** The backend runs in a container, where `localhost` means
+> **Running the model on the same machine as Thingport?** Thingport runs in a container, where `localhost` means
 > the container itself. Use the machine's LAN address, such as `http://192.168.1.20:11434`, or the service name if
 > Ollama runs in the same Compose file (`http://ollama:11434`). Ollama only listens on `localhost` by default: set
 > `OLLAMA_HOST=0.0.0.0` so the container can reach it.
@@ -198,7 +198,7 @@ the AI asks to look, pictures of the design.
 [System Health](system-health.md), under **Administration → Overview**, checks the default AI model with the rest of
 Thingport and says what's wrong:
 
-- **Not answering**: check that the provider is running and reachable from the backend container (see above), and that
+- **Not answering**: check that the provider is running and reachable from Thingport's container (see above), and that
   the API base URL and key are right.
 - **Model missing**: the provider answered but doesn't list the model. Check its name, or pull it first
   (`ollama pull qwen2.5:7b`).

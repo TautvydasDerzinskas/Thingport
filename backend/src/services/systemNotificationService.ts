@@ -3,7 +3,7 @@ import { prisma } from "../db";
 import { SYSTEM_NOTIFICATIONS_URL } from "../config";
 import { UNREAD_RETENTION_DAYS } from "./notificationService";
 import { createKeyedLock } from "../utils/concurrency";
-import { getBackendVersion } from "./versionService";
+import { type Setup, getBackendVersion, getSetup } from "./versionService";
 
 const FETCH_TIMEOUT_MS = 15_000;
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -36,8 +36,70 @@ const entrySchema = z.object({
     .trim()
     .regex(/^(<=|>=|<|>|=)?\s*\d+\.\d+\.\d+$/)
     .nullish(),
+  // Only instances in that setup get it; omitted for both. Versions before 1.10.0 ignore it, and are all "split".
+  setup: z.enum(["single", "split"]).nullish(),
 });
 export type SystemNotificationEntry = z.infer<typeof entrySchema>;
+
+const ONE_CONTAINER_GUIDE = "https://thingport.net/docs/guides/one-container/";
+
+// The file's "split_setup": where the two-container setup stands, for its instances to show (getSetupNotice).
+const splitSetupSchema = z.object({
+  status: z.enum(["deprecated", "ended"]),
+  // The last release published for it, once it has ended.
+  last_version: z
+    .string()
+    .trim()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .nullish(),
+  guide: z
+    .string()
+    .url()
+    .refine((value) => value.startsWith("https://"))
+    .nullish(),
+});
+export type SplitSetupFlag = z.infer<typeof splitSetupSchema>;
+
+/** Null when the file has none, which clears it; undefined when it's malformed, which keeps the last one read. */
+export function parseSplitSetup(data: unknown): SplitSetupFlag | null | undefined {
+  const raw = (data as { split_setup?: unknown } | null)?.split_setup;
+  if (raw === undefined || raw === null) return null;
+  const parsed = splitSetupSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+const SPLIT_SETUP_KEY = "split_setup";
+
+/** Kept from the last fetch, so an instance that's offline still shows it. */
+export async function getSplitSetupFlag(): Promise<SplitSetupFlag | null> {
+  const row = await prisma.setting.findUnique({ where: { key: SPLIT_SETUP_KEY } });
+  const parsed = splitSetupSchema.safeParse(row?.value);
+  return parsed.success ? parsed.data : null;
+}
+
+export async function saveSplitSetupFlag(flag: SplitSetupFlag | null): Promise<void> {
+  if (!flag) await prisma.setting.deleteMany({ where: { key: SPLIT_SETUP_KEY } });
+  else
+    await prisma.setting.upsert({
+      where: { key: SPLIT_SETUP_KEY },
+      create: { key: SPLIT_SETUP_KEY, value: flag },
+      update: { value: flag },
+    });
+}
+
+/** What a two-container instance's admins are told about moving to one container: that it's there to move to until
+ *  the file says the setup is deprecated or has ended. Nothing for a one-container instance. */
+export type SetupNotice = { status: "available" | "deprecated" | "ended"; last_version: string | null; guide: string };
+
+export async function getSetupNotice(setup: Setup = getSetup()): Promise<SetupNotice | null> {
+  if (setup === "single") return null;
+  const flag = await getSplitSetupFlag();
+  return {
+    status: flag?.status ?? "available",
+    last_version: (flag?.status === "ended" && flag.last_version) || null,
+    guide: flag?.guide ?? ONE_CONTAINER_GUIDE,
+  };
+}
 
 export function compareVersions(a: string, b: string): number {
   const pa = a.split(".").map(Number);
@@ -78,11 +140,14 @@ export function parseSystemNotifications(data: unknown): SystemNotificationEntry
   });
 }
 
-async function fetchSystemNotifications(url: string): Promise<SystemNotificationEntry[] | null> {
+type SystemNotificationsFile = { entries: SystemNotificationEntry[]; splitSetup: SplitSetupFlag | null | undefined };
+
+async function fetchSystemNotifications(url: string): Promise<SystemNotificationsFile | null> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return null;
-    return parseSystemNotifications(await res.json());
+    const data: unknown = await res.json();
+    return { entries: parseSystemNotifications(data), splitSetup: parseSplitSetup(data) };
   } catch {
     return null;
   }
@@ -98,15 +163,18 @@ export function deliverSystemNotifications(
   entries: SystemNotificationEntry[],
   now = new Date(),
   version = getBackendVersion(),
+  setup = getSetup(),
 ): Promise<number> {
   return withDeliveryLock("system", async () => {
     const oldest = now.getTime() - UNREAD_RETENTION_DAYS * DAY_MS;
-    // No receipt for a version mismatch, so an entry still reaches an instance that updates into its range.
+    // No receipt for a version or setup mismatch, so an entry still reaches an instance that updates into its range or
+    // moves to its setup.
     const due = entries.filter(
       (e) =>
         e.published_at.getTime() <= now.getTime() &&
         e.published_at.getTime() >= oldest &&
-        matchesVersion(e.version, version),
+        matchesVersion(e.version, version) &&
+        (!e.setup || e.setup === setup),
     );
     if (!due.length) return 0;
     const [users, receipts] = await Promise.all([
@@ -148,8 +216,10 @@ export function deliverSystemNotifications(
 
 export async function syncSystemNotifications(url = SYSTEM_NOTIFICATIONS_URL): Promise<void> {
   if (!url) return;
-  const entries = await fetchSystemNotifications(url);
-  if (entries) await deliverSystemNotifications(entries);
+  const file = await fetchSystemNotifications(url);
+  if (!file) return;
+  if (file.splitSetup !== undefined) await saveSplitSetupFlag(file.splitSetup);
+  await deliverSystemNotifications(file.entries);
 }
 
 /** Once at startup, then every few hours. */

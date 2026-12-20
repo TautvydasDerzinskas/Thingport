@@ -6,7 +6,7 @@ import type { AccentColor, RenderColor, ThemeSelection } from "../constants/sett
 import type { ProviderId } from "../providers/index.generated";
 import { invalidateAiCategorizationStatus } from "./aiCategorization";
 import type { QualityIssueCode, QualitySeverity } from "./prints";
-import type { PhotoKeep } from "./admin";
+import type { PhotoKeep, SiteFilesLimit } from "./admin";
 
 /** What API tokens may do at /api/mcp, instance-wide. */
 export type McpAccess = "off" | "read" | "write";
@@ -316,12 +316,27 @@ export type ImportProvider = ProviderId;
 /** An admin can turn a provider off for the whole instance; menus hide it then. */
 export type ProviderSetting = { id: ImportProvider; enabled: boolean };
 
+/** What a two-container instance's admins are told about moving to one container; null for one container. */
+export type SetupNotice = {
+  /** "available" until the repo says the two-container setup is deprecated, then "ended" once it gets no updates. */
+  status: "available" | "deprecated" | "ended";
+  /** Its last release, once ended. */
+  last_version: string | null;
+  /** The migration guide, https. */
+  guide: string;
+};
+
 export type VersionCheck = {
-  /** Null from a backend older than versioning. */
+  /** "single" for the one-container image. Missing from a backend older than 1.10.0, which is "split". */
+  setup?: "single" | "split";
+  /** Null from a backend older than versioning. The one-container image's own, which the frontend shares. */
   backend_version?: string | null;
   backend_sha: string | null;
   latest_backend_sha: string | null;
   latest_frontend_sha: string | null;
+  /** The one-container image's latest build, compared with backend_sha there. */
+  latest_app_sha?: string | null;
+  setup_notice?: SetupNotice | null;
 };
 
 // Inlined by Vite from the GIT_SHA build arg; null in dev, which the update checker treats as
@@ -531,6 +546,24 @@ export const settingsApi = {
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the photos setting"));
     return (await res.json()).keep;
+  },
+
+  /** How much of a site's other files an import keeps per model. */
+  getSiteFilesLimit: async (): Promise<SiteFilesLimit> => {
+    const res = await fetch(`${apiBase()}/settings/import-supporting-files`, { headers: authHeaders() });
+    assertOk(res, "Failed to load the site files setting");
+    return (await res.json()).limit;
+  },
+
+  updateSiteFilesLimit: async (limit: SiteFilesLimit): Promise<SiteFilesLimit> => {
+    const res = await fetch(`${apiBase()}/settings/import-supporting-files`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ limit }),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to save the site files setting"));
+    return (await res.json()).limit;
   },
 
   /** Goes over the stored files again; refused with the server's message while the switch is off or files are moving. */

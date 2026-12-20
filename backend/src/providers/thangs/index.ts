@@ -106,7 +106,8 @@ export const thangsImport: SourcedImport<null, ThangsModelResolution> = {
     try {
       const file = await withThangsToken(userId, token, (fresh) => fetchThangsDownload(modelId, fresh));
       if (!file) throw thangsUnavailable(resolved);
-      downloaded.push(...((await kit.downloadSignedFile(file, isThangsFileHost, BLOCKED)) ?? []));
+      // What its zip holds beside the design is offered as the site's other files.
+      downloaded.push(...((await kit.downloadSignedFile(file, isThangsFileHost, BLOCKED, { others: true })) ?? []));
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
       throw err;

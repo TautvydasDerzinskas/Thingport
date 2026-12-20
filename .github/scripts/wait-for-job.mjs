@@ -1,5 +1,6 @@
 // Waits for another workflow so the backend's and frontend's images, built by workflows of their own, go out in step.
-// Run by build-image.yml's publish job, between pushing an image untagged and tagging it.
+// Run by build-image.yml's publish job, between pushing an image untagged and tagging it, and by app-image.yml before it
+// builds from the two.
 //
 // With a job name (a release on main): waits until that job has succeeded in the other workflow's run for the same
 // commit, or not at all when there's no such run (a merge that changes only this image). A failed job is waited on
@@ -18,8 +19,9 @@ if (!workflow || !(Number(minutes) > 0)) {
 }
 const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF_NAME, GH_TOKEN } = process.env;
 const deadline = Date.now() + Number(minutes) * 60_000;
-// GITHUB_TOKEN may make 1,000 API requests an hour for the repository, shared by every workflow.
-const POLL_MS = 15_000;
+// GITHUB_TOKEN may make 1,000 API requests an hour for the repository, shared by every workflow, and a wait can last
+// an hour and a half (app-image.yml on develop), with up to three waiting at once on main.
+const POLL_MS = 30_000;
 // How long no run for this commit is taken as "not yet created" before it means "not triggered".
 const NO_RUN_GRACE_MS = 2 * 60_000;
 

@@ -18,6 +18,7 @@ import {
   isRecord,
 } from "../../services/importResolvers";
 import { decodeHtmlEntities } from "../../utils/htmlEntities";
+import { fromSiteOf, kindOfStored } from "../../files/kinds";
 import { makerworldLicenseFrom } from "./license";
 import manifest from "./manifest.generated";
 import {
@@ -115,6 +116,39 @@ function makerworldModelFiles(files: unknown[]): Record<string, unknown>[] {
     if (Array.isArray(file.children)) flat.push(...makerworldModelFiles(file.children));
   }
   return flat;
+}
+
+/**
+ * The files a design's file list names that an import of one of its print profiles keeps beside the profile's own
+ * (Q11), each with the folders it's in: those the site's other files take, by the kind table, but for its scripts, which
+ * the scripts' zip brings where the creator shared them, and its sliced files, as the profile is the model's print. A
+ * folder's name has no extension, so it would pass for such a file: folders are only where the files are.
+ */
+export function makerworldSiteFileList(design: Record<string, unknown>): { name: string; folder: string | null }[] {
+  const extension = design.designExtension;
+  if (!isRecord(extension) || !Array.isArray(extension.model_files)) return [];
+  const listed: { name: string; folder: string | null }[] = [];
+  const walk = (files: unknown[], folders: string[]) => {
+    for (const file of files.filter(isRecord)) {
+      if (file.isDir === true || Array.isArray(file.children)) {
+        const dir = typeof file.dirName === "string" ? file.dirName.trim() : "";
+        if (Array.isArray(file.children)) walk(file.children, dir ? [...folders, dir] : folders);
+        continue;
+      }
+      const name = typeof file.modelName === "string" ? file.modelName.trim() : "";
+      if (!name || file.protected === true) continue;
+      const kind = kindOfStored(name);
+      if (kind === "script" || kind === "sliced" || fromSiteOf(kind) !== "keep") continue;
+      listed.push({ name, folder: folders.length ? folders.join("/") : null });
+    }
+  };
+  walk(extension.model_files, []);
+  return listed;
+}
+
+/** Whether a design's file list names a file an import of one of its print profiles keeps (makerworldSiteFileList). */
+export function makerworldListsSiteFiles(design: Record<string, unknown>): boolean {
+  return makerworldSiteFileList(design).length > 0;
 }
 
 /**

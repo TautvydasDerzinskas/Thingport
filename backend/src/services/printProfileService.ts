@@ -1,6 +1,7 @@
 // The print profiles a model was imported with, as the model page shows them: each profile's plate keeps what its
-// provider said and what its own 3MF says (Plate.profile), and the page sees the two merged. A profile is read when it
-// comes in, and an older import's when its owner first opens it, in the background, one model at a time.
+// provider said and what its own 3MF says (Plate.profile), and the page sees the two merged. Any other 3MF plate is read
+// too, and shown as a profile when its slicer saved what it was set up for. A plate is read when it comes in, and an
+// older one when its owner first opens the model, in the background, one model at a time.
 
 import fs from "node:fs";
 import type { Plate, Prisma } from "@prisma/client";
@@ -12,16 +13,18 @@ import { isProviderId } from "../providers/index.generated";
 import type { ProviderBackend } from "../providers/registry";
 import { resolvePlateFilePath } from "./printCreation";
 import {
+  hasSlicerFacts,
   isProfileProject,
   projectFilaments,
   readProfileFile,
+  readsProfileFacts,
   type ProfileFileFacts,
   type ProfileFilePlate,
 } from "./printProfileFile";
 import { rounded, type ProfileFilament, type ProviderProfileFacts } from "./printProfileFacts";
 
 /** Bumped when the 3MF reader learns something new, so stored profiles are read again. */
-export const PROFILE_FILE_VERSION = 1;
+export const PROFILE_FILE_VERSION = 2;
 /** The same for the providers' readers. */
 export const PROFILE_PROVIDER_VERSION = 1;
 /** How long a provider that had no answer for a profile is left alone before it's asked again. */
@@ -87,7 +90,15 @@ export type PrintProfileOut = {
   supports: boolean | null;
 };
 
-type ProfilePlate = Pick<Plate, "id" | "sourceInstanceId" | "profile" | "updatedAt" | "storagePath" | "sourcePath">;
+type ProfilePlate = Pick<
+  Plate,
+  "id" | "sourceInstanceId" | "filename" | "profile" | "updatedAt" | "storagePath" | "sourcePath"
+>;
+
+/** The plates readsProfileFacts takes, as a query. */
+export const PROFILE_FACT_PLATES = {
+  OR: [{ sourceInstanceId: { not: null } }, { filename: { endsWith: ".3mf", mode: "insensitive" } }],
+} satisfies Prisma.PlateWhereInput;
 
 export function storedProfile(value: Prisma.JsonValue | null | undefined): StoredProfile | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as StoredProfile) : null;
@@ -116,10 +127,11 @@ function thumbUrl(plate: Pick<Plate, "id" | "updatedAt">, index: number): string
  * its plates, and its time and filament when it was uploaded sliced. The provider fills the rest -- the name, whose it
  * is, and the times and filament of its own slice of the profile, which most 3MFs don't carry.
  */
-export function profileOut(plate: ProfilePlate): PrintProfileOut | null {
-  if (!plate.sourceInstanceId) return null;
+export function profileOut(plate: Omit<ProfilePlate, "filename">): PrintProfileOut | null {
   const stored = storedProfile(plate.profile);
   const file = stored?.file ?? null;
+  // Any other 3MF is one only when its slicer saved what it was set up for.
+  if (!plate.sourceInstanceId && !hasSlicerFacts(file)) return null;
   const provider = stored?.provider ?? null;
   const studio = stored?.studio ?? null;
   const providerPlates = provider?.plates ?? [];
@@ -194,15 +206,17 @@ function needsProvider(stored: StoredProfile | null, now: number): boolean {
 /** Whether a fill would read anything for these plates now. `providerReads` says whether the model's provider has
  *  profile facts to read at all. */
 export function profilesPending(
-  plates: Pick<Plate, "sourceInstanceId" | "profile" | "storagePath" | "sourcePath">[],
+  plates: Pick<Plate, "sourceInstanceId" | "filename" | "profile" | "storagePath" | "sourcePath">[],
   providerReads: boolean,
 ): boolean {
   const now = Date.now();
   return plates.some((plate) => {
-    if (!plate.sourceInstanceId) return false;
+    if (!readsProfileFacts(plate)) return false;
     const stored = storedProfile(plate.profile);
-    const asksProvider = providerReads && !isStudioProfileId(plate.sourceInstanceId);
-    return needsFile(stored, fileStampOf(plate)) || (asksProvider && needsProvider(stored, now));
+    const asksProvider = providerReads && Boolean(plate.sourceInstanceId) && !isStudioProfileId(plate.sourceInstanceId);
+    // A missing file is left until it's back, as the fill leaves it: asking for one would read nothing.
+    const stamp = fileStampOf(plate);
+    return (stamp !== null && needsFile(stored, stamp)) || (asksProvider && needsProvider(stored, now));
   });
 }
 
@@ -227,7 +241,7 @@ async function fillProfiles(printId: string): Promise<void> {
       sourceProvider: true,
       sourceExternalId: true,
       plates: {
-        where: { sourceInstanceId: { not: null } },
+        where: PROFILE_FACT_PLATES,
         select: {
           id: true,
           sourceInstanceId: true,
@@ -260,10 +274,13 @@ async function fillProfiles(printId: string): Promise<void> {
   }
 
   const read = await providerFactsReader(print.sourceProvider);
-  // A profile saved from Studio is the person's own: no site knows it.
+  // A profile saved from Studio is the person's own, and a 3MF that isn't a profile came from no site: none knows them.
   const wanted = read
     ? print.plates.filter(
-        (plate) => !isStudioProfileId(plate.sourceInstanceId) && needsProvider(next.get(plate.id)!, now),
+        (plate) =>
+          plate.sourceInstanceId &&
+          !isStudioProfileId(plate.sourceInstanceId) &&
+          needsProvider(next.get(plate.id)!, now),
       )
     : [];
   if (read && wanted.length && print.sourceExternalId) {
@@ -369,7 +386,7 @@ export type PrintProfilesOut = {
   pending: boolean;
   /** One is waiting or running. */
   filling: boolean;
-  /** By plate id, for the model's profile plates. */
+  /** By plate id, for the model's profile plates and its other 3MFs that name their printer, settings or slice. */
   profiles: Record<string, PrintProfileOut>;
 };
 
@@ -381,14 +398,14 @@ export async function printProfilesOut(
   plates: ProfilePlate[],
   filling: boolean,
 ): Promise<PrintProfilesOut> {
-  const profilePlates = plates.filter((plate) => plate.sourceInstanceId);
+  const factPlates = plates.filter(readsProfileFacts);
   const profiles: Record<string, PrintProfileOut> = {};
-  for (const plate of profilePlates) {
+  for (const plate of factPlates) {
     const out = profileOut(plate);
     if (out) profiles[plate.id] = out;
   }
   return {
-    pending: profilesPending(profilePlates, await providerReadsProfiles(print.sourceProvider)),
+    pending: profilesPending(factPlates, await providerReadsProfiles(print.sourceProvider)),
     filling,
     profiles,
   };

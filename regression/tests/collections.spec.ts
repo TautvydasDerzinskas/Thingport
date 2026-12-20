@@ -12,7 +12,7 @@ test("creates a collection and adds a model to it", async ({ page }) => {
   await expect(page.getByText("Regression Shelf")).toBeVisible();
 
   await uploadCube(page);
-  await page.getByRole("dialog", { name: "Edit model" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Edit model" }).getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Add to collection" }).click();
   const picker = page.getByRole("dialog", { name: "Add to collection" });

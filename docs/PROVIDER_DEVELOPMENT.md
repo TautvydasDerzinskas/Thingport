@@ -120,6 +120,8 @@ how lists are read. When a new site resembles one of these, copy that provider's
 - `browserFetchOrigins` in the manifest lists the exact HTTPS origins that need a browser's TLS handshake
   (`backend/src/utils/browserFetch.ts`). Include every affected origin, including CDN and download hosts, as with
   Thingiverse, MyMiniFactory and Thangs. Headers and cookies don't help where Cloudflare distinguishes the handshake.
+  It's Chrome's, except for the origins in `browserFetchFirefoxOrigins`, which get Firefox 128's: Thingiverse's CDN
+  turns Chrome's away. When a host starts refusing files, try each of impit's browsers against it before anything else.
 - FlareSolverr is a fallback for declared pages and API reads (`services/flaresolverr.ts`). A manifest's
   `solverRoutes` owns exact hosts, anchored path patterns, allowed query names and route-specific `credentials`
   (`query` names or `cookies: true`). Only those HTTPS destinations may enter the solver; ordinary query fields
@@ -202,10 +204,47 @@ Rules of thumb:
   looking as if Thingport lost the script.
 - **Folders**: where the site keeps a model's files in folders, set each file's `folder` on the `NewPlateInput` it
   gives back (levels joined by "/"), as Printables (`stls { folder }`), GrabCAD (`folder_path`), MyMiniFactory (an
-  archive's paths) and PIXUP (its variants and file groups) do; a zip's own folders are kept by `kit.downloadSignedFile`
-  already, so join a file's folder to theirs (`joinFolders`). Anything a source says is cleaned by
+  archive's paths) and PIXUP (its variants and file groups) do; an archive's own folders (a zip's, or a tar's:
+  `.tar`, `.tar.gz`, `.tgz`, read by `utils/archiveReader.ts`) are kept by `kit.downloadSignedFile` already, so join a file's folder to theirs (`joinFolders`). Anything a source says is cleaned by
   `normalizeFolder` (`utils/fileFolder.ts`), and the folders every file of a model shares are dropped. A file's name is
   then unique within its folder, not the model.
+- **A site's other files** (instructions, documents, drawings, pictures not in its gallery, archives that don't hold the
+  design) are only offered: `kit.offerFiles([{ name, url, size?, folder? }])`, with the size the site lists where it
+  lists one. The import decides what's kept (`import/siteFiles.ts`): by the kind table's `fromSite` (a catalogue site's,
+  one in `SITE_FILES_CATALOGUE` that lists a design in many formats, by `fromCatalogue`), within the admin's limit,
+  after the model's files, each as an optional download that never fails the import or puts the provider in a penalty
+  state. So don't count bytes, filter by kind or download one of them in the provider, and never put one through
+  `mapError`. Where a site hands out a file's link only on request (one a download is counted for), offer a `LinkSigner`
+  as its `url` with the site's `id` for it: the import calls it with the files it plans to fetch, after their listed
+  sizes were checked, a few at a time as it comes to them, so possibly several times for one model, and it changes no
+  state (Printables). Its `signal` aborts once the import's time is up: one that asks file by file stops there. A site
+  turning it away throws as an `HttpError`, with no state changed: 429 for coming too often, the session code for a
+  sign-in turned down, `CLOUDFLARE_BLOCKED_CODE` for a block (Pinshape). An import goes on without those files, and a
+  restore of many models stops on them. A site
+  that lists its files gives a restore the list with `listSiteFiles`, set `"listed"` in `SITE_FILES_RESTORE`. With no
+  mesh or laser file among a listing site's model files, the model's own are the scripts, CAD and sliced files it lists
+  (`kit.isOwnWithoutMesh`, K3), of several at one place only the first (`firstAtEachPlace`); give a CAD file's input
+  `importedFrom`, where it was on the site, so a restore finds it. With no mesh among what came, a design file that
+  didn't come, or one the model stands on, fails the import (502, or 429 when the site turned it away), rather than keep
+  the model as the rest, looking whole. Every provider says what it does with them in
+  `import/siteFilesCoverage.ts`, and one that offers them is named in importing.md's list (a test holds the two to each
+  other). Thingiverse, Printables and the catalogue sites offer everything they don't import; a format a site packs in a
+  zip of its own is offered whole, with the kind of files it `holds` (3DExport). A repair offers nothing (`offerFiles`
+  does nothing there); a profile added to a model later does, within what's left of the limit. A site that hands over a
+  zip asks
+  `kit.downloadSignedFile(file, isFileHost, blocked, { others: true })`: what the zip holds beside the design is offered
+  for it, read from the zip, and a zip with no mesh or laser file in it brings its CAD and sliced files as the model's
+  own. Pass `folder` and `names` when the provider puts the files it gets back in a folder or renames them, so the offered ones go where those
+  do (PIXUP's file groups). A zip the provider holds already, one it put back together, goes through
+  `kit.openZip(zipPath, { others: true, names })` the same way (QIDI Maker). A site that lists a model's files with
+  their links hands them all to `kit.downloadListedFiles(files, isFileHost, { blocked, failed })`: the design comes as
+  the model's, with no mesh among all of it the files the model stands on too, and the rest is offered, a zip that
+  gives the model nothing whole (NexPrint, VoxelShare).
+  A print profile's file comes by `kit.downloadSignedFile` with `{ profile: true }`: its first mesh, laser or sliced
+  file, a G-code alone or zipped included, is the profile's plate, the first input back, and with `others` the rest of
+  its zip is offered, scripts as well; a profile with none of those brings nothing. Where a site's profiles do bring
+  such files, name it in `SITE_FILES_FROM_PROFILES`, so a restore asks each of a model's profiles in turn. A file's `url` is fetched without the provider's credentials, each within
+  `IMPORT_EXTRA_TIMEOUT_MS` and all of one import's within `IMPORT_EXTRAS_TOTAL_MS`.
 - **MakerWorld** imports through the shared link import in `services/importService.ts`, which every page link of no
   provider's goes through too (`LINK_PROVIDER`). It pauses after a CAPTCHA until a manual retry (`liftHolds`). Grab
   clears one on the page for an import started there: the refusal (HTTP 418) names a Geetest `captchaId`, which the
@@ -246,9 +285,9 @@ Rules of thumb:
   watermarked per buyer and built when it's first asked for, so until it's ready that page shows the progress
   instead, which the provider reports as "come back in a minute" rather than a failure.
 - **Makerables** keeps a project's files on its CDN unsigned, so an import needs no sign-in at all. They sit on three
-  tabs -- NC programs, CAM projects and the model files the other two were cut from -- and only the model files are
-  worth importing, so the other two tabs are never asked for. A project named by its id is kept under the slug its
-  page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
+  tabs -- NC programs, CAM projects and the model files the other two were cut from. The model files are imported, and
+  the NC and CAM files offered as its other files, kept within the admin's limit. A project named by its id is kept
+  under the slug its page gives as canonical (`canonicalId` and `keptId`, as Creality Cloud's alias is).
 - **CGTrader** lists a model's files one by one on its download page, each redirecting a signed-in user to a signed
   CloudFront link, a free model's and a bought one's alike. It often has the same mesh in many formats, so only what
   a plate takes and the zips that may hold some are fetched first, its OBJs only when those brought nothing. Free
@@ -365,7 +404,8 @@ a LICENSE.txt can go beside its files (`services/licenseService.ts`, `licenseFil
 - `session`: the sign-in is missing or was turned down;
 - `downloadLimit`: the account's downloads are used up for now (MakerWorld's and Thangs' daily ones, CGTrader's free
   ones);
-- `needsGrab`: only Grab can fetch the files (MakerOnline, OwlCAD).
+- `needsGrab`: only Grab can fetch the files (MakerOnline, OwlCAD), or read the model on the site's page (an NSFW
+  Thingiverse thing, which Grab reads in the user's tab and sends as `thingiverse_thing`).
 
 `authStopText` and `stopTexts` explain why a batch stopped.
 
@@ -515,22 +555,26 @@ Open an issue first, then:
    `browse.ts` and `sync.ts` for its lists, and `categories.json`. Add its entry to `PROVIDERS` in
    `providers/registry.ts`; tsc requires it, with whatever its manifest's capabilities call for. Add any routes of its
    own to `providers/routes.ts`.
-5. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`
+5. **Its site's other files**: offer them with `kit.offerFiles`, `kit.downloadListedFiles` for a list of a model's
+   files, or `{ others: true }` for a zip, a profile's too (see
+   [Getting files](#getting-files)), or say in
+   `backend/src/import/siteFilesCoverage.ts` why there are none; tsc requires its entry.
+6. **A contract test**, `backend/tests/providers/<id>.contract.test.ts`, using `describeProviderContract`
    (`tests/providers/contract.ts`), with recorded responses in `tests/fixtures/providers/<id>/`. Never call the real
    site from a test. Every provider has one, so a change to the shared import code runs against all of them.
-6. **App**, `frontend/src/providers/<id>/`: its `CollectionTile.tsx` entered in `collectionTiles.ts`, and an
+7. **App**, `frontend/src/providers/<id>/`: its `CollectionTile.tsx` entered in `collectionTiles.ts`, and an
    `overrides.ts` entry only if needed. Its text goes under `providers.<id>` in every
    `frontend/src/i18n/locales/*.json`; `frontend/src/providers/strings.test.ts` lists what's missing.
-7. **Grab**, `extension/src/providers/<id>/`: its entry in `CONTENT_MODULES`, and its sign-in in `SESSION_SOURCES` if
+8. **Grab**, `extension/src/providers/<id>/`: its entry in `CONTENT_MODULES`, and its sign-in in `SESSION_SOURCES` if
    Grab hands one over. Its `about` is translated as `providerAbout.<id>` in every `extension/src/shared/locales/*.json`. See [extension/CONTRIBUTING.md](../extension/CONTRIBUTING.md#adding-a-provider-site).
-8. **`docs/providers/<docsSlug>.md`**, its own page.
-9. If it serves a GET that a dashboard app would read, give it an API token scope (`services/apiTokenScopes.ts`).
-10. **Its licences** in `backend/src/providers/<id>/license.ts`, set on `meta.license` (see [Licences](#licences)), with
+9. **`docs/providers/<docsSlug>.md`**, its own page.
+10. If it serves a GET that a dashboard app would read, give it an API token scope (`services/apiTokenScopes.ts`).
+11. **Its licences** in `backend/src/providers/<id>/license.ts`, set on `meta.license` (see [Licences](#licences)), with
     a test of the site's whole table in `backend/tests/providers/<id>License.test.ts`.
-11. If the site takes 3MFs as print profiles, **what it needs of one** in `publishThreeMf` (see
+12. If the site takes 3MFs as print profiles, **what it needs of one** in `publishThreeMf` (see
     [What a site needs of a 3MF](#what-a-site-needs-of-a-3mf)). Its slicer reads Bambu Studio's layout, or PrusaSlicer's
     with Thingport having its presets (eufyMake Studio's); any other needs a reader and writer of its own first.
-12. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
+13. If models can be published to it, **its rules and publisher**: `capabilities.publish` and `publish` (see
     [Publishing](#publishing)), its errors and step names in every locale, and a live check on the real site.
 
 ## What never changes
@@ -543,6 +587,10 @@ Clients in the wild, older Grab versions from the stores among them, depend on t
 - The built-in Grab sites (MakerWorld, Printables, Thingiverse). The `buildManifest` snapshot test fails on any change
   to their matches.
 - `CategoryOut`'s `<id>_cat_ids` fields.
+- `POST /import/zip` without `mode`, as every Grab's "Choose files" sends it, makes one model of the ticked entries
+  (D4-F), filed where the panel says. It made a model of each before: this is the one written exception to the rule
+  that a field or route Grab reads keeps its meaning, agreed on 21 Nov. A job stored before then still makes a model of
+  each entry. `backend/tests/upgradeCompat.test.ts` replays an older Grab's request, junk and a PDF ticked with it.
 - The import routes for a client that doesn't ask for the line with `?queue=1`, which
   `backend/tests/importQueueRoutes.test.ts` guards:
   - `POST /import` (`?async=1` too), `/import/links`, `/import/zip`, `/import/<provider>/list`,

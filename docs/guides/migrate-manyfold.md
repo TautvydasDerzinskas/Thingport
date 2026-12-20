@@ -8,16 +8,16 @@ It needs Manyfold 0.149 or newer, whose API says which folder each file is in.
 
 ## What comes, and what stays
 
-| Comes                                                                        | Stays on Manyfold                                |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ |
-| Each model with a 3D file Thingport takes (STL, 3MF, STEP, OBJ and the like) | Models with no such file: pictures or PDFs alone |
-| Its files, in the folders they were in                                       | Comments                                         |
-| Its pictures, its preview first                                              | The sensitive flag                               |
-| Its tags, apart from Manyfold's own `!new`                                   | Permissions: who may see what                    |
-| Its licence and creator                                                      | Which files are presupported                     |
-| Its caption, description and links, as its notes                             | Manyfold's accounts                              |
-| A link to a site Thingport imports from, as its source                       |                                                  |
-| Collections, if picked                                                       |                                                  |
+| Comes                                                                    | Stays on Manyfold                                |
+| ------------------------------------------------------------------------ | ------------------------------------------------ |
+| Each model with a file it can stand on: a 3D, sliced, script or CAD file | Models with no such file: pictures or PDFs alone |
+| Its files, in the folders they were in                                   | Comments                                         |
+| Its pictures, its preview first                                          | The sensitive flag                               |
+| Its tags, apart from Manyfold's own `!new`                               | Permissions: who may see what                    |
+| Its licence and creator                                                  | Which files are presupported                     |
+| Its caption, description and links, as its notes                         | Manyfold's accounts                              |
+| A link to a site Thingport imports from, as its source                   |                                                  |
+| Collections, if picked                                                   |                                                  |
 
 Manyfold's people don't come as accounts: their models go to people here (see [Owners](#run-the-migration)). A model
 linking to a page that one already in that person's library was imported from isn't brought twice.
@@ -64,12 +64,12 @@ models added since. One that stops part-way, because Manyfold or the network wen
 
 ## If something goes wrong
 
-| Message                                      | What to do                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Manyfold turned the API key down             | Check the client ID and secret, and that the key has the read scope. A deleted key is turned down too.       |
-| This Manyfold is older than 0.149            | Update Manyfold, then migrate. Older ones don't say which folder a file is in.                               |
-| That address doesn't answer as Manyfold does | Give Manyfold's own address, with its path if it's served under one.                                         |
-| This server can't reach Manyfold             | The address is as this server sees it, not your browser. From Docker, `localhost` is the container itself.   |
-| Manyfold asks to wait a few minutes          | It limits how often a key signs in. Wait, then try again.                                                    |
-| Manyfold stopped answering                   | **Start again** once it's back: what came over already is skipped.                                           |
-| Left out: no 3D file Thingport takes         | Those models have only pictures, documents or other files. Upload them by hand if you want them here anyway. |
+| Message                                      | What to do                                                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Manyfold turned the API key down             | Check the client ID and secret, and that the key has the read scope. A deleted key is turned down too.     |
+| This Manyfold is older than 0.149            | Update Manyfold, then migrate. Older ones don't say which folder a file is in.                             |
+| That address doesn't answer as Manyfold does | Give Manyfold's own address, with its path if it's served under one.                                       |
+| This server can't reach Manyfold             | The address is as this server sees it, not your browser. From Docker, `localhost` is the container itself. |
+| Manyfold asks to wait a few minutes          | It limits how often a key signs in. Wait, then try again.                                                  |
+| Manyfold stopped answering                   | **Start again** once it's back: what came over already is skipped.                                         |
+| Left out: nothing to stand on                | Those models have only pictures, documents or other files: no 3D, sliced, script or CAD file.              |

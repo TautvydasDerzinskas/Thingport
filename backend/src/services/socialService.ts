@@ -232,6 +232,25 @@ export async function readablePrintWhere(userId: string): Promise<Prisma.PrintWh
   };
 }
 
+/** What Explore may show `viewerId` of other people's models: those in a public collection, a public profile's own
+ *  designs, and those in a collection shared with them. Never their own. */
+export async function exploreModelsWhere(viewerId: string): Promise<Prisma.PrintWhereInput> {
+  return {
+    userId: { not: viewerId },
+    OR: [
+      IN_PUBLIC_COLLECTION,
+      { collectionItems: { some: { collection: sharedWithWhere(viewerId) } } },
+      ...(await publicDesigns()),
+    ],
+  };
+}
+
+/** Other people's collections Explore may show `viewerId`: public ones and those shared with them. */
+export const exploreCollectionsWhere = (viewerId: string): Prisma.CollectionWhereInput => ({
+  userId: { not: viewerId },
+  OR: [PUBLIC, sharedWithWhere(viewerId)],
+});
+
 /** A collection `userId` may open: their own, or while social features are on, a public one or one shared with
  *  them. */
 export async function readableCollection(userId: string, collectionId: string): Promise<Collection | null> {

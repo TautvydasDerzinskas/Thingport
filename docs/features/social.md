@@ -57,6 +57,10 @@ Your own shares aren't listed, since they're not news to you. With [connected in
 partners' people, collections and models show up too, each marked with the instance it's on, and **Everywhere**,
 **This instance** or a single partner narrows it down.
 
+**Search shared models and collections**, at the top of Explore, finds what people share by its name or description,
+on this instance and on connected ones, with **Models** or **Collections** to switch between the two. The search bar at the
+top (<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd>) lists shared models too, under **Shared with you**, with a link to see every match on Explore.
+
 ## Profiles
 
 Everyone's **My models** page is their profile, as the others see it: their cover, bio and links, their public models

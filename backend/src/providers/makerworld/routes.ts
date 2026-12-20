@@ -59,6 +59,8 @@ router.post(
           notes: row.notes,
           category_id: row.categoryId,
           ...resolved,
+          // The switch of the import the puzzle stopped; without one, the admin's limit decides.
+          include_supporting_files: row.includeSupportingFiles ?? undefined,
           notify: false,
         });
         // Only this row is cleared, once it's filed, so a failed filing keeps the collection to try again with.

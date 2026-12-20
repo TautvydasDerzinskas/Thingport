@@ -11,6 +11,13 @@ describe("keyedWidth", () => {
     expect(keyedWidth("ArrowRight", true, 220, right)).toBe(284);
   });
 
+  it("makes a panel under the handle taller with the up arrow, and one above it with the down arrow", () => {
+    expect(keyedWidth("ArrowUp", false, 220, { ...right, edge: "top" })).toBe(236);
+    expect(keyedWidth("ArrowDown", false, 220, { ...right, edge: "top" })).toBe(204);
+    expect(keyedWidth("ArrowDown", false, 220, { ...right, edge: "bottom" })).toBe(236);
+    expect(keyedWidth("ArrowLeft", false, 220, { ...right, edge: "top" })).toBeNull();
+  });
+
   it("stays within the limits, with Home and End going to them", () => {
     expect(keyedWidth("ArrowRight", true, 470, right)).toBe(480);
     expect(keyedWidth("ArrowLeft", false, 185, right)).toBe(180);

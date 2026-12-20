@@ -17,10 +17,11 @@ import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
 import { findStoredCopies } from "./storedContent";
 import { normalizeGeneratorScript } from "../utils/scriptLineEndings";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
+import { standAloneFiles } from "../modelFiles/standAlone";
 import { entryState, fileState, type StorageSite } from "../modelFiles/storageFs";
 import { assertLane, raiseRevision, withModel, type Lane } from "../modelFiles/lane";
 import {
-  abort,
+  abandon,
   beginOp,
   bytesAfter,
   commit,
@@ -93,9 +94,11 @@ export async function saveFileFromTemp(
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
     // Answered with the row its commit wrote: nothing read after it can make a save that went through look failed.
-    return await withModel(printId, "save-file", (lane) =>
+    const saved = await withModel(printId, "save-file", (lane) =>
       saveStagedFileIn(lane, userId, printId, staged, contentType, options),
     );
+    await markSharedFileRow(saved.id, staged);
+    return saved;
   } finally {
     await staged.dispose();
   }
@@ -114,9 +117,11 @@ export async function saveFile(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    return await withModel(printId, "save-file", (lane) =>
+    const saved = await withModel(printId, "save-file", (lane) =>
       saveStagedFileIn(lane, userId, printId, staged, contentType, options),
     );
+    await markSharedFileRow(saved.id, staged);
+    return saved;
   } finally {
     await staged.dispose();
   }
@@ -137,7 +142,30 @@ export type SaveFileOptions = {
   /** The upload ID the same request would have saved it under as a plate: refused once that store has it, so one key
    *  never names a plate and a supporting file. */
   plateKey?: string;
+  /** Where an import found it on the model's site (PrintFile.importedFrom), so a restore can fetch it again. */
+  importedFrom?: string | null;
 };
+
+/** A shared supporting file is checked against its hash after its turn, as the check reads the whole file (Lane 4), and
+ *  the check recorded in a short turn of its own while the row still names that file. Best-effort: the marker only
+ *  spares a later check. */
+export async function markSharedFileRow(
+  rowId: string,
+  { shared, contentSha256 }: Pick<StagedFile, "shared" | "contentSha256">,
+): Promise<void> {
+  if (!shared || !contentSha256) return;
+  try {
+    const now = await prisma.printFile.findUnique({ where: { id: rowId } });
+    if (!now) return;
+    const marker = await reuseMarker(managedPrintFilePath(now), true, contentSha256);
+    if (!Object.keys(marker).length) return;
+    await withModel(now.printId, "reuse-marker", (lane) =>
+      lane.tx((tx) => tx.printFile.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
+    );
+  } catch (error) {
+    log.warn("couldn't record that a supporting file shares a stored copy", { file: rowId, error });
+  }
+}
 
 async function ownPrint(userId: string, printId: string): Promise<Print> {
   const print = await prisma.print.findFirst({ where: { id: printId, userId } });
@@ -159,10 +187,26 @@ export async function saveFileFromTempIn(
   await ownPrint(userId, printId);
   const staged = await stageSupportingFile(tempPath, originalFilename, options);
   try {
-    return await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+    return await placeStagedFileIn(lane, userId, printId, staged, contentType, options);
   } finally {
     await staged.dispose();
   }
+}
+
+/** A file staged before the turn (stageSupportingFile, Lane 4), placed in it; the caller disposes of it. */
+export async function placeStagedFileIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  staged: StagedFile,
+  contentType: string | null | undefined,
+  options: SaveFileOptions = {},
+): Promise<PrintFile> {
+  assertLane(lane, printId);
+  const saved = await saveStagedFileIn(lane, userId, printId, staged, contentType, options);
+  const { shared, contentSha256 } = staged;
+  lane.afterCommit("reuse marker", () => markSharedFileRow(saved.id, { shared, contentSha256 }));
+  return saved;
 }
 
 /** A supporting file ready to place: its name, the file to rename into place (a stored copy's clone where the admin
@@ -237,7 +281,7 @@ async function saveStagedFileIn(
   printId: string,
   staged: StagedFile,
   contentType: string | null | undefined,
-  { role: givenRole, folder: givenFolder, clientKey, plateKey }: SaveFileOptions,
+  { role: givenRole, folder: givenFolder, clientKey, plateKey, importedFrom = null }: SaveFileOptions,
 ): Promise<PrintFile> {
   const print = await ownPrint(userId, printId);
   const plateKeyed =
@@ -290,10 +334,10 @@ async function saveStagedFileIn(
     const storagePath = await renderPrintFileStoragePath(print, safeName, folder);
     placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
   } catch (err) {
-    await abort(op);
-    throw err;
+    // A placement that couldn't be taken back is the model's next turn to settle: answered as that (503), not as saved
+    // or lost.
+    throw await abandon(op, err);
   }
-  const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
   const placedPath = path.relative(STORAGE, placed);
   const saved = await commit(
     op,
@@ -308,8 +352,8 @@ async function saveStagedFileIn(
           storagePath: placedPath,
           size: staged.size,
           contentSha256: staged.contentSha256,
-          ...marker,
           metadata: (staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+          importedFrom,
         },
       });
       // The print before it, if any, stays as a supporting file.
@@ -333,6 +377,31 @@ async function saveStagedFileIn(
   return saved;
 }
 
+/** Refuses a removal of some of the model's files or a rename of one that would leave a model with no plates nothing to
+ *  stand on (P0 1): its last scripts or CAD files deleted, or the last renamed to something else (".box.scad" is junk).
+ *  Read in the model's turn, so no other change takes the second-last meanwhile. */
+async function refuseLosingLastStanding(
+  printId: string,
+  change: { removing: ReadonlySet<string> } | { renaming: string; to: string },
+): Promise<void> {
+  const [plates, files] = await Promise.all([
+    prisma.plate.findMany({ where: { printId }, select: { id: true, filename: true, position: true } }),
+    prisma.printFile.findMany({ where: { printId }, select: { id: true, filename: true, role: true, folder: true } }),
+  ]);
+  if (plates.length) return;
+  const after =
+    "removing" in change
+      ? files.filter((file) => !change.removing.has(file.id))
+      : files.map((file) => (file.id === change.renaming ? { ...file, filename: change.to } : file));
+  if (standAloneFiles({ plates, files }).length && !standAloneFiles({ plates, files: after }).length) {
+    throw new HttpError(
+      409,
+      "A model with no plates keeps its last script or CAD file; delete the model instead",
+      "last_stand_alone_file",
+    );
+  }
+}
+
 /** Renames one of the model's supporting files or its prepared print in a turn of its lane, keeping its extension: its
  *  file moves to where the new name puts it and its row changes in the same operation (Journal 1, 3). A name another of
  *  the model's files in its folder has gets a number; one of Thingport's own is kept apart (keptFileName). */
@@ -351,6 +420,7 @@ export async function renameFileMovingIn(
   if (!preservesFileExtension(record.filename, name)) throw new HttpError(400, "Keep the file's original extension");
   const target = keptFileName(normalizeFileName(name), record.folder);
   if (target === record.filename) return { renamed: record, moved: "stayed" };
+  if (record.role === "SUPPORTING") await refuseLosingLastStanding(printId, { renaming: record.id, to: target });
   // Its own name aside, against every other file of its folder: a case-only change keeps its spelling while it's free.
   const filename = await availableFilename(printId, target, record.folder, { fileId: record.id });
   const print = await prisma.print.findUniqueOrThrow({ where: { id: printId } });
@@ -413,8 +483,7 @@ async function moveFileRowIn(
       throw new HttpError(409, "The file changed while it was being renamed; try again", "file_changed");
     }
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const renamed = await commit(
     op,
@@ -514,16 +583,27 @@ export async function deleteSupportingFile(userId: string, printId: string, file
 
 /** deleteSupportingFile, in a turn of the model's lane, whose owner was checked before it. */
 export async function deleteSupportingFileIn(lane: Lane, printId: string, fileId: string): Promise<Print> {
-  assertLane(lane, printId);
-  const record = await prisma.printFile.findUnique({ where: { id: fileId } });
-  if (!record || record.printId !== printId || record.role !== "SUPPORTING") {
-    throw new HttpError(404, "Supporting file not found");
-  }
-  // The file goes once the row's removal commits (Journal 5).
-  await removeWithRows(lane, printId, "delete-file", [managedPrintFilePath(record)], (tx) =>
-    tx.printFile.delete({ where: { id: fileId } }),
-  );
+  await deleteSupportingFilesIn(lane, printId, [fileId]);
   return prisma.print.findUniqueOrThrow({ where: { id: printId } });
+}
+
+/** Deletes some of the model's supporting files at once, in a turn of its lane: all of them or, refused, none. A model
+ *  with no plates keeps a script or CAD source to stand on (P0 1). Hands back the rows that went. */
+export async function deleteSupportingFilesIn(
+  lane: Lane,
+  printId: string,
+  fileIds: readonly string[],
+): Promise<PrintFile[]> {
+  assertLane(lane, printId);
+  const ids = new Set(fileIds);
+  const records = await prisma.printFile.findMany({ where: { id: { in: [...ids] }, printId, role: "SUPPORTING" } });
+  if (!ids.size || records.length !== ids.size) throw new HttpError(404, "Supporting file not found");
+  await refuseLosingLastStanding(printId, { removing: ids });
+  // The files go once the rows' removal commits (Journal 5).
+  await removeWithRows(lane, printId, "delete-file", records.map(managedPrintFilePath), (tx) =>
+    tx.printFile.deleteMany({ where: { id: { in: [...ids] } } }),
+  );
+  return records;
 }
 
 /** Where the row's file is, or null for a path that leads out of storage: nothing to keep, and nothing to look for. */
@@ -537,7 +617,7 @@ export function printFilePathOrNull(row: Pick<PrintFile, "storagePath">): string
 
 /** Whether the row's file is there. Only a regular file is: a folder at its path, or a path out of storage, is gone.
  *  A disk that can't answer throws (Fs 1), since that says nothing about the file. */
-async function printFileThere(row: Pick<PrintFile, "storagePath">, site: StorageSite): Promise<boolean> {
+export async function printFileThere(row: Pick<PrintFile, "storagePath">, site: StorageSite): Promise<boolean> {
   const where = printFilePathOrNull(row);
   if (where === null) return false;
   return (await fileState(where, site)).state === "file";
@@ -556,12 +636,32 @@ export async function lookAtPrintFiles(printId: string): Promise<void> {
  *  prepared slot (Print.preparedFile is SetNull). A file the disk can't answer for keeps its row, and the others'
  *  answers still count: an error on one file says nothing about another, and a script whose file went must go, or its
  *  download is taken for one still there. */
-export function removeMissingPrintFiles(printId: string): Promise<void> {
-  return withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
+export async function removeMissingPrintFiles(printId: string): Promise<void> {
+  await withModel(printId, "drop-missing-files", (lane) => removeMissingPrintFilesIn(lane, printId));
 }
 
-/** removeMissingPrintFiles, in a turn of the model's lane. */
-export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Promise<void> {
+/** Resets a model's author and source, so it reads as its owner's own upload, in its turn: its files' places on the site
+ *  go too, as a source linked later is another model, which no restore asks. */
+export async function resetPrintSource(printId: string): Promise<void> {
+  await withModel(printId, "reset-source", (lane) =>
+    lane.tx(async (tx) => {
+      await tx.print.update({
+        where: { id: printId },
+        data: { authorId: null, creator: null, sourceProvider: null, sourceExternalId: null },
+      });
+      await tx.printFile.updateMany({ where: { printId }, data: { importedFrom: null } });
+    }),
+  );
+}
+/** removeMissingPrintFiles, in a turn of the model's lane. A row in `spare` stays even when its file is gone, and those
+ *  are answered: what a model with no plates stands on, which a repair stores into rather than drops (P0 3). Given
+ *  `strict`, a file the disk can't answer for throws before any row is dropped. */
+export async function removeMissingPrintFilesIn(
+  lane: Lane,
+  printId: string,
+  spare: ReadonlySet<string> = new Set(),
+  { strict = false, dropped: said }: { strict?: boolean; dropped?: string[] } = {},
+): Promise<PrintFile[]> {
   assertLane(lane, printId);
   // Rows read, looked at and dropped in the model's turn: its moves take the turn too, so no path read here is one a
   // file has just left.
@@ -572,18 +672,92 @@ export async function removeMissingPrintFilesIn(lane: Lane, printId: string): Pr
     try {
       if (!(await printFileThere(row, "repair.sweep"))) gone.push(row);
     } catch (error) {
+      // A removal the owner asked for (`strict`) stops there, before it drops anything (Fs 1).
+      if (strict) throw error;
       log.warn("couldn't look at a repaired model's file, so its row stays", { print: printId, file: row.id, error });
     }
   }
-  if (!gone.length) return;
-  // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
-  await prisma.$transaction(async (tx) => {
-    await tx.printFile.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
-    await raiseRevision(tx, [printId]);
-  });
-  for (const row of gone) {
-    const where = printFilePathOrNull(row);
-    if (where) await pruneEmptyStorageDirs(path.dirname(where));
+  const dropped = gone.filter((row) => !spare.has(row.id));
+  if (dropped.length) {
+    // With the model's revision, which no turn's commit raises here; raised as every turn raises it, leaving updatedAt.
+    await prisma.$transaction(async (tx) => {
+      await tx.printFile.deleteMany({ where: { id: { in: dropped.map((row) => row.id) } } });
+      await raiseRevision(tx, [printId]);
+    });
+    said?.push(...dropped.map((row) => row.id));
+    for (const row of dropped) {
+      const where = printFilePathOrNull(row);
+      if (where) await pruneEmptyStorageDirs(path.dirname(where));
+    }
+  }
+  return gone.filter((row) => spare.has(row.id));
+}
+
+/** Stores a file into the row of one whose file is gone, in the model's turn: placed where the row's name puts it now and
+ *  the row pointed at it in the operation's commit, so the row never leaves. That is how a repair gives a model with no
+ *  plates back what it stands on: no failure, the database's included, leaves it standing on nothing, which the scan
+ *  would pass over (P0 3). The row keeps its id, name, folder and role. */
+export async function refillFileRowIn(
+  lane: Lane,
+  userId: string,
+  printId: string,
+  row: PrintFile,
+  tempPath: string,
+  contentType: string | null | undefined,
+): Promise<PrintFile> {
+  assertLane(lane, printId);
+  const print = await ownPrint(userId, printId);
+  const staged = await stageSupportingFile(tempPath, row.filename, { folder: row.folder });
+  try {
+    const begun = await beginOp(lane, "repair", { printId, userId });
+    if ("replay" in begun) throw new Error("An unkeyed operation answered as a replay");
+    const { op } = begun;
+    let placed: string;
+    try {
+      const storagePath = await printFileStoragePathFor(
+        print,
+        { ...row, printFileId: row.id, refill: true },
+        row.filename,
+      );
+      placed = await place(op, staged.file, [path.join(STORAGE, storagePath)]);
+    } catch (err) {
+      // A placement that couldn't be taken back may still sit at the row's place, where it would count as stored until
+      // the model's next turn settles it.
+      throw await abandon(op, err);
+    }
+    const marker = await reuseMarker(placed, staged.shared, staged.contentSha256);
+    const placedPath = path.relative(STORAGE, placed);
+    return await commit(
+      op,
+      async (tx) => {
+        const { count } = await tx.printFile.updateMany({
+          where: { id: row.id, printId, storagePath: row.storagePath },
+          data: {
+            storagePath: placedPath,
+            size: staged.size,
+            mime: mimeFromContentType(contentType, row.filename),
+            contentSha256: staged.contentSha256,
+            // The old file's sharing marker described a file that's gone.
+            reuseIno: null,
+            reuseCtimeNs: null,
+            ...marker,
+            metadata: staged.metadata ? (staged.metadata as Prisma.InputJsonValue) : Prisma.DbNull,
+          },
+        });
+        // Only the row as it was read: one changed since is another row's business, and the placement is taken back.
+        if (count !== 1) throw new Error("The row to store into changed");
+        return tx.printFile.findUniqueOrThrow({ where: { id: row.id } });
+      },
+      {
+        reread: async () => {
+          const refilled = await prisma.printFile.findFirst({ where: { id: row.id, storagePath: placedPath } });
+          if (!refilled) throw new Error("The refilled file's row is gone");
+          return refilled;
+        },
+      },
+    );
+  } finally {
+    await staged.dispose();
   }
 }
 

@@ -145,6 +145,7 @@ export const cults3dImport: SourcedImport<Cults3dCredentials, Cults3dModelResolu
           file,
           isCults3dFileHost,
           "Cults3D blocked the file download (rate limit). This usually clears after a while -- wait, then retry.",
+          { others: true },
         )) ?? []),
       );
     } catch (err) {

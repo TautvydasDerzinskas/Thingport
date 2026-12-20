@@ -1,0 +1,126 @@
+---
+// A blog post's "winter" decor (frontmatter `decor`), like What's new's in the app: `part="snow"` drifts flakes through
+// the post's header (put it first in a header that's position: relative), `part="hills"` is a strip of snowy hills
+// and pines under it. Decoration only: hidden from screen readers, and the snow stays still where motion is reduced.
+interface Props {
+  part: "snow" | "hills";
+}
+const { part } = Astro.props;
+
+// Where each flake starts across the header, its size, how long it falls and how far into its fall it starts.
+const flakes = [
+  [3, 14, 9, 0],
+  [12, 10, 11, -4],
+  [22, 16, 10, -7],
+  [33, 11, 12, -2],
+  [44, 14, 9.5, -5],
+  [55, 10, 11.5, -1],
+  [66, 15, 10.5, -8],
+  [77, 11, 12.5, -3],
+  [88, 14, 10, -6],
+  [97, 10, 11, -9],
+];
+const arm = "M0 0 V-10 M0 -4.5 l-2.8 -2.8 M0 -4.5 l2.8 -2.8 M0 -7.5 l-2 -2 M0 -7.5 l2 -2";
+---
+
+{
+  part === "snow" ? (
+    <div class="winter-snow" aria-hidden="true">
+      {flakes.map(([left, size, duration, delay]) => (
+        <svg
+          class="flake"
+          style={`left:${left}%;--size:${size}px;--rest:${20 + ((left * 7) % 70)}%;animation-duration:${duration}s;animation-delay:${delay}s`}
+          viewBox="-11 -11 22 22"
+        >
+          {[0, 60, 120, 180, 240, 300].map((angle) => (
+            <path d={arm} transform={`rotate(${angle})`} />
+          ))}
+        </svg>
+      ))}
+    </div>
+  ) : (
+    <svg class="winter-hills" aria-hidden="true" viewBox="0 0 736 70" preserveAspectRatio="xMidYMax slice">
+      <path class="far" d="M0 50 Q120 30 240 48 Q360 62 480 40 Q600 24 736 42 L736 70 L0 70 Z" />
+      <g class="pines">
+        <path d="M70 52 l12 -30 l12 30 Z" />
+        <path d="M96 54 l9 -22 l9 22 Z" />
+        <path d="M520 46 l13 -32 l13 32 Z" />
+        <path d="M552 48 l9 -22 l9 22 Z" />
+        <path d="M640 44 l10 -24 l10 24 Z" />
+      </g>
+      <path class="near" d="M0 58 Q180 44 368 58 Q560 70 736 52 L736 70 L0 70 Z" />
+    </svg>
+  )
+}
+
+<style>
+  .winter-snow,
+  .winter-hills {
+    --snow: #ffffff;
+    --snow-edge: #cfe3f3;
+    --snow-far: rgba(160, 199, 228, 0.45);
+    --pine: #2f7d4a;
+    --flake: rgba(56, 132, 196, 0.45);
+  }
+  :root[data-theme="dark"] .winter-snow,
+  :root[data-theme="dark"] .winter-hills {
+    --snow: #eef5fb;
+    --snow-edge: #9ab8cf;
+    --snow-far: rgba(154, 184, 207, 0.35);
+    --pine: #3f9a5e;
+    --flake: rgba(255, 255, 255, 0.8);
+  }
+  .winter-snow {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .flake {
+    position: absolute;
+    top: -16px;
+    width: var(--size);
+    height: var(--size);
+    fill: none;
+    stroke: var(--flake);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    animation: fall linear infinite;
+  }
+  @keyframes fall {
+    from {
+      transform: translateY(0) rotate(0deg);
+      opacity: 0;
+    }
+    10%,
+    85% {
+      opacity: 1;
+    }
+    to {
+      transform: translateY(18rem) rotate(300deg);
+      opacity: 0;
+    }
+  }
+  .winter-hills {
+    display: block;
+    width: 100%;
+    height: 70px;
+    margin-bottom: 2.5rem;
+  }
+  .far {
+    fill: var(--snow-far);
+  }
+  .pines {
+    fill: var(--pine);
+  }
+  .near {
+    fill: var(--snow);
+    stroke: var(--snow-edge);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flake {
+      animation: none;
+      top: var(--rest);
+    }
+  }
+</style>

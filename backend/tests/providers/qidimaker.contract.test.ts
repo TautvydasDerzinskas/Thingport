@@ -9,7 +9,12 @@ import {
   normalizeQidimakerSession,
   setUserQidimakerSession,
 } from "../../src/providers/qidimaker/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import { assertThat, binary, expectStatus, json, loadFixture, stl, threeMf, type FetchHandler } from "./support";
 
 vi.mock("node:dns/promises", () => ({
@@ -41,11 +46,16 @@ const COLLECTED = ["2079504508867624961", "2066722423216062465", "20871437523605
 const LIKED = COLLECTED.slice(1);
 const TITLE = "True Flexi Filament Clip ⧸ Tangle Free Storage";
 
-/** The zip the site makes of a model's files, as it writes most of them: every entry, but no central directory. */
-async function brokenZip(): Promise<Buffer> {
+/** The zip the site makes of a model's files, as it writes most of them: every entry, but no central directory. With
+ *  `extras`, a guide named only by when it was uploaded and a README beside them. */
+async function brokenZip(extras = false): Promise<Buffer> {
   const zip = new JSZip();
   zip.file(`model_${MODEL_ID}_stl_files/2026-09-29_0b02060ac4bd04.stl`, stl("chute"));
   zip.file(`model_${MODEL_ID}_stl_files/2026-09-29_9ce434e9a4ae8d.3mf`, await threeMf("chute"));
+  if (extras) {
+    zip.file(`model_${MODEL_ID}_stl_files/2026-09-29_5d1e7a3b9c2f40.pdf`, "%PDF-1.4\n% guide\n");
+    zip.file(`model_${MODEL_ID}_stl_files/README.md`, "# Printing\nNo supports needed.\n");
+  }
   const whole = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", streamFiles: true });
   return whole.subarray(0, whole.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])));
 }
@@ -64,7 +74,7 @@ function handlerFor(scenario: string, model: Model = "profiles"): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname === "public-cdn.qidimaker.com") {
       if (url.pathname.endsWith(".3mf")) return binary(await threeMf(url.pathname.split("/").pop()!));
-      if (url.pathname.endsWith(".zip")) return binary(await brokenZip());
+      if (url.pathname.endsWith(".zip")) return binary(await brokenZip(scenario === "bare-extras"));
       return undefined;
     }
     if (url.hostname !== "www.qidimaker.com" || !url.pathname.startsWith(API)) return undefined;
@@ -207,6 +217,21 @@ describe("QIDI Maker specifics", () => {
       "QIDI Plus5 Poop Chute - Clears Power, Switch & Eth.stl",
     ]);
     expect(stub.calls.some((call) => call.url.pathname.endsWith("all_stls.zip"))).toBe(true);
+  });
+
+  it("keeps what the site's zip of a model's files holds beside them, named after the model too, and gives it back", async () => {
+    ctx.install(handlerFor("bare-extras", "bare"));
+    const res = await ctx.importUrl("https://www.qidimaker.com/en/models/detail/2105158803743387649");
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    // Named after the model, and found again by the name the zip gives it, which no other file there can take.
+    const guide = "QIDI Plus5 Poop Chute - Clears Power, Switch & Eth.pdf";
+    expect(await keptSiteFiles(print.id)).toEqual([
+      { filename: guide, folder: null, role: "SUPPORTING", importedFrom: "2026-09-29_5d1e7a3b9c2f40.pdf" },
+      { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
+    ]);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
   });
 
   it("imports a queued link of a model without profiles as its own files, whichever profiles it asks for", async () => {

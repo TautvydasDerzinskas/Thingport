@@ -24,8 +24,9 @@ function hasFacts(profile: PrintProfile | null): boolean {
 
 /**
  * The model's print profiles, the designer's first, then the community's, then any whose maker isn't known, each in
- * the order of their files. A plate is a profile when the backend says so: an older backend never does, and the model
- * shows its files as it always did.
+ * the order of their files. A plate is a profile when the backend says so: by its profile id, or, for a 3MF its slicer
+ * saved its settings in, by sending what the file says. An older backend never does, and the model shows its files as
+ * it always did.
  */
 export function profileEntries(
   plates: Plate[],
@@ -33,7 +34,7 @@ export function profileEntries(
   filling: boolean,
 ): ProfileEntry[] {
   return plates
-    .filter((plate) => plate.profile_id)
+    .filter((plate) => plate.profile_id || profiles[plate.id] || plate.profile)
     .toSorted((a, b) => a.position - b.position)
     .map((plate): ProfileEntry => {
       const profile = profiles[plate.id] ?? plate.profile ?? null;

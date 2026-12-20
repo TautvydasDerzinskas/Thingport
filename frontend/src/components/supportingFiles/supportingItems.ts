@@ -31,6 +31,8 @@ export function supportingItems(print: Pick<Print, "id" | "supporting_files" | "
       url: file.url,
       kind: file.content_kind,
       caps: file.caps,
+      missing: file.missing,
+      restore: file.restore,
     })),
   ];
 }

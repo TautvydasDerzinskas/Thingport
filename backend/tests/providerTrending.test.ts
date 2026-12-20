@@ -12,7 +12,9 @@ const model = (id: string) => ({
 
 type Model = ReturnType<typeof model>;
 
-vi.mock("../src/providers/printables/api", () => ({
+// The rest stays real: the provider registry reads its sign-in message from there as it loads.
+vi.mock("../src/providers/printables/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/providers/printables/api")>()),
   fetchPrintablesTrending: vi.fn<() => Promise<Model[]>>(async () => [model("p1")]),
 }));
 vi.mock("../src/providers/thingiverse/api", () => ({

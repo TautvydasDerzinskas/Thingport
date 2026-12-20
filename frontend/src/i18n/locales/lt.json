@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Saugoma…",
+      "saved": "Išsaugota."
+    },
     "shell": {
       "apiUnreachable": "API nepasiekiamas. Įsitikinkite, kad API konteineris veikia ir pasiekiamas.",
       "backToLibrary": "Grįžti į biblioteką",
@@ -111,8 +115,10 @@
       "linkPlaceholder": "Įklijuokite modelio nuorodą (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Importuoti nepavyko",
       "uploadFailed": "Nepavyko įkelti: {{files}}",
-      "multiplateImportFailedWithMessage": "Kelių failų importas ({{message}})",
-      "multiplateImportFailed": "Kelių failų importas",
+      "archiveUnchecked": "Nepavyko sužinoti, ar {{files}} importuotas: prieš įkeldami dar kartą, patikrinkite savo modelius",
+      "notAdded_one": "{{files}} nepridėtas: reikia modelio, prie kurio jį pridėti",
+      "notAdded_few": "{{files}} nepridėti: reikia modelio, prie kurio juos pridėti",
+      "notAdded_other": "{{files}} nepridėti: reikia modelio, prie kurio juos pridėti",
       "imported": "Importuota „{{name}}“",
       "profileAdded": "Pridėtas spausdinimo profilis prie „{{name}}“",
       "alreadyInLibrary": "„{{name}}“ jau yra jūsų bibliotekoje",
@@ -123,23 +129,53 @@
       "makeronlineListWaiting_few": "{{count}} modeliai laukia Thingport Grab: atverkite su juo makeronline.com, ir jie bus importuoti",
       "makeronlineListWaiting_other": "{{count}} modelių laukia Thingport Grab: atverkite su juo makeronline.com, ir jie bus importuoti"
     },
-    "zipImport": {
-      "title": "Importuoti zip",
-      "chooseFilesTitle": "Pasirinkite failus",
-      "prompt": "Kaip norėtumėte tvarkyti šį zip failą?",
-      "importAsZip": "Importuoti kaip zip",
-      "importAndUnzip": "Importuoti ir išpakuoti",
-      "reading": "Skaitomas zip failas…",
+    "importAs": {
+      "title": "Importuoti {{name}}",
+      "files_one": "{{count}} failas",
+      "files_few": "{{count}} failai",
+      "files_other": "{{count}} failų",
       "selectedCount": "Pažymėta {{selected}} iš {{total}}",
       "selectAll": "Pažymėti visus",
       "clear": "Išvalyti",
-      "noFiles": "Šiame zip faile failų nerasta.",
-      "importSelected": "Importuoti pažymėtus",
+      "importAs": "Importuoti kaip",
+      "importAsHelp": "Vienas modelis: visi failai viename modelyje. Pagal aplanką: kiekvienas aplankas su modelio failu tampa modeliu kartu su šalia esančiais failais. Pagal failą: kiekvienas modelio failas tampa atskiru modeliu. Ko nepriima joks modelis, praleidžiama.",
+      "modes": {
+        "one": "Vienas modelis",
+        "folder": "Pagal aplanką",
+        "files": "Pagal failą"
+      },
+      "count": {
+        "models_one": "{{count}} modelis",
+        "models_few": "{{count}} modeliai",
+        "models_other": "{{count}} modelių",
+        "archives_one": "{{count}} archyvas bus atvertas",
+        "archives_few": "{{count}} archyvai bus atverti",
+        "archives_other": "{{count}} archyvų bus atverta",
+        "plates_one": "{{count}} plokštė",
+        "plates_few": "{{count}} plokštės",
+        "plates_other": "{{count}} plokščių",
+        "supporting_one": "{{count}} papildomas failas",
+        "supporting_few": "{{count}} papildomi failai",
+        "supporting_other": "{{count}} papildomų failų",
+        "pictures_one": "{{count}} nuotrauka",
+        "pictures_few": "{{count}} nuotraukos",
+        "pictures_other": "{{count}} nuotraukų",
+        "skipped_one": "{{count}} praleistas",
+        "skipped_few": "{{count}} praleisti",
+        "skipped_other": "{{count}} praleista"
+      },
+      "skippedTitle": "Praleisti: jų nepriima joks modelis",
+      "nothingTicked": "Pažymėkite failus importavimui",
+      "planning": "Skaičiuojama…",
+      "planError": "Nepavyko suskaičiuoti, ką sudaro šie failai",
+      "import_one": "Importuoti {{count}} modelį",
+      "import_few": "Importuoti {{count}} modelius",
+      "import_other": "Importuoti {{count}} modelių",
+      "openArchives_one": "Atverti {{count}} archyvą",
+      "openArchives_few": "Atverti {{count}} archyvus",
+      "openArchives_other": "Atverti {{count}} archyvų",
       "cancel": "Atšaukti",
-      "close": "Uždaryti",
-      "readError": "Nepavyko perskaityti zip failo turinio",
-      "importError": "Importuoti nepavyko",
-      "selectAtLeastOne": "Pasirinkite bent vieną failą importavimui."
+      "close": "Uždaryti"
     },
     "collectionImport": {
       "title": "Importuoti kolekciją",
@@ -158,25 +194,6 @@
       "importError": "Importuoti nepavyko",
       "selectAtLeastOne": "Pasirinkite bent vieną modelį importavimui.",
       "truncatedNotice": "Įkelti pirmieji {{loaded}} iš {{total}} šios kolekcijos modelių."
-    },
-    "importMode": {
-      "title": "Importuoti {{count}} failų",
-      "prompt": "Kaip turėtų būti importuojami šie failai?",
-      "separateTitle": "Importuoti kaip atskirus modelius",
-      "separateDesc": "Kiekvienas failas taps atskiru modeliu su viena plokšte.",
-      "multiplateTitle": "Importuoti kaip vieną modelį su keliais failais",
-      "multiplateDesc": "Visi failai bus pridėti prie vieno naujo modelio pasirinkta tvarka.",
-      "importing": "Importuojama…",
-      "close": "Uždaryti",
-      "importError": "Importuoti nepavyko",
-      "folders": {
-        "title": "Importuoti aplankus ({{count}} failų)",
-        "prompt": "Kaip turėtų būti importuojami šiuose aplankuose esantys modeliai?",
-        "separateTitle": "Kiekvienas modelio failas – atskiras modelis",
-        "separateDesc": "Kiekvienas STL, 3MF, STEP ar OBJ failas taps atskiru modeliu. Kiekvienas aplankas taps aplanku.",
-        "multiplateTitle": "Kiekvienas aplankas – vienas modelis",
-        "multiplateDesc": "Aplankas su modelio failais taps vienu modeliu, pavadintu aplanko vardu. Jo modelio failai bus pridėti kaip plokštės, paveikslėliai taps peržiūros paveikslėliais, o kiti failai bus prisegti."
-      }
     },
     "tagInput": {
       "removeTag": "Pašalinti {{tag}}"
@@ -514,7 +531,13 @@
       "profilesHelpMany": "Kiekvienas profilis tampa atskiru modelio failu. Jie importuojami po vieną fone, todėl tai gali užtrukti kelias minutes.",
       "linksPlaceholder": "Įklijuokite modelių nuorodas, po vieną eilutėje. Kelios nuorodos importuojamos kaip eilė.",
       "linksDetected": "{{count}} nuorodos bus importuojamos po vieną kaip fono užduotis. Nepavykusias nuorodas galėsite pakartoti jai pasibaigus.",
-      "batchCollectionsBlocked": "Kolekcijų nuorodas (patikimai, kolekcijas) galima importuoti tik po vieną. Įklijuokite modelių nuorodas arba importuokite kolekciją atskirai."
+      "batchCollectionsBlocked": "Kolekcijų nuorodas (patikimai, kolekcijas) galima importuoti tik po vieną. Įklijuokite modelių nuorodas arba importuokite kolekciją atskirai.",
+      "supportingFiles": {
+        "label": "Įtraukti papildomus failus",
+        "help": "Šalia modelio išsaugomi kiti svetainės failai: instrukcijos, dokumentai, brėžiniai ir paveikslėliai, kurių nėra galerijoje, neviršijant administratoriaus nustatyto limito vienam modeliui. Išjungus išsaugomi tik paties modelio failai.",
+        "off": "Administratorius svetainės failų neišsaugo",
+        "makerworldCost": "Gali sunaudoti vieną šiandienos MakerWorld atsisiuntimą"
+      }
     },
     "userMenu": {
       "logOutFailed": "Nepavyko atsijungti. Patikrinkite ryšį ir bandykite dar kartą.",
@@ -590,7 +613,13 @@
         "achievementsCredited_few": "Iki šiol pelnėte {{count}} pasiekimus",
         "achievementsCredited_many": "Iki šiol pelnėte {{count}} pasiekimo",
         "achievementsCredited_other": "Iki šiol pelnėte {{count}} pasiekimų",
-        "storageFreed": "Saugykloje atlaisvinta {{size}}"
+        "storageFreed": "Saugykloje atlaisvinta {{size}}",
+        "supportingFilesRemoved_one": "Administratorius ištrynė {{count}} papildomą failą ({{size}}) iš jūsų modelių",
+        "supportingFilesRemoved_few": "Administratorius ištrynė {{count}} papildomus failus ({{size}}) iš jūsų modelių",
+        "supportingFilesRemoved_other": "Administratorius ištrynė {{count}} papildomų failų ({{size}}) iš jūsų modelių",
+        "storedFileDeleted": "Administratorius ištrynė {{name}} iš „{{model}}“",
+        "storedEntryRemoved": "Administratorius pašalino trūkstamo failo {{name}} įrašą iš „{{model}}“",
+        "storedFileRestored": "Administratorius atkūrė {{name}} į „{{model}}“"
       }
     },
     "search": {
@@ -599,6 +628,9 @@
       "failed": "Paieška nepavyko. Bandykite dar kartą.",
       "noResults": "Nerasta rezultatų pagal „{{query}}“.",
       "sectionModels": "Modeliai",
+      "sectionShared": "Bendrinama su jumis",
+      "sectionPartners": "Iš partnerių",
+      "seeAllShared": "Peržiūrėti visus bendrinamus modelius pagal „{{query}}“ per Naršyti",
       "seeAllModels": "Visi modeliai pagal „{{query}}“",
       "resultsTitle": "„{{query}}“",
       "resultsSubtitle": "Paieškos rezultatai",
@@ -829,6 +861,21 @@
         "remove": "Pašalinti nuorodą",
         "empty": "Šioje eilėje nėra nuorodų.",
         "loadFailed": "Nepavyko įkelti nuorodų."
+      },
+      "skipped": {
+        "count_one": "{{count}} failas nepaliktas",
+        "count_few": "{{count}} failai nepalikti",
+        "count_other": "{{count}} failų nepalikta",
+        "help": "Failai, kuriuos svetainė pateikia šalia modelio failų, bet šis importas jų nepaliko, ir kodėl: viršytas administratoriaus nustatytas svetainės failų limitas, tokie failai iš svetainių nepaliekami arba svetainė failo neatsiuntė. Importavimo vadove nurodyta, kurios svetainės palieka kitus failus.",
+        "loadFailed": "Nepavyko įkelti nepaliktų failų.",
+        "reason": {
+          "kind": "Tokie failai iš svetainių nepaliekami",
+          "off": "Svetainės failai išjungti",
+          "limit": "Viršytas limitas modeliui",
+          "sameName": "Tokiu pavadinimu failas buvo pirmesnis",
+          "gallery": "Galerijos nuotraukos kopija",
+          "fetch": "Svetainė jo neatsiuntė"
+        }
       },
       "itemStatus": {
         "PENDING": "laukia",
@@ -1579,6 +1626,15 @@
         "saveFailed": "Nepavyko išsaugoti, kiek nuotraukų palikti",
         "loadFailed": "Nepavyko įkelti, kiek nuotraukų palikti."
       },
+      "siteFilesLimit": {
+        "label": "Svetainės failų vienam modeliui",
+        "help": "Kiek kitų svetainės failų importas palieka kiekvienam modeliui šalia jo modelio failų: instrukcijas, dokumentus, brėžinius ir galerijoje nesančias nuotraukas. „Išjungta“ nepalieka nė vieno; „Visi“ palieka visus iki importo dydžio ribos. Jau išsaugoti modeliai savo failus pasilieka.",
+        "off": "Išjungta",
+        "any": "Visi",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "Nepavyko išsaugoti, kiek svetainės failų palikti",
+        "loadFailed": "Nepavyko įkelti, kiek svetainės failų palikti."
+      },
       "freeSpace": {
         "open": "Atlaisvinti vietos",
         "freeing": "Atlaisvinama vieta…",
@@ -1603,6 +1659,11 @@
             "title": "Papildomos nuotraukos",
             "detail": "Palikti tik pirmąsias kiekvieno modelio nuotraukas",
             "help": "Ištrina kiekvieno modelio nuotraukas po pirmųjų kelių, viršelis visada paliekamas. Vėliau importuojant ir sinchronizuojant paliekama tiek pat („Nuotraukų vienam modeliui“)."
+          },
+          "supporting": {
+            "title": "Papildomi failai",
+            "detail": "Instrukcijos, CAD, paveikslėliai ir archyvai šalia modelių",
+            "help": "Failai šalia modelių plokščių: instrukcijos, CAD šaltiniai, paveikslėliai, archyvai ir panašūs. Pasirinkite, kokių rūšių ir formatų failus ištrinti. Plokštės ir paruošti spaudiniai niekada neliečiami, modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą, o kiekvienam savininkui pranešama, kas ištrinta."
           }
         },
         "cantUndo": "Negrįžtama",
@@ -1632,7 +1693,61 @@
         "refused": {
           "running": "Vieta jau atlaisvinama",
           "moving": "Modelių failai perkeliami – bandykite dar kartą, kai tai bus baigta",
-          "checking": "Tikrinami vienodi failai – bandykite dar kartą, kai tai bus baigta"
+          "checking": "Tikrinami vienodi failai – bandykite dar kartą, kai tai bus baigta",
+          "supportingChanged": "Papildomi failai pasikeitė; dar kartą peržiūrėkite, kas bus ištrinta"
+        },
+        "confirmSupportingTitle_one": "Ištrinti {{files}} papildomą failą?",
+        "confirmSupportingTitle_few": "Ištrinti {{files}} papildomus failus?",
+        "confirmSupportingTitle_other": "Ištrinti {{files}} papildomų failų?",
+        "confirmSupportingMessage_one": "{{size}} iš {{models}} modelio, ištrinama visam laikui. Jo savininkui bus pranešta, kas ištrinta.",
+        "confirmSupportingMessage_few": "{{size}} iš {{models}} modelių, ištrinama visam laikui. Jų savininkams bus pranešta, kas ištrinta.",
+        "confirmSupportingMessage_other": "{{size}} iš {{models}} modelių, ištrinama visam laikui. Jų savininkams bus pranešta, kas ištrinta.",
+        "confirmSupportingAction": "Ištrinti failus",
+        "supporting": {
+          "kind": "Rūšis",
+          "format": "Formatas",
+          "none": "Papildomų failų nėra",
+          "noExtension": "Be plėtinio",
+          "importedOnly": "Tik išsaugoti importuojant",
+          "importedOnlyHelp": "Įjungus trinami tik failai, kuriuos importas išsaugojo iš modelio svetainės. Išjungus – ir žmonių pridėti failai.",
+          "addedStay": "Žmonių pridėti failai lieka",
+          "addedGo": "Žmonių pridėti failai irgi trinami",
+          "pick": "Pasirinkite, kokių rūšių failus ištrinti",
+          "loadFailed": "Nepavyko perskaityti papildomų failų",
+          "untouched": "Plokštės ir žmonių pridėti failai niekada neliečiami.",
+          "untouchedAll": "Plokštės ir paruošti spaudiniai niekada neliečiami.",
+          "dryRun_one": "Būtų ištrintas {{files}} failas, {{size}},",
+          "dryRun_few": "Būtų ištrinti {{files}} failai, {{size}},",
+          "dryRun_other": "Būtų ištrinta {{files}} failų, {{size}},",
+          "fromModels_one": "iš {{models}} modelio.",
+          "fromModels_few": "iš {{models}} modelių.",
+          "fromModels_other": "iš {{models}} modelių.",
+          "kept_one": "{{files}} failas lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "kept_few": "{{files}} failai lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "kept_other": "{{files}} failų lieka: modelis be plokščių pasilieka paskutinį scenarijaus ar CAD failą.",
+          "personFiles_one": "{{files}} failas · {{size}}",
+          "personFiles_few": "{{files}} failai · {{size}}",
+          "personFiles_other": "{{files}} failų · {{size}}",
+          "morePeople_one": "Dar {{count}} asmuo",
+          "morePeople_few": "Dar {{count}} asmenys",
+          "morePeople_other": "Dar {{count}} asmenų",
+          "kinds": {
+            "mesh": "Modelių failai",
+            "laser": "Lazerio failai",
+            "sliced": "Supjaustyti failai",
+            "cad": "CAD šaltiniai",
+            "script": "Scenarijai",
+            "picture": "Paveikslėliai",
+            "document": "Dokumentai",
+            "licence": "Licencijos",
+            "archive": "Archyvai",
+            "scene-part": "Scenos dalys",
+            "cg-scene": "Animacijos ir CG scenos",
+            "program": "Programos",
+            "junk": "Sistemos failai",
+            "other": "Kiti failai"
+          },
+          "showFiles": "Rodyti šiuos failus"
         }
       },
       "website": {
@@ -1663,6 +1778,8 @@
           "untested": "Netikrinta"
         },
         "facts": {
+          "databaseBundled": "įtraukta į konteinerį",
+          "databaseExternal": "iš DATABASE_URL",
           "diskFree": "laisva {{free}} iš {{total}}",
           "memory": "laisva {{available}} iš {{total}}",
           "memoryContainer": "laisva {{available}} iš konteineriui skirtų {{total}}",
@@ -1775,8 +1892,11 @@
       },
       "updateCheck": {
         "heading": "Atnaujinimų tikrinimas",
-        "subtitle": "Patikrina, ar yra naujesnė Thingport versija šiam backend ir frontend.",
+        "subtitle": "Patikrina, ar yra naujesnė Thingport versija.",
         "running": "Veikia serveris {{backend}} · sąsaja {{frontend}}",
+        "runningVersion": "Veikia Thingport {{version}}",
+        "setupSingle": "vienas konteineris",
+        "setupSplit": "du konteineriai",
         "checking": "Tikrinama, ar yra atnaujinimų…",
         "unknown": "Negalima patikrinti atnaujinimų — ši versija nebuvo paskelbta kaip Docker atvaizdas (pvz., vietinė kūrimo versija).",
         "failed": "Nepavyko patikrinti atnaujinimų. Bandykite vėliau.",
@@ -1784,7 +1904,19 @@
         "availableTitle": "Yra atnaujinimas",
         "backendOutdated": "Backend turi naujesnę versiją.",
         "frontendOutdated": "Frontend turi naujesnę versiją.",
-        "howTo": "Atnaujinkite atsisiųsdami naujausius Docker atvaizdus: paleiskite „docker compose pull“, o tada „docker compose up -d“ (arba atitinkamą komandą pagal jūsų diegimą)."
+        "appOutdated": "Yra naujesnė Thingport versija.",
+        "howTo": "Atnaujinkite atsisiųsdami naujausius Docker atvaizdus: paleiskite „docker compose pull“, o tada „docker compose up -d“ (arba atitinkamą komandą pagal jūsų diegimą).",
+        "oneContainer": {
+          "availableTitle": "Thingport dabar veikia viename konteineryje",
+          "availableBody": "Šis serveris veikia dviejuose. Vieną konteinerį paprasčiau prižiūrėti, o pereinant duomenys išlieka.",
+          "deprecatedTitle": "Pereikite prie vieno konteinerio",
+          "deprecatedBody": "Dviejų konteinerių sąranka pasenusi ir atnaujinimus gaus tik ribotą laiką.",
+          "endedTitle": "Dviejų konteinerių sąranka nebegauna atnaujinimų",
+          "endedBody": "Pereikite prie vieno konteinerio, kad toliau gautumėte atnaujinimus.",
+          "endedBodyVersion": "{{version}} buvo paskutinė jos versija. Pereikite prie vieno konteinerio, kad toliau gautumėte atnaujinimus.",
+          "help": "Viename konteineryje yra programa, nginx ir savo duomenų bazė: atnaujinti reikia vieno atvaizdo, o NAS programėlių parduotuvės gali jį įtraukti. Pereinant išlieka jūsų modeliai, failai, nustatymai ir paskyros.",
+          "howToMove": "Kaip pereiti"
+        }
       },
       "storage": {
         "heading": "Saugojimo struktūra",
@@ -1913,8 +2045,8 @@
         "activeBody": "Stebimas {{path}}. Failai importuojami praėjus kelioms sekundėms po to, kai nustoja keistis, ir perkeliami į saugyklą, todėl aplankas išsivalo pats. Aplankai tampa aplankais, o ZIP archyvai išpakuojami tarsi aplankai. Tai, ko nepavyksta importuoti, perkeliama į „{{notImported}}“ tame aplanke.",
         "userLabel": "Importuoti į biblioteką naudotojo",
         "modeLabel": "Importavimo būdas",
-        "modeSeparateDesc": "Kiekvienas STL, 3MF, STEP ar OBJ failas tampa atskiru modeliu.",
-        "modeFolderDesc": "Aplankas su modelio failais tampa vienu modeliu, pavadintu aplanko vardu. Jo modelio failai pridedami kaip plokštės, paveikslėliai tampa peržiūros paveikslėliais, o kiti failai prisegami.",
+        "modeSeparateDesc": "Kiekvienas modelio, supjaustytas, skripto ar CAD failas tampa atskiru modeliu.",
+        "modeFolderDesc": "Aplankas su modelio, supjaustytu, skripto ar CAD failu tampa vienu modeliu, pavadintu aplanko vardu; jame esantys aplankai be tokių failų prijungiami prie jo. Paveikslėliai tampa peržiūros paveikslėliais, o kiti failai prisegami.",
         "save": "Išsaugoti importavimo nustatymus",
         "saving": "Saugoma…",
         "saved": "Importavimo nustatymai išsaugoti.",
@@ -2394,7 +2526,9 @@
           "migration_export_read": "Nukopijuotas kito egzemplioriaus",
           "achievement_settings_changed": "Pakeisti pasiekimai",
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
-          "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui"
+          "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui",
+          "import_supporting_files_changed": "Pakeista, kiek svetainės failų paliekama importuojant",
+          "storage_file_changed": "Pakeistas saugomas failas"
         },
         "authorsLinked": "Susieta modelių: {{count}}",
         "descriptionsRefetched": "{{email}} — pakeista aprašymų: {{updated}} iš {{total}}",
@@ -2440,7 +2574,15 @@
         "photosKept_one": "{{count}} nuotrauka vienam modeliui",
         "photosKept_few": "{{count}} nuotraukos vienam modeliui",
         "photosKept_other": "{{count}} nuotraukų vienam modeliui",
-        "photosKeptAll": "Visos nuotraukos"
+        "photosKeptAll": "Visos nuotraukos",
+        "supportingFiles": "Papildomi failai ({{kinds}})",
+        "storedFile": {
+          "delete": "Ištrintas {{name}} iš „{{model}}“",
+          "restore": "Atkurtas {{name}} į „{{model}}“",
+          "forget": "Pašalintas {{name}} įrašas iš „{{model}}“",
+          "restoreWaiting": "{{name}} iš „{{model}}“ laukia kito Thingport Grab apsilankymo",
+          "restoreLeft": "{{name}} negrįžo į „{{model}}“. {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Atvaizdavimas",
@@ -2539,7 +2681,8 @@
           "thumb": "Miniatiūra",
           "render": "Atvaizdas",
           "preview": "3D peržiūra",
-          "slicer": "Pjaustyklės kopija"
+          "slicer": "Pjaustyklės kopija",
+          "prepared": "Paruoštas spaudinys"
         },
         "location": {
           "source": "Šaltinyje",
@@ -2548,7 +2691,82 @@
         "locationHint": {
           "source": "Laikomas ten, iš kur paimtas, už saugyklos aplanko ribų",
           "missing": "Nėra nei saugykloje, nei ten, iš kur paimtas"
-        }
+        },
+        "search": "Ieškoti visoje saugykloje",
+        "clearText": "Išvalyti paieškos tekstą",
+        "sortLabel": "Rikiuoti pagal",
+        "sort": {
+          "name": "Pavadinimą",
+          "size": "Dydį"
+        },
+        "tree": "Aplankai",
+        "expand": "Rodyti aplankus, esančius {{name}}",
+        "collapse": "Slėpti aplankus, esančius {{name}}",
+        "groupsLabel": "Rodyti tik",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Trūksta",
+        "missingCount": "Trūksta: {{files}}",
+        "missingFromStorage": "Trūksta saugykloje",
+        "origin": {
+          "import": "iš {{site}}",
+          "added": "pridėtas"
+        },
+        "more": "Daugiau: {{name}}",
+        "working": "Vykdoma…",
+        "actions": {
+          "open": "Atverti modelį",
+          "show": "Rodyti aplanke",
+          "download": "Atsisiųsti",
+          "restore": "Atkurti iš {{site}}",
+          "forget": "Pašalinti įrašą",
+          "delete": "Ištrinti"
+        },
+        "confirm": {
+          "deleteTitle": "Ištrinti {{name}}?",
+          "deleteMessage": "Jis visam laikui ištrinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama.",
+          "forgetTitle": "Pašalinti {{name}} įrašą?",
+          "forgetMessage": "Failo nebėra; jo įrašas pašalinamas iš {{owner}} modelio „{{model}}“, ir savininkui apie tai pranešama.",
+          "deleteMessageOwn": "Jis visam laikui ištrinamas iš jūsų modelio „{{model}}“.",
+          "forgetMessageOwn": "Failo nebėra; jo įrašas pašalinamas iš jūsų modelio „{{model}}“."
+        },
+        "done": {
+          "deleted": "Ištrinta: {{name}}",
+          "forgotten": "Pašalintas {{name}} įrašas",
+          "restored": "{{name}} vėl yra",
+          "restoreWaiting": "{{name}} grįš, kai {{owner}} kitą kartą apsilankys {{site}} su Thingport Grab",
+          "restoreLeft": "{{name}} negrįžo. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Failas yra, todėl jo įrašas lieka",
+          "noSiteRestore": "Šio modelio svetainė negali grąžinti jo failų",
+          "restoring": "Šio modelio failai jau atkuriami",
+          "lastFile": "Tai paskutinis modelio failas, todėl jis lieka"
+        },
+        "searching": "Ieškoma…",
+        "noMatches": "Atitinkančių failų nėra",
+        "backToFolders": "Atgal į aplankus",
+        "wouldDelete": "Atlaisvinant vietą būtų ištrinta",
+        "fromImports": "iš importų",
+        "fromAnyone": "importuoti ar pridėti",
+        "clear": "Išvalyti paiešką",
+        "clearShown": "Nebe rodyti šių failų",
+        "groups": {
+          "model": "Modelių failai",
+          "supporting": "Papildomi failai",
+          "prepared": "Paruošti spaudiniai",
+          "pictures": "Paveikslėliai",
+          "previews": "3D peržiūros",
+          "slicer": "Pjaustyklės kopijos"
+        },
+        "fileCount_one": "{{count}} failas",
+        "fileCount_few": "{{count}} failai",
+        "fileCount_other": "{{count}} failų",
+        "resultsSummary_one": "{{files}} failas · {{size}}",
+        "resultsSummary_few": "{{files}} failai · {{size}}",
+        "resultsSummary_other": "{{files}} failų · {{size}}",
+        "biggestShown_one": "rodomas didžiausias {{count}}",
+        "biggestShown_few": "rodomi {{count}} didžiausi",
+        "biggestShown_other": "rodoma {{count}} didžiausių"
       },
       "signIn": {
         "heading": "Prisijungimo būdai",
@@ -3202,7 +3420,7 @@
           "upload": "Įkelti",
           "onServer": "Ji jau šiame serveryje",
           "drop": "Numeskite seno egzemplioriaus duomenų bazės kopiją čia arba spustelėkite ir pasirinkite",
-          "dropHelp": "Padaryta su pg_dump -Fc, prieš tai sustabdžius seno egzemplioriaus backend, kad po jos niekas nepasikeistų. Per žiniatinklio serverį keliauja iki 512 MB, didesnę padėkite į serverį.",
+          "dropHelp": "Padaryta su pg_dump -Fc, prieš tai sustabdžius seno egzemplioriaus backend, kad po jos niekas nepasikeistų. Per žiniatinklio serverį pagal numatytuosius nustatymus keliauja iki 512 MB (UPLOAD_MAX_MB), didesnę padėkite į serverį.",
           "uploading": "Įkeliama: {{percent}} %",
           "dumpPath": "Kopijos kelias šiame serveryje",
           "folder": "Jo saugyklos aplankas, kaip jį mato šis serveris",
@@ -4116,6 +4334,12 @@
         "play": "Paleisti vaizdo įrašą: {{title}}",
         "openYoutube": "{{title}} YouTube (atsidaro naujame skirtuke)",
         "watchOnYoutube": "Žiūrėti YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport dabar veikia viename konteineryje.",
+        "deprecated": "Dviejų konteinerių sąranka pasenusi.",
+        "ended": "Dviejų konteinerių sąranka nebegauna atnaujinimų.",
+        "move": "Pereiti prie vieno konteinerio"
       }
     },
     "floatingPanel": {
@@ -4510,6 +4734,65 @@
           "message_other": "Veiksmo nebus galima atšaukti. Visi {{count}} modelių, jų aprašai, žymos ir įrašai kolekcijose bus pašalinti negrįžtamai. Paliečiami tik modeliai be failų.",
           "confirm": "Ištrinti modelius"
         }
+      },
+      "tabs": {
+        "models": "Modeliai ({{count}})",
+        "supporting": "Papildomi failai ({{count}})"
+      },
+      "supporting": {
+        "title": "Trūksta kai kurių papildomų failų",
+        "lead_one": "Iš saugyklos dingo 1 papildomas failas modelio, kuris vis dar atsidaro.",
+        "lead_few": "Iš saugyklos dingo {{count}} papildomi failai modelių, kurie vis dar atsidaro.",
+        "lead_other": "Iš saugyklos dingo {{count}} papildomų failų modelių, kurie vis dar atsidaro.",
+        "leadHelp": "Papildomi failai – tai instrukcijos, CAD ir kiti failai, laikomi šalia modelio. Modelis be jų vis tiek atsidaro ir spausdinamas. Svetainės duotą failą galima vėl parsisiųsti iš tos svetainės, neviršijant administratoriaus nustatytos svetainių failų ribos; kieno nors pridėto failo įrašą galima tik pašalinti.",
+        "allWell": "Visi papildomi failai vietoje",
+        "stats": {
+          "missing": "Trūksta",
+          "restorable": "Galima grąžinti",
+          "lost": "Negalima grąžinti"
+        },
+        "fromZip_one": "1 atkeliavo svetainės ZIP archyve: atkurkite jį iš modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "fromZip_few": "{{count}} atkeliavo svetainės ZIP archyve: atkurkite juos iš kiekvieno modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "fromZip_other": "{{count}} atkeliavo svetainės ZIP archyve: atkurkite juos iš kiekvieno modelio puslapio, nes tai vėl atsisiunčia archyvą.",
+        "sites_one": "1 svetainės",
+        "sites_few": "{{count}} svetainių",
+        "sites_other": "{{count}} svetainių",
+        "actions": {
+          "restore": {
+            "title": "Atkurti trūkstamus failus",
+            "detail_one": "Vėl parsisiunčia 1 failą iš {{sites}}, neviršijant ribos.",
+            "detail_few": "Vėl parsisiunčia {{count}} failus iš {{sites}}, neviršijant ribos.",
+            "detail_other": "Vėl parsisiunčia {{count}} failų iš {{sites}}, neviršijant ribos.",
+            "none": "Nė vieno jų negalima vėl parsisiųsti iš svetainės, kuri pateikia savo failų sąrašą, neviršijant ribos."
+          },
+          "remove": {
+            "title": "Pašalinti trūkstamus įrašus",
+            "detail_one": "Pašalina 1 failo, kurio negalima grąžinti, įrašą.",
+            "detail_few": "Pašalina {{count}} failų, kurių negalima grąžinti, įrašus.",
+            "detail_other": "Pašalina {{count}} failų, kurių negalima grąžinti, įrašus.",
+            "none": "Visus trūkstamus failus galima grąžinti."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Atkurti 1 failą?",
+            "title_few": "Atkurti {{count}} failus?",
+            "title_other": "Atkurti {{count}} failų?",
+            "message_one": "Thingport paprašys svetainės tik to failo ir padės jį atgal šalia modelio. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "message_few": "Thingport paprašys kiekvienos svetainės tik tų failų ir padės juos atgal šalia modelių. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "message_other": "Thingport paprašys kiekvienos svetainės tik tų failų ir padės juos atgal šalia modelių. Tai vyksta fone, ir bet kada galite sustabdyti.",
+            "confirm": "Atkurti"
+          },
+          "remove": {
+            "title_one": "Pašalinti 1 įrašą?",
+            "title_few": "Pašalinti {{count}} įrašus?",
+            "title_other": "Pašalinti {{count}} įrašų?",
+            "message_one": "Modelis neteks jau dingusio failo įrašo. Esami failai niekada neliečiami.",
+            "message_few": "Modeliai neteks jau dingusių failų įrašų. Esami failai niekada neliečiami.",
+            "message_other": "Modeliai neteks jau dingusių failų įrašų. Esami failai niekada neliečiami.",
+            "confirm": "Pašalinti"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4540,6 +4823,22 @@
           "Nušluostoma tuščia lentyna…",
           "Atsisveikinama su šmėklomis…"
         ]
+      },
+      "restore": {
+        "starting": "Ruošiamasi atkurti papildomus failus…",
+        "label": "{{phrase}} {{done}} iš {{total}}",
+        "phrases": [
+          "Atkuriami papildomi failai…",
+          "Prašoma svetainės grąžinti instrukciją…",
+          "Failai dedami atgal šalia modelių…",
+          "Vėl parsisiunčiami CAD failai…",
+          "Ieškomas dingęs README…"
+        ]
+      },
+      "remove": {
+        "starting": "Ruošiamasi pašalinti trūkstamus įrašus…",
+        "label": "{{phrase}} {{done}} iš {{total}}",
+        "phrases": ["Šalinami trūkstami įrašai…", "Tvarkoma tai, kas dingo…", "Valomi tušti įrašai…"]
       }
     },
     "studio": {
@@ -4887,14 +5186,38 @@
       },
       "panels": {
         "label": "Skydeliai",
-        "features": "Objektai / Plokštės",
         "properties": "Savybės",
         "hide": "Slėpti: {{panel}}",
         "show": "Rodyti: {{panel}}",
         "resize": "Keisti plotį: {{panel}}",
         "resizeHint": "Vilkite, kad pakeistumėte plotį. Dukart spustelėkite – numatytasis plotis.",
         "print": "Spausdinimas",
-        "rightPanel": "Savybės / Spausdinimas"
+        "resizeHeight": "Keisti aukštį: {{panel}}",
+        "resizeHeightHint": "Vilkite, kad pakeistumėte aukštį. Dukart spustelėkite – numatytasis aukštis.",
+        "split": "Keisti dydį: {{above}} ir {{below}}",
+        "rails": {
+          "left": "Kairės skydeliai",
+          "right": "Dešinės skydeliai",
+          "bottom": "Apačios skydeliai"
+        },
+        "dragHint": "Nuvilkite į kitą juostą arba ant vaizdo, kad plūduriuotų",
+        "windowHint": "Vilkite, kad perkeltumėte, arba ant juostos, kad prisegtumėte",
+        "pin": "Prisegti prie juostos",
+        "unpin": "Atsegti: atverti virš vaizdo",
+        "options": "{{panel}}: parinktys",
+        "modes": {
+          "docked": "Prisegtas prie juostos",
+          "peek": "Atverti virš vaizdo",
+          "floating": "Plūduriuojantis"
+        },
+        "moveTo": {
+          "left": "Kairė juosta",
+          "right": "Dešinė juosta",
+          "bottom": "Apatinė juosta"
+        },
+        "reset": "Atkurti išdėstymą",
+        "dropHere": "Paleiskite čia",
+        "dropFloat": "Paleiskite, kad plūduriuotų čia"
       },
       "viewCube": {
         "label": "Vaizdo kubas: spustelėkite sieną, briauną ar kampą, kad žiūrėtumėte iš ten, vilkite jį, kad pasuktumėte vaizdą",
@@ -5245,8 +5568,6 @@
         "noUnit": "Nėra",
         "unit": "Vienetas",
         "unitOf": "{{name}} vienetas",
-        "pin": "Prisegti prie Savybių",
-        "unpin": "Rodyti virš vaizdo",
         "more": "Daugiau: {{name}}"
       },
       "check": {
@@ -6633,11 +6954,9 @@
     "sort": {
       "newest": "Naujausi",
       "popular": "Populiariausi",
-      "downloads": "Daugiausia spausdinti",
       "relevance": "Tinkamiausi",
       "oldest": "Seniausi",
       "leastPopular": "Mažiausiai populiarūs",
-      "fewestDownloads": "Mažiausiai spausdinti",
       "leastRelevant": "Mažiausias atitikimas",
       "fewestModels": "Mažiausiai modelių",
       "reverseAlphabetical": "{{label}} (Ž–A)"
@@ -6647,7 +6966,9 @@
       "addedToFavorites": "\"{{name}}\" pridėtas prie Mėgstamiausių",
       "removedFromFavorites": "\"{{name}}\" pašalintas iš Mėgstamiausių",
       "importedFrom": "Importuota iš {{provider}}",
-      "uploadedDirectly": "Įkelta tiesiai į Thingport"
+      "uploadedDirectly": "Įkelta tiesiai į Thingport",
+      "kindScript": "Scenarijus",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Susieti su tiekėju",
@@ -6728,7 +7049,7 @@
       "title": "Paskelbti {{site}}",
       "help": "Nusiunčia modelį į {{site}}: jo duomenis, nuotraukas ir spausdinimo profilius, kiekvieną 3MF taip, kaip jo reikia svetainei. Modelis čia nesikeičia.",
       "loadFailed": "Nepavyko įkelti, ko reikia paskelbimui. Bandykite dar kartą.",
-      "connect": "Prijungti",
+      "connect": "Prijungti {{site}}",
       "back": "Atgal",
       "next": "Toliau",
       "publish": "Paskelbti",
@@ -6775,6 +7096,7 @@
       },
       "pictures": {
         "count": "Pasirinkta {{count}}: nuo {{min}} iki {{max}}, pirmoji yra viršelis",
+        "realPhotos": "Norėdami paskelbti viešai, pridėkite tikrų spaudinio nuotraukų: dauguma svetainių retai patvirtina modelį, rodomą tik atvaizdais.",
         "render": "Thingport atvaizdas",
         "photo": "Nuotrauka",
         "picked": "{{label}}, pasirinkta {{n}}",
@@ -6789,11 +7111,13 @@
         "title": "Profilio pavadinimas",
         "checking": "Tikrinama…",
         "ready": "Paruošta",
+        "readyNote": "Paruošta, su pastaba",
+        "cannotGo": "Negalima paskelbti",
         "fixed": "Pataisyta kopijoje: {{fix}}",
         "slicer": "Pataisykite {{slicer}}: {{problem}}",
         "cannot": "Negalima paskelbti: {{problem}}",
         "printer": "Spausdintuvas",
-        "pickPrinter": "Pasirinkite spausdintuvą, kuriam jį skelbti",
+        "needsPrinter": "Reikia spausdintuvo",
         "printersFailed": "Nepavyko įkelti spausdintuvų",
         "printerNozzle": "{{model}} · {{nozzle}} mm antgalis"
       },
@@ -6836,6 +7160,7 @@
         "privateHelp": "Paskelbta tik jums, kai {{site}} patikrins. Padarykite viešu ten, kai būsite pasiruošę.",
         "publicHelp": "{{site}} peržiūri viešus modelius, kol kiti jų nemato: tai užtrunka ilgiau ir reikia tikrų kiekvieno spaudinio nuotraukų.",
         "measuring": "Tikrinamas aprašymas, skirtas {{site}}…",
+        "before": "Prieš siunčiant",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} spausdinimo profilis",
         "profiles_other": "{{count}} spausdinimo profilių",
@@ -6924,7 +7249,7 @@
         "description-long": "Aprašymas per ilgas {{site}} kaip paprastas tekstas, su išrašytu kiekvienos nuorodos adresu: sutrumpinkite jį.",
         "other-account": "Esate prisijungę prie kitos {{site}} paskyros nei ta, kurioje tai pradėta: paskelbkite iš naujo, kad nusiųstumėte ten.",
         "link-failed": "Jis yra {{site}}, bet jo puslapio nepavyko pridėti prie modelio nuorodų.",
-        "siteSaid": "{{site}} atsakė: {{message}}"
+        "siteSaid": "{{site}} atsakė"
       },
       "actionMany": "Paskelbti…",
       "multi": {
@@ -7283,7 +7608,8 @@
         "remember": "Įsiminti {{slicer}}",
         "changeLater": "pakeisti galima konfigūracijoje",
         "open": "Atverti"
-      }
+      },
+      "addPictures": "Pridėti nuotraukų"
     },
     "supporting": {
       "title": "Papildomi failai",
@@ -7324,7 +7650,28 @@
       "madePlate": "{{name}} dabar yra modelio failas",
       "madeSupporting": "{{name}} dabar yra papildomas failas",
       "printChip": "Spausdinimo failas",
-      "stopPrint": "Nebenaudoti kaip spausdinimo failo"
+      "stopPrint": "Nebenaudoti kaip spausdinimo failo",
+      "missing": "Saugykloje nėra",
+      "missingCount": "Trūksta failų: {{count}}",
+      "missingRestorable": "galima grąžinti: {{count}}",
+      "missingHelp": "Jų įrašai išlikę, bet failų saugykloje nebėra: katalogas buvo ištrintas arba saugykla atkurta be jų. „Atkurti“ vėl atsisiunčia tuos, kuriuos davė modelio svetainė; „Pašalinti įrašus“ pašalina įrašus. „Atsisiųsti viską“ jų neįtraukia.",
+      "missingHelpOthers": "Jų įrašai išlikę, bet failų saugykloje nebėra: katalogas buvo ištrintas arba saugykla atkurta be jų. „Atsisiųsti viską“ jų neįtraukia.",
+      "restoreZipHelp": "{{site}} juos pateikia modelio ZIP archyve, tad atkuriant jis atsisiunčiamas iš naujo — svetainė tai gali įskaičiuoti į dienos atsisiuntimus.",
+      "restoreGrabHelp": "{{site}} savo failus duoda tik Thingport Grab, tad atkūrimas laukia kito Grab apsilankymo {{site}}.",
+      "restore": "Atkurti",
+      "restoreFrom": "Atkurti iš {{site}}",
+      "restoring": "Atkuriama…",
+      "removeMissing": "Pašalinti įrašus",
+      "removeMissingTitle": "Pašalinti trūkstamų failų įrašus?",
+      "removeMissingOne": "{{name}} įrašas pašalinamas iš modelio. Paties failo jau nebėra.",
+      "removeMissingConfirm": "Įrašų be failų: {{count}}. Jie pašalinami iš modelio.",
+      "removedMissing": "Pašalinta įrašų: {{count}}",
+      "removeMissingKeeps": "Jei taip būtų pašalinti visi failai, kuriais modelis remiasi, jų įrašai lieka, kad bibliotekos taisymas galėtų juos atsiųsti iš naujo.",
+      "keptMissing": "Palikta bibliotekos taisymui: {{count}}",
+      "restored": "Atkurta failų: {{count}}",
+      "notRestored": "Neatkurta ({{reason}}): {{names}}",
+      "nothingToRestore": "Nebėra ką atkurti",
+      "restoreWaiting": "Laukia Thingport Grab: atverkite {{site}} naršyklėje su Grab, ir failai sugrįš"
     },
     "customizer": {
       "title": "Keičiamas {{model}}",
@@ -8270,7 +8617,12 @@
       "allowsRemix": "Perdirbimas",
       "allowsRemixHint": "Tik modeliai, kurių licencija leidžia juos keisti.",
       "licensed": "Tik su licencija",
-      "licensedHint": "Praleisti modelius, kurių šaltinis nenurodo licencijos."
+      "licensedHint": "Praleisti modelius, kurių šaltinis nenurodo licencijos.",
+      "printed": "Spausdinimo būsena",
+      "printedHint": "Atspausdintas – modelis, kuriam įrašytas bent vienas spausdinimas. Modelį kaip atspausdintą pažymėkite jo puslapyje.",
+      "printedAll": "Visi",
+      "printedYes": "Atspausdinti",
+      "printedNo": "Neatspausdinti"
     },
     "license": {
       "title": "Licencija",
@@ -8429,6 +8781,18 @@
         "label": "Rodyti",
         "all": "Visur",
         "here": "Šiame serveryje"
+      },
+      "search": {
+        "placeholder": "Ieškoti bendrinamų modelių ir kolekcijų",
+        "label": "Ieškoti per Naršyti",
+        "clear": "Išvalyti paiešką",
+        "kind": "Rodyti",
+        "models": "Modeliai",
+        "collections": "Kolekcijos",
+        "noModels": "Nėra bendrinamų modelių pagal „{{query}}“",
+        "noCollections": "Nėra bendrinamų kolekcijų pagal „{{query}}“",
+        "failed": "Nepavyko ieškoti. Bandykite dar kartą.",
+        "moreFailed": "Nepavyko įkelti daugiau rezultatų. Bandykite dar kartą."
       },
       "sharedWithYou": "Bendrinama su jumis",
       "sharedWithYouHelp": "Kolekcijos, kuriomis savininkai pasidalino su jumis ir keliais kitais. Kiti jų skiltyje Naršyti nemato.",

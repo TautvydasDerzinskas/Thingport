@@ -10,7 +10,13 @@ import {
   type ImportedPageMetadata,
   type ParametricSourceInfo,
 } from "../../services/importResolvers";
-import { makerworldInstanceCover, makerworldInstanceTitles, makerworldMetaFromDesign } from "./pageData";
+import {
+  makerworldInstanceCover,
+  makerworldInstanceTitles,
+  makerworldListsSiteFiles,
+  makerworldMetaFromDesign,
+  makerworldSiteFileList,
+} from "./pageData";
 import { maybeSleep, sleep } from "../../utils/concurrency";
 import { HttpError } from "../../utils/fileUtils";
 import {
@@ -346,11 +352,15 @@ export async function fetchMakerworldPublicDesign(designId: string): Promise<Rec
   return result.data.id == null ? null : result.data;
 }
 
-/** A download request's JSON body, or null; a CAPTCHA, the daily limit and a rejected login are thrown. */
-function downloadReplyBody(result: { status: number; data: unknown } | null): Record<string, unknown> | null {
+/** A download request's JSON body, or null; a CAPTCHA, the daily limit and a rejected login are thrown. A CAPTCHA
+ *  starts the cooloff only where `note` says (an optional request changes no state). */
+function downloadReplyBody(
+  result: { status: number; data: unknown } | null,
+  { note = true } = {},
+): Record<string, unknown> | null {
   if (!result) return null;
   if (isCaptchaChallenge(result.data)) {
-    noteCaptchaChallenge();
+    if (note) noteCaptchaChallenge();
     throw new MakerworldCaptchaError();
   }
   if (isDownloadLimitReply(result.data)) throw new MakerworldDownloadLimitError();
@@ -363,10 +373,12 @@ async function fetchMakerworldRawFiles(
   designId: string,
   bearerToken: string,
   paceMs?: number,
+  { note = true } = {},
 ): Promise<{ url: string; filename: string | null } | null> {
   await maybeSleep(paceMs);
   const body = downloadReplyBody(
     await fetchCloudJson(`${DESIGN_API_BASE}/design/${designId}/model?modelType=all&type=download`, bearerToken),
+    { note },
   );
   const url = body && pickString(body, ["url"]);
   return body && url ? { url, filename: pickString(body, ["name"]) } : null;
@@ -384,10 +396,11 @@ export async function resolveMakerworldSourcesUrl(
   designId: string,
   bearerToken: string,
   paceMs?: number,
+  { note = true } = {},
 ): Promise<string | null> {
   if (makerworldCaptchaCooloffActive()) return null;
   try {
-    return (await fetchMakerworldRawFiles(designId, bearerToken, paceMs))?.url ?? null;
+    return (await fetchMakerworldRawFiles(designId, bearerToken, paceMs, { note }))?.url ?? null;
   } catch {
     return null;
   }
@@ -415,6 +428,33 @@ export async function resolveMakerworldParametricSource(
   if (!source || source.withheld) return source;
   return { ...source, zipUrl: await resolveMakerworldSourcesUrl(designId, bearerToken, paceMs) };
 }
+
+/**
+ * The zip of a design's raw files, for what an import of one of its print profiles keeps beside the profile's 3MF (Q11):
+ * its documents, drawings and the like, read off `design`'s file list. The scripts' zip where it was asked for already,
+ * as it's the same zip, and none where that ask failed; otherwise only where the list names such a file, as it spends
+ * one of the account's daily downloads.
+ * Best-effort, as resolveMakerworldSourcesUrl is, and asked nothing during the CAPTCHA cooloff, which a CAPTCHA it meets
+ * doesn't start.
+ */
+export async function resolveMakerworldSiteFilesUrl(
+  designId: string,
+  design: Record<string, unknown>,
+  parametricSource: ParametricSourceInfo | undefined,
+  bearerToken: string,
+  paceMs?: number,
+): Promise<string | null> {
+  // The scripts' zip was asked for already: null is an ask that failed, which a second would only wait through again.
+  if (parametricSource && "zipUrl" in parametricSource) return parametricSource.zipUrl ?? null;
+  if (!makerworldListsSiteFiles(design)) return null;
+  // Optional, as a site's other files are: a CAPTCHA leaves them out, and changes no state (STORAGE_DEVELOPMENT.md).
+  return resolveMakerworldSourcesUrl(designId, bearerToken, paceMs, { note: false });
+}
+
+/** What a cloud API resolution fetches beside the profile's 3MF. `siteFiles`: the import keeps a site's other files, so
+ *  the design's raw files are asked for the ones its file list names (Q11). `rawFiles`: the design's raw files in place of
+ *  any profile's, for a restore of the files kept from them. */
+export type MakerworldResolveOptions = { siteFiles?: boolean; rawFiles?: boolean };
 
 /** A design with no print profiles, only the raw files the page's "Download STL/CAD files" offers: all of them, as
  *  one zip, which the import unpacks. It belongs to no profile. */
@@ -450,6 +490,7 @@ export async function resolveMakerworldViaCloudApi(
   requestedInstanceId: string | null,
   bearerToken: string,
   paceMs?: number,
+  { siteFiles = false, rawFiles = false }: MakerworldResolveOptions = {},
 ): Promise<MakerworldCloudResolution | null> {
   if (makerworldCaptchaCooloffActive()) throw new MakerworldCaptchaError();
 
@@ -467,7 +508,7 @@ export async function resolveMakerworldViaCloudApi(
   const instances = Array.isArray(design.instances)
     ? design.instances.filter(isRecord).filter((inst) => inst.id != null)
     : [];
-  if (!instances.length) return resolveMakerworldRawFiles(designId, design, bearerToken, paceMs);
+  if (!instances.length || rawFiles) return resolveMakerworldRawFiles(designId, design, bearerToken, paceMs);
 
   const defaultInstanceId = design.defaultInstanceId != null ? String(design.defaultInstanceId) : null;
 
@@ -503,6 +544,9 @@ export async function resolveMakerworldViaCloudApi(
     bearerToken,
     paceMs,
   );
+  const siteFilesZipUrl = siteFiles
+    ? await resolveMakerworldSiteFilesUrl(designId, design, parametricSource, bearerToken, paceMs)
+    : null;
 
   return {
     downloadUrl,
@@ -512,6 +556,8 @@ export async function resolveMakerworldViaCloudApi(
       filename: pickString(body, ["name"]),
       author,
       parametricSource,
+      siteFilesZipUrl,
+      siteFilesListed: makerworldSiteFileList(design),
       makerworldProfile: {
         instanceId,
         coverUrl: makerworldInstanceCover(design, instanceId),

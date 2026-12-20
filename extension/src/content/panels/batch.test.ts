@@ -88,6 +88,7 @@ describe("the batch panel's import", () => {
       library: null,
       canQueue: false,
       importQueue: false,
+      supportingFiles: false,
     } satisfies ImportContext);
   });
 
@@ -209,6 +210,7 @@ describe("the batch panel's list", () => {
       library: null,
       canQueue: false,
       importQueue: false,
+      supportingFiles: false,
     } satisfies ImportContext);
   });
 

@@ -17,9 +17,20 @@ export type ToastOptions = {
   autoHideMs?: number;
   /** In place of the severity's icon, e.g. the badge an achievement toast is about. */
   icon?: React.ReactNode;
+  /** Stays its whole time though more toasts are waiting, instead of giving way to the next: for one naming files to
+   *  act on. */
+  keep?: boolean;
 };
 
 type QueuedToast = ToastOptions & { key: number };
+
+/** What the queue does next: show the first waiting toast, close the current one so the next can show, or wait for
+ *  it to time out or be closed. A newer toast takes over at once, unless the current one is kept. */
+export function queueStep(waiting: number, current: ToastOptions | null, open: boolean): "show" | "close" | "wait" {
+  if (!waiting) return "wait";
+  if (!current) return "show";
+  return open && !current.keep ? "close" : "wait";
+}
 
 const ToastContext = React.createContext<((options: ToastOptions) => void) | null>(null);
 const CurrentToastContext = React.createContext<QueuedToast | null>(null);
@@ -53,11 +64,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, [host]);
 
   React.useEffect(() => {
-    if (queue.length && !current) {
+    const step = queueStep(queue.length, current, open);
+    if (step === "show") {
       setCurrent(queue[0]);
       setQueue((prev) => prev.slice(1));
       setOpen(true);
-    } else if (queue.length && current && open) {
+    } else if (step === "close") {
       setOpen(false);
     }
   }, [queue, current, open]);

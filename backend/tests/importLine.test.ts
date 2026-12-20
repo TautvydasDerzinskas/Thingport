@@ -23,7 +23,13 @@ import { prisma } from "../src/db";
 import { maskQueued, type QueueOut, toImportJobOut, toQueueJobOut } from "../src/dto";
 import { setUserMakerworldCookie } from "../src/providers/makerworld/session";
 import { releaseSync, reserveSync } from "../src/services/collectionSyncRunner";
-import { isRunnerLive, SYNC_JOB_INTERRUPTED, SYNC_JOB_WAITING, trackRunner } from "../src/services/importJobRunner";
+import {
+  isRunnerLive,
+  parseQueuedLinkOptions,
+  SYNC_JOB_INTERRUPTED,
+  SYNC_JOB_WAITING,
+  trackRunner,
+} from "../src/services/importJobRunner";
 import {
   attentionWhere,
   bulkRunState,
@@ -521,6 +527,16 @@ describe("the import line", () => {
       const told = await prisma.notification.findFirstOrThrow({ where: { userId: alice, type: "queue" } });
       expect(told.body).toBe("Paused until you start it from the import queue.");
       expect(told.internalPath).toBe("/admin-queue?import-queue=wait");
+    });
+
+    it("keeps each link's Include supporting files switch for when it runs, and none for a Grab that sent none", async () => {
+      await queueLink(alice, url("off"), { include_supporting_files: false });
+      await queueLink(alice, url("unsaid"), {});
+      const items = await prisma.importJobItem.findMany({ where: { job: { userId: alice } }, orderBy: { url: "asc" } });
+      expect(items.map((item) => [item.url, parseQueuedLinkOptions(item.payload).include_supporting_files])).toEqual([
+        [url("off"), false],
+        [url("unsaid"), undefined],
+      ]);
     });
 
     it("goes around a job whose runner has already read its links", async () => {
@@ -1579,6 +1595,7 @@ describe("the line from outside", () => {
         await join(ann, "/import/zip?queue=1", {
           url: ZIP_URL,
           entries: ["hull.stl", "mast.stl"],
+          mode: "files",
           notes: "Keep it dry",
           tags: ["boat"],
           category_id: category.id,
@@ -1593,6 +1610,17 @@ describe("the line from outside", () => {
         expect(print).toMatchObject({ notes: "Keep it dry", tags: ["Boat"], categoryId: category.id });
       }
       expect(prints.map((print) => print.name).toSorted()).toEqual(["hull", "mast"]);
+    });
+
+    it("runs a zip sent without a mode as one model of the files picked (D4-F)", async () => {
+      const id = await asIfRestarted(
+        await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "mast.stl"] }),
+      );
+      await runLine();
+      expect(await reload(id)).toMatchObject({ status: "DONE", imported: 1, total: 1, failedCount: 0 });
+      const [print] = await printsOf(ann);
+      const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+      expect(plates.map((plate) => plate.filename)).toEqual(["hull.stl", "mast.stl"]);
     });
 
     it("runs a list: just the models picked, into their collection", async () => {
@@ -1656,7 +1684,11 @@ describe("the line from outside", () => {
 
     it("stays a zip's final counts, however late its progress lands", async () => {
       const landed = slowFirstStep();
-      const id = await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "lost.stl"] });
+      const id = await join(ann, "/import/zip?queue=1", {
+        url: ZIP_URL,
+        entries: ["hull.stl", "lost.stl"],
+        mode: "files",
+      });
       await runLine();
       await landed();
       expect(await reload(id)).toMatchObject({ status: "DONE", processed: 2, imported: 1, failedCount: 1 });
@@ -1957,7 +1989,11 @@ describe("the line from outside", () => {
     });
 
     it("never reruns a zip, whichever way it ended, and leaves it as it was", async () => {
-      const held = await join(ann, "/import/zip?queue=1", { url: ZIP_URL, entries: ["hull.stl", "lost.stl"] });
+      const held = await join(ann, "/import/zip?queue=1", {
+        url: ZIP_URL,
+        entries: ["hull.stl", "lost.stl"],
+        mode: "files",
+      });
       await post(ann, `/import/queue/jobs/${held}/pause`).expect(200);
       await retry(ann, held).expect(400);
       expect((await reload(held)).status).toBe("PAUSED");

@@ -7,6 +7,7 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
+import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
 import IconButton from "@mui/material/IconButton";
 import Chip from "@mui/material/Chip";
 import Tab from "@mui/material/Tab";
@@ -406,8 +407,24 @@ export default function ModelDetailPage({ theme, onSelectCategory, onUnauthorize
                   onUnavailable={onRenderUnavailable}
                   onImageLoad={recordPreviewSize}
                 />
+              ) : firstPlate ? (
+                renderPreviewContent(print, "modal", theme, t, "automatic", firstPlate)
               ) : (
-                firstPlate && renderPreviewContent(print, "modal", theme, t, "automatic", firstPlate)
+                // A model that stands on a script or CAD file, with no picture yet: its card's tile (2A).
+                <>
+                  {renderPreviewContent(print, "modal", theme, t)}
+                  {ownFiles && (
+                    <Button
+                      variant="contained"
+                      size="small"
+                      startIcon={<AddPhotoAlternateOutlinedIcon />}
+                      onClick={() => navigate(`/models/${print.id}?edit=${print.id}&section=pictures`)}
+                      sx={{ position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", zIndex: 2 }}
+                    >
+                      {t("models:detail.addPictures")}
+                    </Button>
+                  )}
+                </>
               )}
               {previewKey && previewAspect && imageTools.length > 0 && (
                 <Box

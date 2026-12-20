@@ -20,9 +20,12 @@ Makerables is a site over a REST API of its own, which Thingport reads the way i
   the creator and its categories.
 - **Which files.** A project keeps its files on three tabs: **NC Files** (the toolpaths a machine cuts), **CAM Files**
   (the CAM project they came out of) and **Model Files** (the CAD and mesh files everything else was made from).
-  Thingport imports the Model Files -- the `.step`, `.stp` and `.stl` a slicer or a CAD program takes, and zips of
-  them, unpacked. The other two tabs hold machine files no slicer reads, so they're left where they are. A project
-  whose Model Files tab holds only pictures or a native CAD format has nothing to import, and says so.
+  Thingport makes plates of the Model Files -- the `.step`, `.stp` and `.stl` a slicer or a CAD program takes, and zips
+  of them, unpacked. The rest of that tab, and the NC and CAM files, which no slicer reads, are kept beside the model as
+  [supporting files](../features/supporting-files.md), the NC and CAM files each in a folder named for their tab, up to
+  the [limit on a site's files](../features/storage.md#site-files-kept-per-model). A project whose Model Files tab holds
+  a native CAD file and no mesh is a model with no plates, standing on it; one with only pictures there has nothing to
+  import, and says so.
 - **No sign-in needed.** The files sit on Makerables' own CDN, open to anyone with the link, so an import needs no
   account at all.
 - **Saved projects.** The **Saved** tab of your profile is Makerables' only list, and only you can see it, so Thingport

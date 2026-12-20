@@ -11,6 +11,7 @@ import { modelFilesMissing, scanMissingFiles } from "../src/services/missingFile
 import { replaceModelPlates } from "../src/services/modelFilesReplace";
 import { replaceModelFiles } from "../src/services/importService";
 import { addPreviewImage } from "../src/services/previewImageService";
+import { setSiteFilesLimit } from "../src/services/settingsService";
 import { withModel } from "../src/modelFiles/lane";
 
 // Finding the models whose files are gone, and the repair that deletes them. Re-importing is not covered here: it
@@ -153,5 +154,72 @@ describe("models whose files are gone", () => {
     expect(bad.status).toBe(400);
     const anonymous = await request(app).get("/api/prints/missing-files");
     expect(anonymous.status).toBe(401);
+  });
+});
+
+describe("supporting files gone from models that still stand", () => {
+  let user: { id: string; token: string };
+  const gone = (row: { storagePath: string }) => fs.rmSync(path.join(STORAGE, row.storagePath), { force: true });
+
+  beforeAll(async () => {
+    user = await register(app, "missing-supporting", "Keeper");
+  });
+
+  it("counts them apart from broken models, by how each can come back, and never prompts for them", async () => {
+    // From a site that lists its files: one it gave, and one its owner added.
+    const listed = await makePrint(dir, user.id, "Listed");
+    await prisma.print.update({
+      where: { id: listed.print.id },
+      data: { sourceProvider: "printables", sourceExternalId: "1000001" },
+    });
+    const guide = await upload(dir, user.id, listed.print.id, "guide.pdf", "%PDF-1.4 guide");
+    const notes = await upload(dir, user.id, listed.print.id, "notes.txt", "mine");
+    await prisma.printFile.update({ where: { id: guide.id }, data: { importedFrom: "Docs/guide.pdf" } });
+    // From a zip site, which restores from the model's page only.
+    const zipped = await makePrint(dir, user.id, "Zipped");
+    await prisma.print.update({
+      where: { id: zipped.print.id },
+      data: { sourceProvider: "makerworld", sourceExternalId: "1000002" },
+    });
+    const readme = await upload(dir, user.id, zipped.print.id, "README.md", "# Read me");
+    await prisma.printFile.update({ where: { id: readme.id }, data: { importedFrom: "README.md" } });
+    // A broken model's supporting files are its repair's, not counted here.
+    const broken = await makePrint(dir, user.id, "Broken");
+    const brokenNote = await upload(dir, user.id, broken.print.id, "parts.txt", "parts");
+    for (const row of [guide, notes, readme, broken.plate, brokenNote]) gone(row);
+
+    const scan = await scanMissingFiles(user.id);
+    expect(scan.broken.map((model) => model.id)).toEqual([broken.print.id]);
+    expect(scan.supporting.toSorted((a, b) => (a.id < b.id ? -1 : 1))).toEqual(
+      [
+        { id: listed.print.id, provider: "printables", restorable: [guide.id], fromZip: [], lost: [notes.id] },
+        { id: zipped.print.id, provider: "makerworld", restorable: [], fromZip: [readme.id], lost: [] },
+      ].toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+
+    const res = await request(app).get("/api/prints/missing-files?refresh=1").set(auth(user.token));
+    expect(res.body.supporting).toEqual({ missing: 3, restorable: 1, from_zip: 1, lost: 1, models: 2, sites: 1 });
+    expect(res.body.prompt).toBe(false);
+  });
+
+  it("removes the entries of those that can't come back, and leaves those a site can give back", async () => {
+    const started = await request(app).post("/api/prints/repair").set(auth(user.token)).send({ action: "remove" });
+    expect(started.status).toBe(200);
+    const finished = await waitForRun(user.token);
+    expect(finished.body.run).toMatchObject({ action: "remove", total: 1, repaired: 1, files: 1, failed: 0 });
+
+    const after = await request(app).get("/api/prints/missing-files?refresh=1").set(auth(user.token));
+    expect(after.body.supporting).toEqual({ missing: 2, restorable: 1, from_zip: 1, lost: 0, models: 2, sites: 1 });
+    expect(await prisma.printFile.count({ where: { filename: "notes.txt", print: { userId: user.id } } })).toBe(0);
+  });
+
+  it("counts a site's file past the admin's limit as one that can't come back, as a restore wouldn't ask for it", async () => {
+    await setSiteFilesLimit("off");
+    try {
+      const res = await request(app).get("/api/prints/missing-files?refresh=1").set(auth(user.token));
+      expect(res.body.supporting).toEqual({ missing: 2, restorable: 0, from_zip: 0, lost: 2, models: 2, sites: 0 });
+    } finally {
+      await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+    }
   });
 });

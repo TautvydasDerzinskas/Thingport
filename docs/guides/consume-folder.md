@@ -6,12 +6,12 @@ libraries already on a NAS, and anything you want to add on a schedule, for exam
 
 ## 1. Mount the folder (once, by whoever runs the server)
 
-Add a volume to the **backend** service in your `docker-compose.yml`, pointing a folder on the host at
-`/app/consume`. The install files ship with this line commented out, so you can just uncomment it and set the path:
+Add a volume to the **thingport** service in your `docker-compose.yml` (**backend** on the
+[two-container setup](one-container.md)), pointing a folder on the host at `/app/consume`. The install files ship with this line commented out, so you can just uncomment it and set the path:
 
 ```yaml
 services:
-  backend:
+  thingport:
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
@@ -39,10 +39,13 @@ Open **Administration → Storage → Consume Folder**. If the volume is mounted
 - **Import into the library of** chooses whose library the models go to. It starts as the first admin account. On a
   shared server, switch it to the person whose library you're importing, then switch it back.
 - **Import mode** works like the choice you get when [uploading a folder](upload-folders.md):
-  - **Each file is a model** (the default): every STL, 3MF, STEP, OBJ or glTF becomes a model, and images
-    become models too, except the textures a `.gltf` uses, which go into its model ([glTF files](upload-files.md#upload-a-gltf-model)).
-  - **Each folder is a model**: a folder of model files becomes one model named after the folder, with its images as
-    photos and its other files attached.
+  - **Each file is a model** (the default): every STL, 3MF, STEP, OBJ or glTF becomes a model, and so does a laser or
+    sliced file, a script or a CAD file; the textures a `.gltf` uses go into its model
+    ([glTF files](upload-files.md#upload-a-gltf-model)).
+  - **Each folder is a model**: a folder of model files, or with none of a script or CAD file, becomes one model named
+    after the folder, with its images as photos and its other files attached. Folders inside it with none of those
+    join it, so `Frog/docs/guide.pdf` and `Frog/photos/a.jpg` go into the `Frog` model, in their folders. A folder
+    inside it with a model of its own is a model too, in a category named after the folder above it.
 
 Click **Save consume settings**. You only need to do this again when you want to change something.
 
@@ -76,10 +79,10 @@ the result.
 Anything Thingport can't import is moved into a **Not imported** folder inside the consume folder, keeping its path,
 and the notification says how many files ended up there. That covers:
 
-- files that can't be a model on their own, like a loose `notes.txt` (in "each folder is one model" mode, such files
-  inside a model's folder are attached instead)
+- files that can't be a model on their own, like a loose `notes.txt` or a picture (in "each folder is one model"
+  mode, such files inside a model's folder, or a folder within it, are attached instead)
 - ZIPs that are damaged or not really ZIPs
-- files over the size limit, 512 MB per file by default (`IMPORT_MAX_MB`)
+- files over the size limit, 512 MB per file by default (`UPLOAD_MAX_MB`, see [size limit](upload-files.md#size-limit))
 - glTF scenes that can't be packed because a file they name is missing. The scene goes in with the files it names,
   under the same paths, or in a folder of its own named after it when those places are taken
 

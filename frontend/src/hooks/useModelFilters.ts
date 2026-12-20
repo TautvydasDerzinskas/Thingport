@@ -66,6 +66,20 @@ export function useModelFilters() {
     [setSearchParams],
   );
 
+  // Printed or never printed; neither when the param is absent.
+  const printedParam = searchParams.get("printed");
+  const printed = printedParam === "1" ? true : printedParam === "0" ? false : undefined;
+  const setPrinted = useCallback(
+    (next: boolean | undefined) =>
+      setSearchParams((prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === undefined) params.delete("printed");
+        else params.set("printed", next ? "1" : "0");
+        return params;
+      }),
+    [setSearchParams],
+  );
+
   const clear = useCallback(
     () =>
       setSearchParams((prev) => {
@@ -74,6 +88,7 @@ export function useModelFilters() {
         params.delete("hideProviders");
         params.delete("licenseAllows");
         params.delete("licensed");
+        params.delete("printed");
         return params;
       }),
     [setSearchParams],
@@ -88,9 +103,16 @@ export function useModelFilters() {
     setLicenseAllows,
     licensed,
     setLicensed,
+    printed,
+    setPrinted,
     clear,
     /** How many of the filters are narrowing the list, for the button's badge. */
-    active: (generative ? 1 : 0) + (hiddenProviders.length ? 1 : 0) + licenseAllows.length + (licensed ? 1 : 0),
+    active:
+      (generative ? 1 : 0) +
+      (hiddenProviders.length ? 1 : 0) +
+      licenseAllows.length +
+      (licensed ? 1 : 0) +
+      (printed === undefined ? 0 : 1),
   };
 }
 

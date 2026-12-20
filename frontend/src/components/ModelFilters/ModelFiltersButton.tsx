@@ -47,6 +47,8 @@ export default function ModelFiltersButton({ filters, sources }: Props) {
         onLicenseAllowsChange={filters.setLicenseAllows}
         licensed={filters.licensed}
         onLicensedChange={filters.setLicensed}
+        printed={filters.printed}
+        onPrintedChange={filters.setPrinted}
       />
     </>
   );

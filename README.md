@@ -52,7 +52,7 @@ Your collection stays yours — offline, organised, and ready whenever you need 
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=8g-JoWckL2Y"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
+  <a href="https://www.youtube.com/watch?v=runIMF5ncWw"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-video-dark.webp"><img src="docs/assets/readme/demo-video-light.webp" width="400" alt="Watch the demo video on YouTube"></picture></a>
   <a href="docs/SCREENSHOTS.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/screenshots-dark.webp"><img src="docs/assets/readme/screenshots-light.webp" width="400" alt="Screenshots of the app, page by page, in light and dark"></picture></a>
 </p>
 
@@ -69,6 +69,9 @@ These guides, and the one for Docker Compose below, are also on the **[Thingport
 ### Docker Compose
 
 Runs entirely from the pre-built images on GHCR -- no local build, no git clone needed. Works on any Docker host, including a NAS (Synology, QNAP, Unraid, etc).
+
+> **Running the older two-container setup** (separate `backend` and `frontend` containers)? It works until Thingport
+> 2.0.0. [Move to one container](docs/guides/one-container.md): same folder, same data, a few minutes.
 
 Create a folder for Thingport and add these two files to it:
 
@@ -103,14 +106,20 @@ services:
     networks:
       - app-net
 
-  backend:
-    image: ghcr.io/tautvydasderzinskas/thingport-backend:latest
+  # Thingport: the web app and the backend in one container. It uses the db service above through DATABASE_URL.
+  thingport:
+    image: ghcr.io/tautvydasderzinskas/thingport:latest
     restart: unless-stopped
+    # Time for saves under way to finish when it's stopped (SHUTDOWN_GRACE_MS), and for the parts to close in turn.
+    stop_grace_period: 30s
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
       - AUTH_SECRET=${AUTH_SECRET:-changeme-secret}
       - AUTH_TOKEN_TTL=${AUTH_TOKEN_TTL:-43200}
+      - SHUTDOWN_GRACE_MS=${SHUTDOWN_GRACE_MS:-8000}
+      # The most one upload may carry, in MB: the web server's limit and the backend's cap on one file.
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -128,6 +137,8 @@ services:
         condition: service_healthy
       flaresolverr:
         condition: service_started
+    ports:
+      - "${WEB_PORT:-80}:8080"
     volumes:
       - thingport_storage:/app/storage
       # Optional consume folder: files and folders dropped in it are imported automatically
@@ -135,16 +146,6 @@ services:
       # - /path/to/consume:/app/consume
       # Optional: another Thingport instance's database dump and storage folder, read by Administration -> Migrate.
       # - /path/to/old-thingport:/app/migrate:ro
-    networks:
-      - app-net
-
-  frontend:
-    image: ghcr.io/tautvydasderzinskas/thingport-frontend:latest
-    restart: unless-stopped
-    ports:
-      - "${WEB_PORT:-80}:80"
-    depends_on:
-      - backend
     networks:
       - app-net
 
@@ -179,8 +180,10 @@ POSTGRES_DB=thingport
 PUBLIC_URL=
 # access token lifetime, in seconds; the browser renews it
 AUTH_TOKEN_TTL=43200
-# how long a browser stays signed in without being used, in seconds (0 = off); until set in Administration -> Auth
-# REMEMBER_SESSION_TTL=2592000
+# how long a stop lets saves under way finish, in milliseconds; keep it well under the compose file's stop_grace_period (10 s where none is set)
+SHUTDOWN_GRACE_MS=8000
+# the most one upload may carry, in MB (one file, or all of a model's files); a reverse proxy in front must allow as much
+UPLOAD_MAX_MB=512
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_SECURE=false
@@ -243,7 +246,7 @@ To have Thingport import whatever you drop into a folder on the server, uncommen
 
 ## Features
 
-- **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
+- **[A library that keeps everything](docs/features/organize-and-search.md)**: models, files, [everything to print them](docs/features/supporting-files.md), print profiles, collections, tags, authors and [licences](docs/features/licenses.md), with 3D previews, search and bulk editing
 - **[Imports from 25 sites](docs/features/importing.md)**: MakerWorld, Printables, Thingiverse, MyMiniFactory and 21 more, with [synced collections](docs/guides/synced-collections.md)
 - **[Opens in your slicer as if it were made there](docs/features/adapted-3mf.md)**: a 3MF from any site, adapted to your slicer and the printer you print on
 - **[AI that tidies up](docs/guides/ai.md)**: better descriptions and categories, on a local model or Claude

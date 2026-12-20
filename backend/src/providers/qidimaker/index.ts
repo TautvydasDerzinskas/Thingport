@@ -52,7 +52,8 @@ async function downloadProfile(
 ): Promise<NewPlateInput | null> {
   const profile = resolved.profiles.find((p) => p.id === profileId);
   if (!profile) return null;
-  const inputs = await kit.downloadSignedFile(profile, isQidimakerFileHost, BLOCKED);
+  // A G-code one's plate too. What else it unpacks to isn't kept: a profile repeats the model's files (Q5).
+  const inputs = await kit.downloadSignedFile(profile, isQidimakerFileHost, BLOCKED, { profile: true });
   if (!inputs?.length)
     throw new HttpError(400, "Couldn't download this print profile from QIDI Maker. Try again later.");
   // A profile is one 3MF; anything else it unpacked to is dropped.
@@ -63,22 +64,29 @@ async function downloadProfile(
 // The names the site gives the files it zips up: the day they were uploaded and a hash, the designer's own names lost.
 const UPLOAD_NAME = /^\d{4}-\d{2}-\d{2}_[0-9a-f]{8,}$/i;
 
-/** The model's files named after it, where the site's zip has them only by when they were uploaded: "Clip.stl",
- *  "Clip (2).stl". Names a designer gave them, inside an archive of their own, stay. */
-export function namedAfterModel(inputs: NewPlateInput[], title: string): NewPlateInput[] {
+/** Names after the model, for files the site's zip has only by when they were uploaded: "Clip.stl", "Clip (2).stl".
+ *  Names a designer gave them, inside an archive of their own, stay. Counted apart by folder and extension. */
+function afterModel(title: string): (filename: string, folder?: string | null) => string {
   const taken = new Map<string, number>();
-  return inputs.map((input) => {
-    const ext = path.extname(input.filename);
-    if (!UPLOAD_NAME.test(path.basename(input.filename, ext))) return input;
-    const key = `${input.folder ?? ""}\0${ext.toLowerCase()}`;
+  return (filename, folder = null) => {
+    const ext = path.extname(filename);
+    if (!UPLOAD_NAME.test(path.basename(filename, ext))) return filename;
+    const key = `${folder ?? ""}\0${ext.toLowerCase()}`;
     const count = (taken.get(key) ?? 0) + 1;
     taken.set(key, count);
-    return { ...input, filename: `${title}${count > 1 ? ` (${count})` : ""}${ext}` };
-  });
+    return `${title}${count > 1 ? ` (${count})` : ""}${ext}`;
+  };
+}
+
+/** The model's files named after it (afterModel). */
+export function namedAfterModel(inputs: NewPlateInput[], title: string): NewPlateInput[] {
+  const name = afterModel(title);
+  return inputs.map((input) => ({ ...input, filename: name(input.filename, input.folder) }));
 }
 
 /** The model's own files, from the zip of them the site makes, which only a model without print profiles needs. The
- *  site writes most of them without the directory a zip reader needs (zipRepair.ts), so it's put back first. */
+ *  site writes most of them without the directory a zip reader needs (zipRepair.ts), so it's put back first; then it's
+ *  opened as any site's zip is. */
 async function downloadModelFiles(resolved: QidimakerModelResolution, kit: ImportKit): Promise<NewPlateInput[]> {
   const zip = resolved.filesZip;
   if (!zip || !isQidimakerFileHost(new URL(zip.url).hostname)) return [];
@@ -87,25 +95,21 @@ async function downloadModelFiles(resolved: QidimakerModelResolution, kit: Impor
   const zipPath = result?.input.tempFilePath;
   if (!zipPath) return [];
   try {
-    try {
-      await repairZipDirectory(zipPath);
-    } catch {
-      throw new HttpError(400, "QIDI Maker's zip of this model's files can't be opened. Try again later.");
-    }
-    // Loaded when it's needed: the import service loads the providers' registry, which loads this module.
-    const { modelFilesFromZip, parametricSourcesFromZip } = await import("../../services/importService");
-    const plates = await modelFilesFromZip(zipPath);
-    let sources: NewPlateInput[];
-    try {
-      sources = await parametricSourcesFromZip(zipPath);
-    } catch (err) {
-      await Promise.all(plates.map((plate) => fs.rm(plate.tempFilePath!, { force: true }).catch(() => undefined)));
-      throw err;
-    }
-    return namedAfterModel([...plates, ...sources], resolved.meta.title ?? resolved.modelId);
-  } finally {
+    await repairZipDirectory(zipPath);
+  } catch {
     await fs.rm(zipPath, { force: true }).catch(() => undefined);
+    throw new HttpError(400, "QIDI Maker's zip of this model's files can't be opened. Try again later.");
   }
+  const title = resolved.meta.title ?? resolved.modelId;
+  // The kit takes it from here: what it holds beside the model's files is offered, named as those are.
+  const files = await kit.openZip(zipPath, {
+    others: true,
+    names: (names) => {
+      const name = afterModel(title);
+      return names.map((each) => name(each));
+    },
+  });
+  return namedAfterModel(files, title);
 }
 
 /** A model is one print, and each print profile, a QIDI Studio project, its 3MF on a plate of its own, tagged with the

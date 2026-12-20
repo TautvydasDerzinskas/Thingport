@@ -1,7 +1,7 @@
 import { type Request, Router } from "express";
 import { prisma } from "../db";
 import { requireAdmin, requireAuth } from "../auth";
-import { HttpError } from "../utils/fileUtils";
+import { attachmentDisposition, HttpError } from "../utils/fileUtils";
 import { asyncHandler } from "../utils/asyncHandler";
 import { z } from "zod";
 import { parseBody } from "../utils/validate";
@@ -20,7 +20,9 @@ import {
   setRepoToolEnabled,
   uninstallRepoTool,
 } from "../services/toolsService";
-import { listStorageFolder } from "../services/storageBrowserService";
+import { listStorageFolder, searchStorage, STORAGE_GROUPS, storedFileAt } from "../services/storageBrowserService";
+import { actOnStoredFile, STORED_FILE_ACTIONS } from "../services/storageFileActions";
+import { sendStored } from "../utils/sendStored";
 import {
   CLEANUP_TASKS,
   currentStorageCleanup,
@@ -28,12 +30,22 @@ import {
   type StorageCleanupRun,
 } from "../services/storageCleanup";
 import { currentStorageMove } from "../services/storageMoveService";
+import {
+  fingerprintOf,
+  planSupportingCleanup,
+  previewSupportingCleanup,
+  sizeOf,
+  type SupportingFilter,
+  type SupportingOverview,
+} from "../services/supportingCleanup";
+import { KINDS, type Kind } from "../files/kinds";
 import { currentFileReuseBackfill } from "../services/fileReuseBackfill";
 import { PHOTO_KEEP_OPTIONS, type PhotoKeep } from "../services/settingsService";
 import { deleteUser, deleteUserModels, permissionsOver, setUserRole } from "../services/userAdminService";
 import { getHealthReport, HEALTH_COMPONENTS, testHealth } from "../services/systemHealthService";
 import { INVITATION_TTL_DAYS, inviteUser } from "../services/invitationService";
 import { listJobItems } from "../services/importJobService";
+import { listSkippedFiles } from "../services/importSkipped";
 import {
   bulkRunState,
   type BulkScope,
@@ -144,9 +156,51 @@ function storageCleanupOut(run: StorageCleanupRun | null) {
     started_at: run.startedAt,
     finished_at: run.finishedAt,
     keep_photos: run.keepPhotos,
+    supporting: run.supporting && supportingFilterOut(run.supporting),
     tasks: run.tasks,
   };
 }
+
+const KIND_NAMES: ReadonlySet<string> = new Set(KINDS.map((row) => row.kind));
+// Which supporting files a clean-up takes: a file goes when its kind and its format (its extension, "" for none) are
+// both listed, and while imported_only is on, only one an import kept.
+const supportingSchema = z.object({
+  kinds: z.array(z.string().refine((kind) => KIND_NAMES.has(kind), "Unknown kind")).max(KINDS.length),
+  formats: z.array(z.string().max(40)).max(1000),
+  imported_only: z.boolean(),
+});
+const supportingFilterOf = (body: z.infer<typeof supportingSchema>): SupportingFilter => ({
+  kinds: body.kinds as Kind[],
+  formats: body.formats,
+  importedOnly: body.imported_only,
+});
+const supportingFilterOut = (filter: SupportingFilter) => ({
+  kinds: filter.kinds,
+  formats: filter.formats,
+  imported_only: filter.importedOnly,
+});
+const supportingOverviewOut = ({ all, kinds, run }: SupportingOverview) => ({
+  all,
+  kinds,
+  run: {
+    files: run.files,
+    bytes: run.bytes,
+    models: run.models,
+    people: run.people.map(({ userId, ...each }) => ({ user_id: userId, ...each })),
+    kept: run.kept,
+    fingerprint: run.fingerprint,
+  },
+});
+
+// Free up space's supporting files: the kinds and formats there are, and what a filter would delete. A read, sent as a
+// POST for its filter's lists.
+router.post(
+  "/storage/cleanup/supporting",
+  asyncHandler(async (req, res) => {
+    const filter = supportingFilterOf(parseBody(supportingSchema, req.body));
+    res.json(supportingOverviewOut(await previewSupportingCleanup(filter)));
+  }),
+);
 
 // Free up space: the clean-ups picked in Administration → Storage, run in the background; the page follows them here.
 router.get(
@@ -163,6 +217,11 @@ const cleanupSchema = z.object({
     .refine((value): value is PhotoKeep => (PHOTO_KEEP_OPTIONS as readonly number[]).includes(value))
     .nullable()
     .optional(),
+  // With the dry run's fingerprint, so the start deletes only what the admin was shown.
+  supporting: supportingSchema
+    .extend({ fingerprint: z.string().max(128) })
+    .nullable()
+    .optional(),
 });
 router.post(
   "/storage/cleanup",
@@ -170,6 +229,17 @@ router.post(
     const body = parseBody(cleanupSchema, req.body);
     if (body.tasks.includes("photos") && !body.keep_photos) {
       throw new HttpError(400, "Say how many photos each model keeps", "keep_photos_required");
+    }
+    const supporting =
+      body.tasks.includes("supporting") && body.supporting ? supportingFilterOf(body.supporting) : null;
+    if (body.tasks.includes("supporting") && (!supporting?.kinds.length || !supporting.formats.length)) {
+      throw new HttpError(400, "Say which kinds and formats of supporting files go", "supporting_required");
+    }
+    // What it would delete, planned again and held to the dry run the admin confirmed: read before anything else is
+    // checked, so nothing starts meanwhile unchecked, and handed to the run, which can only take less.
+    const plan = supporting && (await planSupportingCleanup(supporting));
+    if (plan && fingerprintOf(plan) !== body.supporting?.fingerprint) {
+      throw new HttpError(409, "The supporting files changed since the dry run; check it again", "supporting_changed");
     }
     if (currentStorageCleanup()?.running) {
       throw new HttpError(409, "Space is already being freed", "storage_cleanup_running");
@@ -181,11 +251,21 @@ router.post(
       throw new HttpError(409, "Identical files are being checked; try again once that's done", "file_reuse_running");
     }
     const keepPhotos = (body.keep_photos as PhotoKeep | null | undefined) ?? null;
-    startStorageCleanup(req.userId!, body.tasks, keepPhotos, forgetStorageUsage);
-    void createLog({
+    startStorageCleanup(
+      req.userId!,
+      body.tasks,
+      { keepPhotos, supporting: supporting && plan ? { filter: supporting, plan } : null },
+      forgetStorageUsage,
+    );
+    // Written before the answer, so what the admin started is in the log by then; it never throws.
+    await createLog({
       userId: req.userId!,
       action: "storage_cleanup_started",
-      details: { tasks: body.tasks, ...(body.tasks.includes("photos") ? { keep_photos: keepPhotos } : {}) },
+      details: {
+        tasks: body.tasks,
+        ...(body.tasks.includes("photos") ? { keep_photos: keepPhotos } : {}),
+        ...(supporting && plan ? { supporting: { ...supportingFilterOut(supporting), ...sizeOf(plan) } } : {}),
+      },
     });
     res.json({ cleanup: storageCleanupOut(currentStorageCleanup()) });
   }),
@@ -196,6 +276,60 @@ router.get(
   "/storage/browse",
   asyncHandler(async (req, res) => {
     res.json(await listStorageFolder(typeof req.query.path === "string" ? req.query.path : ""));
+  }),
+);
+
+const searchSchema = z.object({
+  text: z.string().max(200).default(""),
+  groups: z.array(z.enum(STORAGE_GROUPS)).max(STORAGE_GROUPS.length).default([]),
+  missing: z.boolean().default(false),
+  supporting: supportingSchema.nullable().default(null),
+});
+
+// Files across all of storage, by name, group, missing or what a clean-up of supporting files would delete.
+router.post(
+  "/storage/search",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(searchSchema, req.body ?? {});
+    res.json(
+      await searchStorage({
+        text: body.text,
+        groups: body.groups,
+        missing: body.missing,
+        supporting: body.supporting && supportingFilterOf(body.supporting),
+      }),
+    );
+  }),
+);
+
+// One stored file, as a download, by its path in storage.
+router.get(
+  "/storage/file",
+  asyncHandler(async (req, res) => {
+    const stored = await storedFileAt(typeof req.query.path === "string" ? req.query.path : "");
+    await sendStored(res, {
+      ...stored,
+      headers: () => {
+        res.setHeader("Content-Type", stored.mime || "application/octet-stream");
+        res.setHeader("Content-Disposition", attachmentDisposition(stored.name));
+        res.setHeader("Cache-Control", "no-store");
+      },
+    });
+  }),
+);
+
+const fileActionSchema = z.object({
+  print_id: z.string().min(1).max(64),
+  file_id: z.string().min(1).max(64),
+  action: z.enum(STORED_FILE_ACTIONS),
+});
+
+// Deletes, restores or forgets one supporting file of anyone's model; its owner is told what went.
+router.post(
+  "/storage/file-action",
+  asyncHandler(async (req, res) => {
+    const body = parseBody(fileActionSchema, req.body);
+    res.json(await actOnStoredFile(req.userId!, body.print_id, body.file_id, body.action));
   }),
 );
 
@@ -306,6 +440,14 @@ router.get(
   asyncHandler(async (req, res) => {
     const job = await getQueueJob(req.params.id);
     res.json((await listJobItems(job.id)).map(toImportJobItemOut));
+  }),
+);
+
+router.get(
+  "/import-queue/jobs/:id/skipped",
+  asyncHandler(async (req, res) => {
+    const job = await getQueueJob(req.params.id);
+    res.json(await listSkippedFiles(job.id));
   }),
 );
 

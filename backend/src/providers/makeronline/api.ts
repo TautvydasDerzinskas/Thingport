@@ -1,8 +1,9 @@
 import { credentialRequest } from "../credentialRequest";
-import { IMPORT_TIMEOUT_SECONDS } from "../../config";
+import { IMPORT_TIMEOUT_SECONDS, MAX_SIGNED_FILES } from "../../config";
 import type { ImportedAuthorInfo, ImportedPageMetadata } from "../../services/importResolvers";
 import { htmlToMarkdown } from "../../services/descriptionMarkdown";
 import { isGeneratorScript } from "../../services/printCreation";
+import { kindOfStored, standAloneOf } from "../../files/kinds";
 import type { ProviderCollectionCard } from "../../services/providerCollectionCard";
 import { asCount, asRecord, asText, recordsOf, webImage, type TrendingModel } from "../../services/trendingModel";
 import {
@@ -314,15 +315,30 @@ export type MakeronlineDownloadRequest = {
   payload: { key: string; file_type: 1 | 2; is_batch_down: 0; mold_id?: number; print_profile_id?: number };
   name: string;
   profile_id: string | null;
+  /** One of the model's extras (isMakeronlineExtra): Grab signs it after the rest, within its time limits, and one it
+   *  doesn't sign is left out rather than failing the import. */
+  extra?: true;
 };
 
+/** Whether a model file is one of its extras, kept as a supporting file within the admin's limit, rather than one the
+ *  model stands on: with print profiles, whose 3MFs are its plates, every file but the script it was generated from;
+ *  without, one that makes nothing on its own (a document, a picture), which a zip never is. */
+export function isMakeronlineExtra(name: string, withProfiles: boolean): boolean {
+  if (withProfiles) return !isGeneratorScript(name);
+  const kind = kindOfStored(name);
+  return !standAloneOf(kind) && kind !== "archive";
+}
+
 /** The files an import of `scope` needs: each picked profile's 3MF, or, for a model without profiles, its model
- *  files. */
+ *  files. `extras`, from a Grab that signs them (Q11): true asks for the model's extras as well (isMakeronlineExtra),
+ *  those `only` names where given, marked to be signed leniently; false leaves them out, as nothing would keep them.
+ *  Left out, the plan is as an older Grab knows it: a model without profiles has every file signed as its own. */
 export function makeronlineDownloadPlan(
   modelId: string,
   resolution: MakeronlineModelResolution,
   scope: MakeronlineProfileScope,
   requestedProfileId: string | null,
+  { extras, only }: { extras?: boolean; only?: ReadonlySet<string> } = {},
 ): MakeronlineDownloadRequest[] {
   const modelFile = (file: { key: string; name: string }): MakeronlineDownloadRequest => ({
     payload: { key: file.key, file_type: 1, is_batch_down: 0, mold_id: Number(modelId) },
@@ -330,7 +346,12 @@ export function makeronlineDownloadPlan(
     profile_id: null,
   });
   const picked = selectMakeronlineProfiles(resolution, scope, requestedProfileId);
-  if (picked.length) {
+  const withProfiles = picked.length > 0;
+  const extraFiles = resolution.modelFiles.filter(
+    (file) => isMakeronlineExtra(file.name, withProfiles) && (!only || only.has(file.name)),
+  );
+  const asked = extras ? extraFiles.map((file) => Object.assign(modelFile(file), { extra: true as const })) : [];
+  if (withProfiles) {
     const profiles: MakeronlineDownloadRequest[] = picked.map((profileId) => {
       const profile = resolution.profiles.find((p) => p.id === profileId)!;
       return {
@@ -341,9 +362,23 @@ export function makeronlineDownloadPlan(
     });
     // A profile is one printer's 3MF; the script the model was generated from belongs to the model, so it
     // comes alongside and untagged. Without this a model with profiles never asks for its scripts at all.
-    return [...profiles, ...resolution.modelFiles.filter((file) => isGeneratorScript(file.name)).map(modelFile)];
+    const scripts = resolution.modelFiles.filter((file) => isGeneratorScript(file.name)).map(modelFile);
+    return withinLimit([...profiles, ...scripts], asked);
   }
-  return resolution.modelFiles.map(modelFile);
+  if (extras === undefined) return resolution.modelFiles.map(modelFile);
+  return withinLimit(
+    resolution.modelFiles.filter((file) => !isMakeronlineExtra(file.name, false)).map(modelFile),
+    asked,
+  );
+}
+
+/** The model's own files, then as many extras as the import takes beside them (MAX_SIGNED_FILES); one left out is
+ *  listed as not kept, as an extra Grab couldn't sign is. */
+function withinLimit(
+  own: MakeronlineDownloadRequest[],
+  extras: MakeronlineDownloadRequest[],
+): MakeronlineDownloadRequest[] {
+  return [...own, ...extras.slice(0, Math.max(0, MAX_SIGNED_FILES - own.length))];
 }
 
 /** The hosts MakerOnline's signed file links point at: its own, and its private S3 buckets. */

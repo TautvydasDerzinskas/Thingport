@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImportJobItem } from "../../api/imports";
+import type { ImportJobItem, SkippedFile } from "../../api/imports";
 import type { ImportQueueValue } from "./ImportQueueContext";
 import JobCard, { JobCardSkeletons, LinkRow } from "./JobCard";
 import { isInLine, linksVersion, ownerName, type RawQueueJob } from "./queueView";
+import { SkippedListBody, SkippedRows } from "./SkippedFiles";
 import { MINUTE, NOW, ago, renderQueue, testJob, testQueue, textOf } from "./testing";
 
 const holder = vi.hoisted(() => ({ queue: null as unknown }));
@@ -502,5 +503,78 @@ describe("LinkRow", () => {
   it("can't be removed from a running job, or one still finishing a link", () => {
     expect(row({}, { status: "RUNNING" })).not.toContain('aria-label="Remove link"');
     expect(row({}, { status: "PAUSED", runner_live: true })).not.toContain('aria-label="Remove link"');
+  });
+});
+
+describe("files not kept", () => {
+  const finished = { status: "DONE", single: true, total: 1, processed: 1, imported: 1 } as const;
+
+  it("says how many a finished import left out, closed, with what it means behind a ?", () => {
+    const html = card({ ...finished, skipped_count: 3 });
+    expect(textOf(html)).toContain("3 files not kept");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-testid="ChevronRightIcon"');
+    expect(html).toContain("The importing guide lists which sites keep their other files.");
+  });
+
+  it("isn't there when nothing was left out, or from a backend that doesn't say", () => {
+    expect(textOfCard({ ...finished, skipped_count: 0 })).not.toContain("not kept");
+    expect(textOfCard(finished)).not.toContain("not kept");
+  });
+
+  let ids = 0;
+  const file = (fields: Partial<SkippedFile> = {}): SkippedFile => ({
+    id: `s${++ids}`,
+    print_id: "p1",
+    model: "Articulated Dragon",
+    name: "assembly.pdf",
+    reason: "limit",
+    size: 3 * 1024 * 1024,
+    ...fields,
+  });
+
+  it("names each file with why, and its size when the site listed one", () => {
+    const text = textOf(
+      renderQueue(<SkippedRows files={[file(), file({ name: "setup.exe", reason: "kind", size: null })]} />),
+    );
+    expect(text).toContain("assembly.pdf");
+    expect(text).toContain("Over the limit per model · 3.0 MB");
+    expect(text).toContain("setup.exe");
+    expect(text).toContain("A kind not kept from sites");
+    expect(text).not.toContain("Articulated Dragon");
+  });
+
+  it.each([
+    ["off", "Site files are turned off"],
+    ["same-name", "A file of that name came first"],
+    ["gallery", "A copy of a gallery picture"],
+    ["fetch", "The site didn't send it"],
+  ] as const)("says why for %s", (reason, words) => {
+    expect(textOf(renderQueue(<SkippedRows files={[file({ reason, size: null })]} />))).toContain(words);
+  });
+
+  const listBody = (files: SkippedFile[] | null, failed: boolean) =>
+    textOf(renderQueue(<SkippedListBody files={files} failed={failed} expected={2} onRetry={() => undefined} />));
+
+  it("keeps what it read when a later read fails, and offers Retry under it", () => {
+    const text = listBody([file()], true);
+    expect(text).toContain("assembly.pdf");
+    expect(text).toContain("Unable to load the files not kept.");
+    expect(text).toContain("Retry");
+  });
+
+  it("says a first read failed in place of the list, and shows a skeleton until one comes", () => {
+    expect(listBody(null, true)).toContain("Unable to load the files not kept.");
+    const loading = renderQueue(<SkippedListBody files={null} failed={false} expected={2} onRetry={() => undefined} />);
+    expect(loading).toContain("MuiSkeleton");
+    expect(listBody([file()], false)).not.toContain("Unable to load");
+  });
+
+  it("puts each file under its model when the job brought in more than one", () => {
+    const html = renderQueue(
+      <SkippedRows files={[file(), file({ print_id: "p2", model: "Gear set", name: "gears.step" })]} />,
+    );
+    expect(textOf(html)).toMatch(/Articulated Dragon.*assembly\.pdf.*Gear set.*gears\.step/);
+    expect(html).toContain('aria-label="Gear set"');
   });
 });

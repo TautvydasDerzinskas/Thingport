@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
-import { LEGACY } from "./files/kinds";
+import { LEGACY, LINKABLE } from "./files/kinds";
 
 // Load .env before any export below reads process.env. Without this, values only worked when
 // @prisma/client happened to load .env first.
@@ -79,14 +79,13 @@ export const PUBLIC_URL = (process.env.PUBLIC_URL || "").trim().replace(/\/+$/, 
 export const AUTH_SECRET = process.env.AUTH_SECRET || "changeme-secret";
 export const AUTH_ALGO = "HS256" as const;
 
-export const IMPORT_ALLOWED_EXTS = LEGACY.importAllowed;
+export const IMPORT_ALLOWED_EXTS = LINKABLE;
 // Mirrors frontend's MODEL_EXTS. Other files in a multi-file upload become SUPPORTING files.
 export const RENDERABLE_MODEL_EXTS = LEGACY.renderable;
 // The script a model is generated from, kept so it can be generated again with other parameters. It holds no
 // geometry until something runs it, so it is never a plate: it comes along as a SUPPORTING file.
 export const PARAMETRIC_SOURCE_EXTS = LEGACY.parametricSource;
-// Mirrors frontend's UPLOAD_EXTS: what becomes a model on its own.
-export const UPLOADABLE_EXTS = LEGACY.uploadable;
+// A page's links, best first; any other file that stands on its own comes after these.
 export const IMPORT_EXT_PRIORITY = [".3mf", ".stl", ".step", ".stp", ".lbrn2", ".lbrn", ".zip"];
 export const IMPORT_BLOCKED_EXTS = new Set([
   ".jpg",
@@ -111,8 +110,33 @@ export const IMPORT_BLOCKED_EXTS = new Set([
   ".eot",
 ]);
 export const IMPORT_TIMEOUT_SECONDS = envInt("IMPORT_TIMEOUT_SECONDS", 30);
-export const IMPORT_MAX_MB = envInt("IMPORT_MAX_MB", 512);
-export const IMPORT_MAX_BYTES = Math.max(1, IMPORT_MAX_MB) * 1024 * 1024;
+/** The most files Grab may send signed for one MakerOnline import (routes/importRequest.ts); its plan stays within it. */
+export const MAX_SIGNED_FILES = 200;
+
+export type ImportMax = { mb: number; setting: "IMPORT_MAX_MB" | "UPLOAD_MAX_MB" };
+/** The biggest file Thingport takes, uploaded, imported from a site or dropped in the consume folder, in MB, and the
+ *  setting it came from, for messages that say how to raise it. A copy from a partner is held to it for all of a
+ *  model's files. UPLOAD_MAX_MB is the one setting: compose gives the same value to the web server in front
+ *  (frontend/nginx.conf), as its cap on one upload. IMPORT_MAX_MB, the backend's older name for it, wins when set.
+ *  A value that isn't a whole number from 1 up is ignored, as the web server ignores it. */
+export function importMax(env: NodeJS.ProcessEnv): ImportMax {
+  for (const setting of ["IMPORT_MAX_MB", "UPLOAD_MAX_MB"] as const) {
+    const raw = env[setting]?.trim();
+    if (!raw) continue;
+    // Nine digits at most, so the size in bytes stays an exact number.
+    if (/^\d{1,9}$/.test(raw) && Number(raw) >= 1) return { mb: Number(raw), setting };
+    console.warn(`${setting}=${raw} isn't a whole number of megabytes, so it's ignored`);
+  }
+  return { mb: 512, setting: "UPLOAD_MAX_MB" };
+}
+const importMaxFromEnv = importMax(process.env);
+export const IMPORT_MAX_MB = importMaxFromEnv.mb;
+export const IMPORT_MAX_SETTING = importMaxFromEnv.setting;
+export const IMPORT_MAX_BYTES = IMPORT_MAX_MB * 1024 * 1024;
+// A site's other files are fetched only if they come in time: each within IMPORT_EXTRA_TIMEOUT_MS, all of one import's
+// within IMPORT_EXTRAS_TOTAL_MS. One that doesn't is left out, and the model imports without it.
+export const IMPORT_EXTRA_TIMEOUT_MS = envInt("IMPORT_EXTRA_TIMEOUT_MS", 60_000);
+export const IMPORT_EXTRAS_TOTAL_MS = envInt("IMPORT_EXTRAS_TOTAL_MS", 300_000);
 export const IMPORT_HTML_MAX_KB = envInt("IMPORT_HTML_MAX_KB", 4096);
 export const IMPORT_HTML_MAX_BYTES = Math.max(64, IMPORT_HTML_MAX_KB) * 1024;
 // Gap between items in a batch import, to avoid anti-abuse bursts.

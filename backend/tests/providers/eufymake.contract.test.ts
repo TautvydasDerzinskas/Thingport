@@ -6,8 +6,25 @@ import {
   normalizeEufymakeSession,
   setUserEufymakeSession,
 } from "../../src/providers/eufymake/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { assertThat, binary, expectStatus, json, loadFixture, stl, threeMf, type FetchHandler } from "./support";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
+import {
+  assertThat,
+  binary,
+  expectStatus,
+  json,
+  loadFixture,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
+  stl,
+  threeMf,
+  zip,
+  type FetchHandler,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -58,9 +75,25 @@ function withPrintFiles(): Record<string, unknown> {
   return detail;
 }
 
+/** The recorded bare model, its model file a zip of it and SITE_EXTRAS. */
+function bareWithExtras(): Record<string, unknown> {
+  const detail = loadFixture("eufymake", "model-detail");
+  for (const file of detail.data.model.model_file) {
+    if (file.file_type !== 1) continue;
+    file.file_name = "ghost.zip";
+    file.download_link = file.download_link.replace("ghost.stl", "ghost.zip");
+    file.file_size = null;
+  }
+  return detail;
+}
+
 /** The model the stub serves: the one with print files, or the bare one as recorded. */
 function handlerFor(scenario: string, model: "print-files" | "bare" = "print-files"): FetchHandler {
   return async ({ url, json: body, headers }) => {
+    if (url.hostname.endsWith(".cloudfront.net") && url.pathname.endsWith(".zip")) {
+      const name = url.pathname.split("/").pop()!;
+      return binary(await zip(`eufymake:${name}`, { "ghost.stl": stl(name), ...SITE_EXTRAS }));
+    }
     if (url.hostname.endsWith(".cloudfront.net") && url.pathname.endsWith(".stl")) {
       return binary(stl(url.pathname.split("/").pop()!));
     }
@@ -71,7 +104,9 @@ function handlerFor(scenario: string, model: "print-files" | "bare" = "print-fil
     switch (url.pathname.slice(API.length)) {
       case "model/get_model_detail":
         if (scenario === "missing") return json(loadFixture("eufymake", "model-missing"));
-        return json(model === "bare" ? loadFixture("eufymake", "model-detail") : withPrintFiles());
+        if (model === "bare")
+          return json(scenario === "bare-extras" ? bareWithExtras() : loadFixture("eufymake", "model-detail"));
+        return json(withPrintFiles());
       case "user/get_my_like_list": {
         assertThat(
           headers["x-auth-token"] === TOKEN && headers.gtoken === eufymakeGtoken(EUFY_USER),
@@ -134,6 +169,18 @@ const spec: ProviderContractSpec = {
 const ctx = describeProviderContract(spec);
 
 describe("eufyMake specifics", () => {
+  it("keeps what a model without print files zips beside its files, and gives it back", async () => {
+    ctx.install(handlerFor("bare-extras", "bare"));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["ghost.stl"]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
   it("answers a model eufyMake doesn't have with 404", async () => {
     ctx.stub("missing");
     expect(

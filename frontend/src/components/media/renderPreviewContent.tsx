@@ -9,6 +9,8 @@ import { LIGHTBURN_EXTS } from "../../constants/fileTypes";
 import { extOf } from "../../utils/fileExtensions";
 import ModelViewer from "./ModelViewer";
 import { ModelSnapshot } from "./ModelViewer/ModelSnapshot";
+import KindTile from "./KindTile";
+import SlicerPicture from "./SlicerPicture";
 import LightBurnPreview from "./LightBurnPreview";
 import ModelRender from "./ModelRender";
 import { ownPictureUrl } from "./modelPicture";
@@ -86,6 +88,22 @@ export function renderPreviewContent(
       : { width: "100%", height: "100%", objectFit: "contain" as const, bgcolor: "action.hover" };
 
   if (!plate) {
+    // A model that stands on a script or CAD file: its own picture, else its file's kind (1A).
+    const picture = variant === "card" ? (ownPictureUrl(print) ?? print.thumb_url) : null;
+    if (picture) {
+      return <Box component="img" src={printsApi.fileUrl(picture)} alt={print.title || print.name} sx={imgSx} />;
+    }
+    const primary = print.primary_file;
+    if (primary) {
+      return (
+        <KindTile
+          kind={primary.content_kind}
+          view={primary.caps.view}
+          filename={primary.filename}
+          large={variant === "modal"}
+        />
+      );
+    }
     return <PreviewPlaceholder text={t("library:modelViewer.noPreview")} />;
   }
 
@@ -107,7 +125,11 @@ export function renderPreviewContent(
 
   if (variant === "card") {
     let fallback: ReactNode;
-    if (thumbUrl) {
+    // The picture its slicer embedded, when the model has none of its own in its gallery.
+    const slicers = plate.content_kind === "sliced" && !print.preview_images?.length;
+    if (thumbUrl && slicers) {
+      fallback = <SlicerPicture src={thumbUrl} alt={plate.filename} />;
+    } else if (thumbUrl) {
       fallback = <Box component="img" src={thumbUrl} alt={plate.filename} sx={imgSx} />;
     } else if (ext === "svg") {
       fallback = <Box component="img" src={plateUrl} alt={plate.filename} sx={imgSx} />;

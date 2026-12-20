@@ -391,14 +391,14 @@ function libraryArchive(value: unknown): LibraryArchive | null {
   return { id: value.id != null ? String(value.id) : null, name: str(value.name)!, files };
 }
 
-/** The model files of an object the user can download (bought, or free with a login), as their library lists them:
- *  its single files, else the files MyMiniFactory unpacked from its archives, else the archives themselves. `null`
- *  when the library won't give them (not bought). Throws MyminifactorySessionExpiredError for a session it no longer
- *  takes. `isModelFile` decides what's worth downloading. */
+/** The files of an object the user can download (bought, or free with a login), as their library lists them: its
+ *  single files, else the files MyMiniFactory unpacked from its archives, else the archives themselves -- the first
+ *  of those holding a file `standsAlone` says a model can be made of, with the rest beside it. `null` when the library
+ *  won't give them (not bought). Throws MyminifactorySessionExpiredError for a session it no longer takes. */
 export async function listMyminifactoryLibraryFiles(
   objectId: string,
   cookie: string,
-  isModelFile: (name: string) => boolean,
+  standsAlone: (name: string) => boolean,
 ): Promise<MyminifactoryLibraryFile[] | null> {
   const res = await sessionFetch(
     `/api/data-library/myObjects/object-${encodeURIComponent(objectId)}/downloadables`,
@@ -415,30 +415,22 @@ export async function listMyminifactoryLibraryFiles(
   const parts = Array.isArray(data.parts)
     ? data.parts.flatMap((part) => {
         const name = isRecord(part) ? str(part.name) : null;
-        return name && isModelFile(name)
-          ? [{ name, path: `/download/${id}?downloadfile=${encodeURIComponent(name)}` }]
-          : [];
+        return name ? [{ name, path: `/download/${id}?downloadfile=${encodeURIComponent(name)}` }] : [];
       })
     : [];
-  if (parts.length) return parts;
+  if (parts.some((part) => standsAlone(part.name))) return parts;
   const archives = Array.isArray(data.archives) ? data.archives.flatMap((a) => libraryArchive(a) ?? []) : [];
   const unpacked = archives.flatMap((archive) =>
     archive.files.flatMap((file) => {
       const levels = file.path.split(/[\\/]+/).filter(Boolean);
       const name = levels.pop() ?? file.path;
       const folder = joinFolders(archives.length > 1 ? archive.name.replace(/\.[^.]+$/, "") : null, levels.join("/"));
-      return isModelFile(name)
-        ? [
-            {
-              name,
-              path: `/api/data-library/archive-file-contents/${encodeURIComponent(file.id)}/download`,
-              folder,
-            },
-          ]
-        : [];
+      return [
+        { name, path: `/api/data-library/archive-file-contents/${encodeURIComponent(file.id)}/download`, folder },
+      ];
     }),
   );
-  if (unpacked.length) return unpacked;
+  if (unpacked.some((file) => standsAlone(file.name))) return unpacked;
   // Not unpacked by MyMiniFactory: the archive itself, for the caller to open if it can.
   return archives.flatMap((archive) =>
     archive.id

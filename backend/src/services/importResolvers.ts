@@ -357,6 +357,13 @@ export type ImportedPageMetadata = {
   makerworldProfile?: MakerworldProfileRef;
   /** The scripts the model is generated from, where the site says it has them. Absent for an ordinary model. */
   parametricSource?: ParametricSourceInfo;
+  /** MakerWorld: the zip of the design's raw files, for what an import of one of its print profiles keeps beside the
+   *  profile's 3MF, its scripts included (Q11). Absent where the import keeps none or the design lists none. */
+  siteFilesZipUrl?: string | null;
+  /** MakerWorld: what the design's file list names that such an import keeps. Where its raw files aren't read for them
+   *  (the import keeps none, or the site doesn't give the zip, or it can't be read), each is listed as left out, and
+   *  why. */
+  siteFilesListed?: { name: string; folder: string | null }[] | null;
   /** The model's licence as the site lists it: null when the site says none; absent when this read didn't look (Grab's
    *  cut-down MakerWorld design), so it's read again later (services/licenseService.ts). */
   license?: ProviderLicense | null;

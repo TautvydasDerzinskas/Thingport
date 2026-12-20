@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { CaptchaAnswer } from "../../api/captcha";
 import { UnauthorizedError } from "../../api/client";
 import { importsApi, type MakerworldProfileScope, type QueueSubmitAnswer } from "../../api/imports";
+import { printsApi } from "../../api/prints";
 import {
   filesNeedGrab,
   hasPrintProfiles,
@@ -12,7 +13,7 @@ import {
 import type { QueueActions } from "../importQueue/queueStore";
 import type { ToastOptions } from "../ToastProvider";
 import type { CollectionPromptConfig } from "./CollectionImportModal";
-import type { ZipPromptConfig } from "./ZipImportModal";
+import type { ImportAsChoice, ImportAsConfig } from "./ImportAsDialog";
 
 // Long enough to reach its Try again button.
 const FAILURE_TOAST_MS = 8000;
@@ -34,7 +35,9 @@ export type ImportSubmitDeps = {
   categoryId?: string | null;
   t: TFunction;
   toast: (options: ToastOptions) => void;
-  showZipPrompt: (config: ZipPromptConfig) => Promise<void>;
+  /** How a zip's files become models: the "Import as" dialog where they could split (D4-D), else the shape's own
+   *  mode; null when the dialog was closed. */
+  chooseImportAs: (config: ImportAsConfig) => Promise<ImportAsChoice | null>;
   showCollectionPrompt: (config: CollectionPromptConfig) => Promise<void>;
   /** It was imported before the answer came: a request that has to run now, or a backend older than the queue. */
   onImported: (print: ImportedPrint) => void;
@@ -52,7 +55,7 @@ export function createImportSubmit({
   categoryId,
   t,
   toast,
-  showZipPrompt,
+  chooseImportAs,
   showCollectionPrompt,
   onImported,
   onUnauthorized,
@@ -104,16 +107,23 @@ export function createImportSubmit({
   };
 
   /** `profileScope`: which print profiles to import, for a provider with them; more than the link's runs as a job,
-   *  and MakerOnline's wait for Thingport Grab. */
+   *  and MakerOnline's wait for Thingport Grab. `includeSupportingFiles`: the import's switch, left out for the admin's
+   *  limit to decide. */
   const submitImport = async (
     rawUrl: string,
     captcha?: CaptchaAnswer | null,
     profileScope: MakerworldProfileScope = "url",
+    includeSupportingFiles?: boolean,
   ) => {
     const url = rawUrl.trim();
     if (!url) return;
     try {
-      const payload = { url, category_id: categoryId || undefined, ...captcha };
+      const payload = {
+        url,
+        category_id: categoryId || undefined,
+        include_supporting_files: includeSupportingFiles,
+        ...captcha,
+      };
 
       if (isGrabOnlyList(url)) {
         // Its lists import only through Thingport Grab, on their own pages.
@@ -169,13 +179,38 @@ export function createImportSubmit({
         announce(await queue.submitLink(payload));
         return;
       }
-      await showZipPrompt({
-        label: inspect.filename,
-        onImportAsZip: () => submittingFromPrompt(() => queue.submitLink(payload)),
-        loadEntries: () => notingSignOut(async () => (await importsApi.listZipEntries(payload)).entries),
-        onImportSelected: (entries) =>
-          submittingFromPrompt(() => queue.submitZip({ ...payload, entries, filename: inspect.filename })),
+      // Its files are planned on the server, as an uploaded zip's are, and imported as the plan makes them.
+      const { entries } = await importsApi.listZipEntries(payload);
+      const paths = entries.map((entry) => entry.path);
+      const dryRun = await printsApi.planUpload(
+        paths,
+        entries.map((entry) => entry.size),
+      );
+      // A zip holding nothing but another goes in as a link, which opens it down to its files (D4-H).
+      if (paths.length === 1 && dryRun.archives.includes(paths[0])) {
+        announce(await queue.submitLink(payload));
+        return;
+      }
+      const sizes = new Map(entries.map((entry) => [entry.path, entry.size]));
+      const sizesOf = (some: readonly string[]) => some.map((path) => sizes.get(path) ?? 0);
+      const choice = await chooseImportAs({
+        name: inspect.filename,
+        entries,
+        dryRun,
+        replan: (ticked) => notingSignOut(() => printsApi.planUpload(ticked, sizesOf(ticked))),
       });
+      if (!choice) return;
+      if (!choice.plan.counts.models) {
+        toast({
+          message: t("uploadBar.notAdded", { count: 1, files: inspect.filename }),
+          severity: "warning",
+          autoHideMs: 10_000,
+        });
+        return;
+      }
+      announce(
+        await queue.submitZip({ ...payload, entries: choice.paths, filename: inspect.filename, mode: choice.mode }),
+      );
     } catch (err) {
       reportFailure(err, url, profileScope);
     } finally {
@@ -188,11 +223,18 @@ export function createImportSubmit({
     urls: string[],
     captcha?: CaptchaAnswer | null,
     profileScope: MakerworldProfileScope = "url",
+    includeSupportingFiles?: boolean,
   ) => {
     if (!urls.length) return;
     try {
       announce(
-        await queue.submitLinks({ urls, scope: profileScope, category_id: categoryId || undefined, ...captcha }),
+        await queue.submitLinks({
+          urls,
+          scope: profileScope,
+          category_id: categoryId || undefined,
+          include_supporting_files: includeSupportingFiles,
+          ...captcha,
+        }),
       );
     } catch (err) {
       reportFailure(err, urls.join("\n"), profileScope);

@@ -96,6 +96,31 @@ describe("a model's files, one change at a time", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("puts an upload's plate in the folder of a model renamed while it waited", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Base.stl"] });
+    // The model as the upload read it before its turn: packing a .gltf can take long enough for a rename to run whole.
+    const before = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    const rename = await request(app)
+      .post(`/api/print/${model.print.id}/meta`)
+      .set(owner.auth)
+      .send({ name: `Renamed ${kit.nonce()}` });
+    expect(rename.status).toBe(200);
+    const read = vi.spyOn(prisma.print, "findFirst").mockResolvedValueOnce(before as never);
+
+    try {
+      await addUploadedFiles(owner.id, model.print.id, [
+        { path: tempFile("Extra.stl", kit.distinctBytes()), originalname: "Extra.stl", mimetype: "model/stl" } as never,
+      ]);
+    } finally {
+      read.mockRestore();
+    }
+    const plates = await prisma.plate.findMany({ where: { printId: model.print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["Base.stl", "Extra.stl"]);
+    expect(path.dirname(plates[1].storagePath)).toBe(path.dirname(plates[0].storagePath));
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("adds plates asked for at once one after the other, with positions 0 to n-1", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner);

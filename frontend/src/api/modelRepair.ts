@@ -18,9 +18,24 @@ export type MissingFilesSummary = {
   scanned_at: string;
   /** Whether this looks like an accident worth asking about, rather than a model or two. */
   prompt: boolean;
+  /** Supporting files gone from models that still open, never a reason to ask on its own. */
+  supporting: {
+    missing: number;
+    /** From sites that list their files: a restore of many models asks for them. */
+    restorable: number;
+    /** From a site's zip: restored from each model's page. */
+    from_zip: number;
+    /** Added by someone, or from a site that can't give them back: they can only be removed. */
+    lost: number;
+    /** The models they're in. */
+    models: number;
+    /** The sites the restorable ones come from. */
+    sites: number;
+  };
 };
 
-export type ModelRepairAction = "reimport" | "delete";
+/** `restore` and `remove` act on missing supporting files; the others on models with no files left. */
+export type ModelRepairAction = "reimport" | "delete" | "restore" | "remove";
 
 export type ModelRepairRun = {
   action: ModelRepairAction;
@@ -34,6 +49,10 @@ export type ModelRepairRun = {
   deleted: number;
   skipped: number;
   failed: number;
+  /** Supporting files restored, or entries removed. */
+  files: number;
+  /** Supporting files a restore didn't bring back. */
+  left: number;
   cancelled: boolean;
   stop_reason: "rateLimited" | "downloadLimit" | "auth" | "blocked" | null;
   last_error: string | null;

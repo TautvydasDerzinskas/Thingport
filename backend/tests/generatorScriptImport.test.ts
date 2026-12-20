@@ -130,8 +130,8 @@ describe("importing a model built from a script", () => {
 
     const print = (await request(app).get(`/api/print/${printId}`).set(auth())).body;
     expect(print.generator_scripts).toEqual([{ id: expect.any(String), filename: "generator.scad", folder: null }]);
-    // Nothing printable came in the zip, so the zip itself is the model's file.
-    expect(print.plates.length).toBe(1);
+    // Nothing printable came in the zip: the model stands on its script, with no plates.
+    expect(print.plates.length).toBe(0);
   }, 120000);
 
   it("records why there is no script when the creator withheld it, and asks for nothing", async () => {

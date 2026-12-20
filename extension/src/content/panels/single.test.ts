@@ -25,10 +25,26 @@ function pickedProfiles(): { value: string } | null {
   return option ? { value: option[1] } : null;
 }
 
+// The switch's box, as the panel wires it: its change handlers, which a test runs as a click would.
+const switchBox = {
+  checked: true,
+  changed: [] as (() => void)[],
+  addEventListener: (_event: string, handler: () => void) => void switchBox.changed.push(handler),
+};
+let storageSet: (values: Record<string, unknown>) => Promise<void> = async (values) => {
+  Object.assign(store, values);
+};
+
 vi.mock("../shell", () => ({
   onPanelAction: (name: string, handler: () => void) => actions.set(name, handler),
   panelQuery: (selector: string) =>
-    selector === "#tg-profiles" ? (profileScope ? { value: profileScope } : pickedProfiles()) : null,
+    selector === "#tg-profiles"
+      ? profileScope
+        ? { value: profileScope }
+        : pickedProfiles()
+      : selector === "#tg-supporting-files"
+        ? switchBox
+        : null,
   panelQueryAll: () => [{ value: "a.stl" }],
   renderPanel: (html: string) => rendered.push(html),
   setPanelNote: () => undefined,
@@ -70,7 +86,7 @@ vi.stubGlobal("chrome", {
   storage: {
     local: {
       get: async () => ({ ...store }),
-      set: async (values: Record<string, unknown>) => void Object.assign(store, values),
+      set: (values: Record<string, unknown>) => storageSet(values),
     },
   },
 });
@@ -93,7 +109,7 @@ function withProfiles(designer: number): void {
 
 function atProvider(
   provider: ProviderId,
-  access: { canQueue: boolean; importQueue: boolean },
+  access: { canQueue: boolean; importQueue: boolean; supportingFiles?: boolean },
   library: LibraryState | null = null,
 ): void {
   setContext({
@@ -101,6 +117,7 @@ function atProvider(
     instanceUrl: INSTANCE,
     classification: { kind: "single", provider, externalId: "1" },
     library,
+    supportingFiles: false,
     ...access,
   });
 }
@@ -158,6 +175,26 @@ function importedUrls(): string[] {
   return messages.filter(({ type }) => type === "IMPORT_SINGLE").map(({ payload }) => payload.url as string);
 }
 
+const SWITCH = 'id="tg-supporting-files"';
+
+/** The panel on `provider`'s page for a member, with what Grab has stored and the admin's limit the instance gives. */
+async function panelWith(stored: Record<string, unknown>, limit?: unknown, provider: ProviderId = "printables") {
+  if (limit !== undefined) answers["GET /import/supporting-files"] = { limit };
+  for (const key of Object.keys(store)) delete store[key];
+  Object.assign(store, {
+    instanceUrl: INSTANCE,
+    email: "me@example.com",
+    password: "secret",
+    isAdmin: false,
+    importQueue: false,
+    ...stored,
+  });
+  const { canQueue, importQueue, supportingFiles } = await getState();
+  atProvider(provider, { canQueue, importQueue, supportingFiles });
+  await loadSingleItem();
+  return last().replaceAll("&#39;", "'");
+}
+
 describe("the single-model panel", () => {
   beforeEach(() => {
     rendered.length = 0;
@@ -168,6 +205,68 @@ describe("the single-model panel", () => {
     answers = {
       "POST /import/inspect": { title: "Thing", is_zip: false },
     };
+  });
+
+  describe("the Include supporting files switch", () => {
+    it("isn't there where the instance takes none, and nothing is asked of it: its limit decides, as ever", async () => {
+      expect(await panelWith({ supportingFiles: false }, 100)).not.toContain(SWITCH);
+      expect(asked("/import/supporting-files")).toBe(false);
+    });
+
+    it("starts on with the admin's limit, or as it was last left", async () => {
+      expect(await panelWith({ supportingFiles: true }, 100)).toContain(`${SWITCH} type="checkbox" checked`);
+      expect(await panelWith({ supportingFiles: true, includeSupportingFiles: false }, 100)).not.toContain(
+        `${SWITCH} type="checkbox" checked`,
+      );
+    });
+
+    it("starts from the last choice where the limit can't be read: the instance caps it either way", async () => {
+      expect(await panelWith({ supportingFiles: true, includeSupportingFiles: true })).toContain(
+        `${SWITCH} type="checkbox" checked`,
+      );
+    });
+
+    it("is off and can't be turned on when the admin keeps none, and says why", async () => {
+      const html = await panelWith({ supportingFiles: true, includeSupportingFiles: true }, "off");
+      expect(html).toMatch(new RegExp(`${SWITCH} type="checkbox" +disabled`));
+      expect(html).toContain("Your admin keeps no site files");
+    });
+
+    it("starts the model once for two clicks while a choice is still being kept", async () => {
+      answers["IMPORT_SINGLE"] = { id: "print1" };
+      await panelWith({ supportingFiles: true }, 100);
+      let kept!: () => void;
+      storageSet = (values) =>
+        new Promise<void>((resolve) => {
+          kept = () => {
+            Object.assign(store, values);
+            resolve();
+          };
+        });
+      try {
+        switchBox.checked = false;
+        switchBox.changed.at(-1)!();
+        actions.get("import")!();
+        actions.get("import")!();
+        kept();
+        await vi.waitFor(() => expect(importedUrls()).toHaveLength(1));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(importedUrls()).toHaveLength(1);
+        expect(store.includeSupportingFiles).toBe(false);
+      } finally {
+        storageSet = async (values) => {
+          Object.assign(store, values);
+        };
+      }
+    });
+
+    it("says what it may cost on MakerWorld, where a profile's extras are one of the day's downloads", async () => {
+      withProfiles(0);
+      expect(await panelWith({ supportingFiles: true }, 100, "makerworld")).toContain(
+        "May use one of today's MakerWorld downloads",
+      );
+      expect(await panelWith({ supportingFiles: true }, 100)).not.toContain("MakerWorld downloads");
+    });
   });
 
   describe("who's offered Add to the queue", () => {

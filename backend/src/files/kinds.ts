@@ -31,9 +31,41 @@ export type KindRow = {
   extensions?: readonly string[];
   /** Whole names, for a kind told by its name rather than its extension. */
   names?: readonly string[];
+  /** What one makes on its own (D4-A): a model whose plate it is, or a model with no plates. Absent: nothing. */
+  standAlone?: StandAlone;
+  /** What an import does with one a site lists beside the model's files (Q5, D4-I): a plate of it, keeps it within the
+   *  limit on a site's other files, or leaves it out. */
+  fromSite: FromSite;
+  /** Kept by a catalogue site too, which keeps only documents and drawings. */
+  fromCatalogue?: boolean;
 };
 
+export type FromSite = "plate" | "keep" | "skip";
+
+/** What a file makes sent or imported on its own: a plate (a model, laser or sliced file), a model with no plates (a
+ *  script or a CAD source), or nothing (false). */
+export type StandAlone = "plate" | "p0" | false;
+
 export const KINDS: readonly KindRow[] = table as KindRow[];
+
+const STAND_ALONE = new Map(KINDS.map((row) => [row.kind, row.standAlone ?? false] as const));
+
+const FROM_SITE = new Map(KINDS.map((row) => [row.kind, row] as const));
+
+/** What an import does with a file of this kind a site lists beside the model's files; a catalogue site keeps only
+ *  documents and drawings. */
+export function fromSiteOf(kind: Kind, { catalogue = false } = {}): FromSite {
+  const row = FROM_SITE.get(kind);
+  if (!row) return "skip";
+  // A catalogue site's are kept only as documents and pictures: anything else is the design again, a model file too.
+  if (catalogue && !row.fromCatalogue) return "skip";
+  return row.fromSite;
+}
+
+/** What a kind makes on its own. */
+export function standAloneOf(kind: Kind): StandAlone {
+  return STAND_ALONE.get(kind) ?? false;
+}
 
 const BY_EXTENSION = new Map(KINDS.flatMap((row) => (row.extensions ?? []).map((ext) => [ext, row.kind] as const)));
 const BY_NAME = new Map(
@@ -51,6 +83,11 @@ export function kindOfStored(name: string): Kind {
   return kindOf(normalizeFileName(name));
 }
 
+/** A stored file's extension as the kind table reads it: lower case, a compound one whole, "" for none. */
+export function formatOfStored(name: string): string {
+  return splitName(normalizeFileName(name)).ext.toLowerCase();
+}
+
 /** A kind's extensions. */
 export function extensionsOf(kind: Kind): readonly string[] {
   return KINDS.find((row) => row.kind === kind)?.extensions ?? [];
@@ -60,6 +97,16 @@ export function extensionsOf(kind: Kind): readonly string[] {
 export const PACKED_SCENE_EXTENSION = ".gltf";
 
 const without = (exts: readonly string[], ...left: string[]) => exts.filter((ext) => !left.includes(ext));
+
+/** What a link to one file may download (D4-Q): a file that stands on its own, but a .gltf, which needs the files it
+ *  names beside it, and a zip. */
+export const LINKABLE: ReadonlySet<string> = new Set([
+  ...without(
+    KINDS.filter((row) => row.standAlone).flatMap((row) => row.extensions ?? []),
+    PACKED_SCENE_EXTENSION,
+  ),
+  ".zip",
+]);
 const mesh = without(extensionsOf("mesh"), PACKED_SCENE_EXTENSION);
 const photo = without(extensionsOf("picture"), ".gif", ".svg");
 
@@ -71,21 +118,17 @@ const photo = without(extensionsOf("picture"), ".gif", ".svg");
 export const LEGACY = {
   /** A model file Thingport renders: every mesh but a .gltf, which is packed first. */
   renderable: new Set(mesh),
-  /** What a link import takes: meshes, laser files and a zip. */
-  importAllowed: new Set([...mesh, ...extensionsOf("laser"), ".zip"]),
   /** What a site's import makes plates of: the same, less the zip. */
   multiFilePlate: new Set([...mesh, ...extensionsOf("laser")]),
   /** What a site's zip is opened for: plates and scripts. */
   zipFolder: new Set([...mesh, ...extensionsOf("laser"), ...extensionsOf("script")]),
   /** The script a model is generated from. */
   parametricSource: new Set(extensionsOf("script")),
-  /** What an upload makes a model of on its own: pictures, meshes, laser files, a zip, and of CAD only F3D. */
-  uploadable: new Set([...extensionsOf("picture"), ...extensionsOf("mesh"), ".f3d", ...extensionsOf("laser"), ".zip"]),
   /** A sliced file, a prepared print. */
   prepared: extensionsOf("sliced"),
   /** A picture kept as a photo: a raster one, not a GIF. */
   photo: new Set(photo),
-  /** What the library importer makes plates of: renderable meshes, F3D and laser files. */
+  /** What a file added as a plate may be, beside sliced files (canBePlate): renderable meshes, F3D and laser files. */
   libraryPlate: new Set([...mesh, ".f3d", ...extensionsOf("laser")]),
   /** What the library importer keeps as photos: rasters and GIFs. */
   libraryImage: new Set([...photo, ".gif"]),

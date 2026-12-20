@@ -43,6 +43,12 @@ export const STORAGE_KEYS = {
   // Whether the instance gives everyone an import queue of their own, as its health check said at the last sign-in:
   // everyone gets "Add to the queue" there. Unset until it has answered.
   importQueue: "importQueue",
+  // Whether the instance takes an import's "Include supporting files" switch, as its health check said at the last
+  // sign-in: the import panels show it there. Unset until it has answered.
+  supportingFiles: "supportingFiles",
+  // The switch's last choice, made in any panel and sent with every import to an instance that takes it. Kept across
+  // connections, as the web app keeps its own in the browser.
+  includeSupportingFiles: "includeSupportingFiles",
   token: "token",
   tokenExpiresAt: "tokenExpiresAt",
   // Last successful sign-in; the connection check signs in again once it's a few minutes old.
@@ -91,6 +97,8 @@ export type StoredConfig = {
   adaptOpenSettings?: number;
   isAdmin?: boolean;
   importQueue?: boolean;
+  supportingFiles?: boolean;
+  includeSupportingFiles?: boolean;
   token?: string;
   tokenExpiresAt?: number;
   loginVerifiedAt?: number;
@@ -156,6 +164,7 @@ export const CONFIG_CHANGE_KEYS: readonly string[] = [
   STORAGE_KEYS.normalizeMakerworld,
   STORAGE_KEYS.isAdmin,
   STORAGE_KEYS.importQueue,
+  STORAGE_KEYS.supportingFiles,
 ];
 
 /** Adapt 3MFs' settings: open pages offer the copies anew once they've settled, a hidden one once it's shown. Not the

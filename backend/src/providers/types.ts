@@ -13,6 +13,7 @@ import type {
   ProfileDetails,
 } from "../services/importService";
 import type { NewPlateInput } from "../services/printCreation";
+import type { OfferedFile } from "../import/siteFiles";
 import type { TrendingSetup } from "../services/providerTrendingService";
 import type { ProviderCollectionCard } from "../services/providerCollectionCard";
 import type { TrendingModel } from "../services/trendingModel";
@@ -28,15 +29,42 @@ export type ResolvedModel = {
   profiles?: { id: string; title: string; coverUrl?: string | null }[];
 };
 
+/** A file a site lists among a model's own, by a link signed for it: its name, and the folder and size the site gives. */
+export type ListedSiteFile = { name: string; url: string; folder?: string | null; size?: number | null };
+
 /** What the pipeline lends a provider to fetch files with. */
 export type ImportKit = {
   /** A signed file link on one of the provider's own hosts, downloaded; a zip unpacked into its model files. Null
-   *  when it didn't download; a block is thrown as a 429 with `blockedMessage`. */
+   *  when it didn't download; a block is thrown as a 429 with `blockedMessage`. `others`: the rest of a zip's files are
+   *  offered as the site's other files (offerFiles), and a zip with no mesh in it brings its CAD and sliced files as
+   *  the model's own (SITE_FILES_COVERAGE says which providers ask); `folder` and `names` place those offered files
+   *  as the provider places the files it gets back: in a folder, under the names it gives the zip's. `profile`: it's
+   *  a print profile's file, which gives back its one plate, a G-code one too, and the scripts beside it; with
+   *  `others`, the rest of its zip is offered. */
   downloadSignedFile(
     file: { url: string; name: string },
     isFileHost: (hostname: string) => boolean,
     blockedMessage: string,
+    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[]; profile?: boolean },
   ): Promise<NewPlateInput[] | null>;
+  /**
+   * A model's own files as its site lists them, each by a link signed for it on one of the site's hosts (`isFileHost`;
+   * one on another host is passed over), with the folder and size the site gives: its design, model files, scripts
+   * and zips of them, first, each zip's other files offered; with no mesh or laser file of it, its CAD and sliced files
+   * as they are, which the model stands on (K3); the rest offered as the site's other files. One of the design or of
+   * what it stands on that doesn't come fails the import: a 502 with `failed`, or a 429 with `blocked` for a block.
+   */
+  downloadListedFiles(
+    files: readonly ListedSiteFile[],
+    isFileHost: (hostname: string) => boolean,
+    messages: { blocked: string; failed: string },
+  ): Promise<NewPlateInput[]>;
+  /** A zip the provider downloaded itself (QIDI Maker's, once mended), opened as downloadSignedFile opens one, with the
+   *  same options; the kit takes the zip, removing it once it's done with it. */
+  openZip(
+    zipPath: string,
+    options?: { others?: boolean; folder?: string | null; names?: (names: string[]) => string[] },
+  ): Promise<NewPlateInput[]>;
   /** A plain file link, downloaded as it is; a block is retried once, then reported. Null when it didn't download. */
   downloadFile(url: string, name: string): Promise<PlainDownloadResult>;
   /** Whether a file is one a plate takes (a zip is unpacked instead). */
@@ -49,6 +77,18 @@ export type ImportKit = {
    * holds no geometry, so it must never be one.
    */
   isImportableFile(name: string): boolean;
+  /** Whether a file is a mesh or laser file, which a design with none of lets its other files stand (K3): a sliced 3MF,
+   *  though a plate, isn't one. */
+  isMeshFile(name: string): boolean;
+  /** Whether a file is the model's own when the design has no mesh or laser file (K3): a script, a CAD file, which
+   *  the model stands on, or a sliced file, which becomes a plate. */
+  isOwnWithoutMesh(name: string): boolean;
+  /**
+   * The site's other files, listed beside the model's (instructions, pictures that aren't in its gallery, archives
+   * that don't hold the design): the import keeps what the site policy and the admin's limit allow, as optional
+   * downloads that never fail it. Offered only: a provider never fetches them or counts their bytes itself.
+   */
+  offerFiles(files: readonly OfferedFile[]): void;
 };
 
 /** Whose import it is, and of which model, by the id it's kept under. */
@@ -59,7 +99,8 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
   /** The user's credentials for the model `externalId` names (a region's are that site's), or the HttpError (400 with
    *  the manifest's session code) that says to connect. */
   requireAuth(userId: string, externalId: string): Promise<Auth>;
-  resolveModel(externalId: string, auth: Auth): Promise<Model | null>;
+  /** `body`, a new import's request, for what its client read of the model on the site's own page. */
+  resolveModel(externalId: string, auth: Auth, body?: ImportRequestBody): Promise<Model | null>;
   /** The id a model is kept under, where it isn't the one its link has (Creality Cloud's alias, for a link by id). */
   canonicalId?(model: Model): string;
   /** The provider's errors as the HttpErrors an import reports, remembering a rejected sign-in (`auth`, the one the
@@ -80,6 +121,17 @@ export type SourcedImport<Auth = unknown, Model extends ResolvedModel = Resolved
     requestedProfileId: string | null,
     kit: ImportKit,
   ): Promise<NewPlateInput[]>;
+  /** The files the model lists that aren't model files or scripts, read from `model` alone, without fetching anything:
+   *  what a restore of its missing supporting files asks for again (services/siteFilesRestore.ts), which keeps only
+   *  those it wants, and a CAD file a design with no mesh brought among them. For a provider that lists them one by
+   *  one; one whose zip holds them is restored by downloading the zip again, as is a model this returns null for (one
+   *  that came as a zip from a site that lists most). `target`, whose restore it is. */
+  listSiteFiles?(
+    model: Model,
+    kit: Pick<ImportKit, "isImportableFile" | "isMeshFile" | "isOwnWithoutMesh">,
+    auth: Auth,
+    target: ImportTarget,
+  ): readonly OfferedFile[] | null | Promise<readonly OfferedFile[] | null>;
   /** For a provider with print profiles. */
   profiles?: {
     /** One profile's file, tagged with it, for an existing print; null when the model has no such profile. `model`
@@ -135,6 +187,10 @@ export type PipelineKit = ImportKit & {
     resolved: ResolvedModel | null,
     details: ProfileDetails,
   ): Promise<ImportResult>;
+  /** The model's kept site files that are gone (PrintFile.importedFrom) put back into their entries from `offered`, as
+   *  a restore of them does (services/siteFilesRestore.ts), for a provider whose links come with the request (Grab's
+   *  for MakerOnline). One not offered, or that doesn't fit what's left of the limit, stays missing. Never throws. */
+  restoreSiteFiles(existing: ExistingImportedPrint, offered: readonly OfferedFile[]): Promise<void>;
 };
 
 /** The escape hatch for a provider whose imports don't go the shared way (MakerOnline's files come from Grab). */

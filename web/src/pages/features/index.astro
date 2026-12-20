@@ -5,8 +5,6 @@ import FeatureJump from "../../components/FeatureJump.astro";
 import FeatureSections, { type FeatureSection } from "../../components/FeatureSections.astro";
 import { LINKS, PROVIDER_NAMES } from "../../lib/site.mjs";
 import { url } from "../../lib/url";
-import models from "../../../../frontend/src/assets/screenshots/light/04_models.png";
-import modelsDark from "../../../../frontend/src/assets/screenshots/dark/04_models.png";
 import preview3d from "../../../../frontend/src/assets/screenshots/light/07_model_3d_preview.png";
 import preview3dDark from "../../../../frontend/src/assets/screenshots/dark/07_model_3d_preview.png";
 import customize from "../../../../frontend/src/assets/screenshots/light/35_model_customize.png";
@@ -29,13 +27,15 @@ import profile from "../../../../frontend/src/assets/screenshots/light/14_profil
 import profileDark from "../../../../frontend/src/assets/screenshots/dark/14_profile.png";
 import toolWindow from "../../../../frontend/src/assets/screenshots/light/32_tool_window.png";
 import toolWindowDark from "../../../../frontend/src/assets/screenshots/dark/32_tool_window.png";
+import storageBrowser from "../../../../frontend/src/assets/screenshots/light/65_admin_storage_browser.png";
+import storageBrowserDark from "../../../../frontend/src/assets/screenshots/dark/65_admin_storage_browser.png";
 import adminOverview from "../../../../frontend/src/assets/screenshots/light/16_admin_overview.png";
 import adminOverviewDark from "../../../../frontend/src/assets/screenshots/dark/16_admin_overview.png";
 import grabMakerworld from "../../../../extension/docs/screenshots/panel-makerworld.jpg";
 import grabMakerworldDark from "../../../../extension/docs/screenshots/panel-makerworld-dark.jpg";
 import grabCollection from "../../../../extension/docs/screenshots/collection-printables.jpg";
 import grabCollectionDark from "../../../../extension/docs/screenshots/collection-printables-dark.jpg";
-import folderImport from "../../../../docs/guides/images/folder-import-mode.png";
+import folderImport from "../../../../docs/guides/images/import-as.png";
 import collectionSync from "../../../../docs/assets/collection-sync-light.gif";
 import collectionSyncDark from "../../../../docs/assets/collection-sync-dark.gif";
 import aiSuggestions from "../../../../frontend/src/assets/screenshots/22_ai_suggestions.png";
@@ -94,15 +94,15 @@ const SECTIONS: FeatureSection[] = [
     intro: "Years of STLs, 3MF projects and ZIPs don't have to be added one at a time.",
     points: [
       "Upload STL, 3MF, STEP, OBJ and LightBurn files, or a whole folder tree, straight from the browser. Your folders come across as folders, however deeply nested.",
-      "Choose what counts as a model: every file on its own, or each folder as one model, with its images as photos and its manuals and notes attached.",
-      "Unpack ZIPs into models and folders, picking which files to keep, or store an archive as it is.",
+      "Choose what counts as a model: every file on its own, each folder as one model, or all of it as one, with its images as photos and its manuals and notes kept beside it. Thingport counts what each choice makes before you import.",
+      "ZIPs and TARs open on the server into models and folders the same way, picking which files to keep.",
       "For big libraries and NAS shares, mount a consume folder and copy your library in. Thingport imports files, folder trees and ZIPs on its own, then empties the folder.",
       "Anything that can't be imported is set aside rather than lost, and a notification tells you what went in.",
       "Moving from another Thingport instance, or from Manyfold? Migrate brings its people and libraries over, online or from a database dump of any Thingport release since 1.0.0.",
     ],
     link: { label: "Bring your existing library", href: url("docs/guides/existing-library/") },
     image: folderImport,
-    alt: "Choosing whether each model file or each folder becomes a model when uploading a folder",
+    alt: "The Import as dialog: a zip's files ticked, Per folder chosen, and a line counting the models it makes",
   },
   {
     id: "grab",
@@ -186,7 +186,8 @@ const SECTIONS: FeatureSection[] = [
       "How far it gets is down to the model: Claude and other frontier models take a paragraph to a finished, printable part, and a small local model manages simple ones.",
       "Or build it yourself: sketches, extrudes, fillets, holes, shells, threads, patterns and text, in a list of features that stays editable, and splits with pins and sockets, plus a fit test to find the clearance your printer needs.",
       "Give a design a print profile, from a preset such as Strong, Outdoor or Vase, with the settings your slicer reads. It travels in every 3MF the design is saved or opened as.",
-      "Group plates into several print profiles, each its own 3MF with its own settings, put plates in the order you want and hide the ones you don't, and float the Parameters panel over the view as you try values.",
+      "Group plates into several print profiles, each its own 3MF with its own settings, and put plates in the order you want and hide the ones you don't.",
+      "Arrange Studio around your screen: put each side panel on the left, the right or the bottom, pin it there or let it open over the view, or float it as a window, as the Parameters panel over the design while you try values.",
       "Open it straight in your slicer with your printer picked, export a 3MF or an STL per plate, or save it to your library as a model, or as one more print profile of a model you have.",
       "An assistant connected over MCP gets the same tools, and you watch its changes appear on the page.",
     ],
@@ -263,6 +264,7 @@ const SECTIONS: FeatureSection[] = [
     intro: "Everything you need to print a model lives with the model.",
     points: [
       "Keep assembly instructions, parts lists and other supporting files with the model, and read them right on its page: PDFs, pictures, Markdown, text, scripts and tables.",
+      "With Include supporting files on, an import keeps the instructions, CAD sources and other files the site lists beside the model, up to a limit an admin sets. If one goes missing, Restore from fetches it again from most sites.",
       "Add your own: drop files on a model's Supporting files tab, then rename them, change what they are or remove them.",
       "Keep a sliced, ready-to-print project next to the source files.",
       "Open files directly in Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Creality Print, Anycubic Slicer Next, Elegoo Slicer, Snapmaker Orca, eufyMake Studio, QIDI Studio or Flash Studio, picking the file when a model has several. Thingport Bridge handles the slicers that won't open links from a self-hosted server.",
@@ -349,16 +351,16 @@ const SECTIONS: FeatureSection[] = [
     points: [
       "Choose the folder layout, for example category / model / file. Change it later and existing files are moved to match in the background.",
       "Renaming a model renames its file too, so the folders stay readable.",
-      "See what takes the disk, from model files and 3D previews to photos and slicer copies, and Free up space clears what nothing needs: old previews, slicer copies and, if you choose, extra photos.",
-      "Each model's pictures and 3D previews sit in a folder beside its files, so they move and go with it. Browse the storage folder from the browser.",
+      "See what takes the disk, from model files and 3D previews to photos and slicer copies, and Free up space clears what nothing needs: old previews, slicer copies and, if you choose, extra photos or the supporting files of the kinds you pick.",
+      "Each model's pictures and 3D previews sit in a folder beside its files, so they move and go with it. Browse and search the storage folder from the browser, with each folder's size by kind, and download, restore or delete a file from its menu.",
       "Back up the storage folder with whatever tool you already use.",
       "A model with a licence gets a LICENSE.txt beside its files, saying what it allows and how to credit it, unless an admin turns them off, and every ZIP download carries one either way.",
-      "If models lose their files, say after a move without the storage volume, Thingport offers to fetch them again from their sites, keeping names, tags and collections, or to delete those models.",
+      "If models lose their files, say after a move without the storage volume, Thingport offers to fetch them again from their sites, keeping names, tags and collections, or to delete those models. A supporting file that goes missing comes back from its site too.",
     ],
     link: { label: "Plain files on your disk", href: url("docs/features/storage/") },
-    image: models,
-    dark: modelsDark,
-    alt: "The Thingport model library",
+    image: storageBrowser,
+    dark: storageBrowserDark,
+    alt: "Browse files: the storage folder tree with each folder's size, and the biggest folders listed beside it, each split by kind",
   },
   {
     id: "team",

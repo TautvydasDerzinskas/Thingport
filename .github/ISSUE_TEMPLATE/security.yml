@@ -30,19 +30,14 @@ body:
     attributes:
       label: What would you suggest?
   - type: input
-    id: backend_version
+    id: version
     attributes:
-      label: Backend version
+      label: Thingport version
       description: >-
-        Shown in Administration > Update Checker as "Running backend 1.2.0 · frontend 1.1.0". Not an admin? Ask
-        yours. No version shown means a build from before versioning: give the image tag instead.
-      placeholder: "e.g. 1.2.0"
-  - type: input
-    id: frontend_version
-    attributes:
-      label: Frontend version
-      description: On the same line in Administration > Update Checker; the backend and frontend are versioned apart.
-      placeholder: "e.g. 1.1.0"
+        Shown in Administration > Update Checker, as "Running Thingport 1.10.0". Before 1.10.0 it shows two,
+        "Running backend 1.9.1 · frontend 1.9.1": give both. Not an admin? Ask yours. No version shown means a build
+        from before versioning: give the image tag instead.
+      placeholder: "e.g. 1.10.0"
   - type: input
     id: grab_version
     attributes:

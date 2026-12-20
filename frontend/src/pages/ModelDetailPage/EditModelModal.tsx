@@ -35,7 +35,8 @@ import { buildCategoryTree, flattenCategoryTree } from "../../utils/categoryTree
 
 const LICENSE_GROUPS: LicenseFamily[] = ["cc", "open", "reserved"];
 
-type Section = "details" | "files" | "pictures";
+export type EditSection = "details" | "files" | "pictures";
+type Section = EditSection;
 
 type Props = {
   print: Print;
@@ -44,6 +45,8 @@ type Props = {
   onUpdated: (print: Print) => void;
   /** Shown as the author of a direct upload, which has none. Label only. */
   viewer?: AuthUser | null;
+  /** The section it opens at; the details by default. */
+  initialSection?: Section;
 };
 
 /** A section's note that what's changed in it is saved as it's made, unlike the details. */
@@ -73,12 +76,12 @@ function SavesAsYouGo() {
 
 /** Edit model, by section: the details wait for Update and Cancel drops them; files and pictures are saved as they're
  *  changed. */
-export default function EditModelModal({ print, onClose, onUnauthorized, onUpdated, viewer }: Props) {
+export default function EditModelModal({ print, onClose, onUnauthorized, onUpdated, viewer, initialSection }: Props) {
   const { t, i18n } = useTranslation(["models", "common"]);
   const confirmDialog = useConfirm();
   const showToast = useToast();
   const toastHost = useToastHost(true);
-  const [section, setSection] = useState<Section>("details");
+  const [section, setSection] = useState<Section>(initialSection ?? "details");
 
   const [title, setTitle] = useState(print.title || print.name);
   const [categoryId, setCategoryId] = useState<string | null>(print.category_id ?? null);

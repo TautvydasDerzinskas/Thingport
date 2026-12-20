@@ -6,6 +6,7 @@ import { createLog } from "./auditLog";
 import { assertCanImportUrl, importPrintFromUrl, type ImportRequestBody } from "./importService";
 import { withLinkAuth } from "../providers/registry";
 import { notifySingleImport } from "./modelNotifications";
+import { listedSize } from "./importSkipped";
 
 // One link imported into one model, with the activity log and notification that go with it. Shared
 // by POST /import and the MCP import_model tool, so both run the same checks and leave the same trail.
@@ -51,11 +52,26 @@ export async function importAndDescribe(
   const importOutcome = result.alreadyImported ? "already_imported" : result.profileAdded ? "profile_added" : "created";
   void createLog({ userId, action: "model_imported", targetId: print.id, details: { name: print.name, url } });
   if (body.notify !== false) {
-    await notifySingleImport(userId, url, {
-      printId: print.id,
-      name: print.title || print.name,
-      outcome: importOutcome,
-    }).catch((e) => console.error("Import notification failed:", e));
+    await notifySingleImport(
+      userId,
+      url,
+      { printId: print.id, name: print.title || print.name, outcome: importOutcome },
+      // Grab's second try of a Thing the first couldn't read (#470): the first's failure isn't how it ended.
+      { replacesFailure: Boolean(body.thingiverse_thing) },
+    ).catch((e) => console.error("Import notification failed:", e));
   }
-  return { ...toPrintOut(print, plates, [], null, author, previewImages), import_outcome: importOutcome };
+  // Its files too, so a model that stands on a script or CAD file answers with it as its primary file.
+  const files = await prisma.printFile.findMany({ where: { printId: print.id } });
+  const preparedFile = print.preparedFileId ? (files.find((file) => file.id === print.preparedFileId) ?? null) : null;
+  return {
+    ...toPrintOut(print, plates, files, preparedFile, author, previewImages),
+    import_outcome: importOutcome,
+    // The site's other files it left out, and why: over the limit, a kind not kept, or one that didn't come.
+    // A size by the same rule as a job's stored list, so the two never disagree.
+    skipped_files: (result.skippedFiles ?? []).map(({ name, reason, size }) => ({
+      name,
+      reason,
+      size: listedSize(size),
+    })),
+  };
 }

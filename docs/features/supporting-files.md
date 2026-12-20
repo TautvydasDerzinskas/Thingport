@@ -43,6 +43,28 @@ and the supporting files) and **Pictures** save each change as you make it.
   <img src="../../frontend/src/assets/screenshots/light/58_supporting_file_viewer.png" alt="A model's README open in the supporting files viewer, the model's other files beside it" width="100%">
 </picture>
 
+## When a file is missing
+
+A supporting file whose entry is there but whose file is gone from storage (a folder deleted, or storage restored
+without it) is shown greyed with an amber mark, **Missing from storage**, and can't be opened or downloaded; **Download
+all** leaves it out. A band over the list counts them. One that came with an import, from Thingiverse, Printables,
+Makerables, Pinshape, YouMagine, Redpah, CGTrader, GrabCAD, MakerWorld, Cults3D, Toymakr3D, PIXUP, Fab365, Thangs,
+MyMiniFactory or 3DExport, and remembers where it was on the site, can come back (a script that came out of a site's zip
+with the model's files doesn't, nor does a file someone added): **Restore from** the site fetches the missing files
+again and puts each back in its own place, under the name and folder it had (where a folder has taken that place on
+disk, beside it under a numbered name, the entry keeping its name and folder), within the limit an admin set for a
+site's files. Thingiverse, Printables, Makerables, Pinshape, YouMagine, Redpah, CGTrader and GrabCAD are asked for those
+files alone; the other sites hand them over in the model's zip or archives, so a restore downloads those again, which
+the site may count against your downloads for the day, as it does for a Pinshape model that came as a zip, its page
+listing no files. **Remove entries**, or **Remove** in a file's **⋮** menu, drops the entries instead. A removal that
+would take every script or CAD file a model with no 3D files stands on keeps their entries instead. A CAD file that a
+site brought as such a model's own comes back with **Restore from** here, whatever the limit, while the model still has
+no mesh or laser plate; one beside a model's 3D files is one of the site's files like the rest, and counts against it. A
+script comes back with [the repair](storage.md#when-the-files-are-gone) once every file its model stands on is gone,
+when the model's site can still give it; an uploaded one has no site to come from, and one beside plates that are still
+there stays missing. To restore or remove missing files across the whole library at once, use the repair's
+[**Supporting files** tab](storage.md#when-the-files-are-gone).
+
 ## Models you can generate again
 
 Some sites let a creator publish the script a model is built from rather than only the finished mesh —
@@ -50,9 +72,12 @@ MakerWorld's Parametric Model Maker is one, and Thingiverse's customizable model
 that comes with a model is kept beside it, however it arrived: imported from any site, uploaded in the same
 folder as the model, dropped in the consume folder with it, or attached to a model you already have.
 
-A script on its own isn't a model — it describes one but holds no shape until something runs it — so it can't
-be uploaded by itself. Upload it with the model it belongs to, or attach it to a model you already have with MCP's
-`add_model_files` or the REST API.
+A script on its own is a model too: upload just the `.scad`, drop it in the consume folder, or import a design a site
+offers only as its script, and it becomes a model with no 3D files, which you can customize to make one. A design that's only CAD files (Fusion, SolidWorks, FreeCAD and the like) is kept the
+same way, and so is one that's only sliced or laser files, each of them a plate. Documents or pictures with nothing to
+go with are refused, named. Such a model's card shows its pictures, or a tile with the file's type and a **Script** or
+**CAD** corner, and its page offers **Customize** or **Download** in place of opening it in a slicer. Its last script or
+CAD file can't be removed, or renamed into something else, while it has no 3D files: delete the model instead.
 
 Such a model leads with **Customize** where it would otherwise lead with **Open**: generating it again is the
 thing to do with it, and what you'd slice or download is only one of the shapes it can make. Opening it in a

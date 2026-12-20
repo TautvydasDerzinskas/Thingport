@@ -20,7 +20,12 @@ gallery, and its files folder by folder. Only a file's download link needs your 
   with Grab. Most of GrabCAD's models are CAD parts, often the same part as STEP, IGES, Parasolid and in the format of
   the CAD system it was drawn in. Thingport imports what a slicer opens -- STEP, STL, 3MF -- and the zips its models
   list as one of those formats; OBJ files, and zips of a CAD system's own files, only when nothing else brought a model.
-  A model shared only in CAD systems' own formats (`.SLDPRT`, `.ipt`, `.x_t`, …) has nothing Thingport can import.
+  A model shared only in CAD systems' own formats (`.SLDPRT`, `.ipt`, `.x_t`, …) is a model with no plates, standing on
+  them.
+- **Other files.** Its documents and pictures -- drawings as PDF or DXF, renderings not in its gallery -- come in as
+  [supporting files](../features/supporting-files.md), in their folders, up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); never the same part in its other CAD
+  formats. A lost one comes back from the model's page, asked for alone.
 - **Categories.** A model can be in several of GrabCAD's categories, which it lists alphabetically; the broad ones (3D
   printing, Educational, Miscellaneous, Just for fun) count last when Thingport files it.
 - **Likes.** Someone's likes are their profile's **Likes** tab, `https://grabcad.com/<member>/likes`, anyone's to read.

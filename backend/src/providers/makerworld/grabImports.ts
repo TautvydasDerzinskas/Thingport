@@ -33,6 +33,7 @@ export async function queueMakerworldGrabImport(
     categoryId: options.categoryId ?? null,
     tags: options.tags ?? [],
     notes: options.notes ?? null,
+    includeSupportingFiles: options.includeSupportingFiles ?? null,
   };
   await prisma.grabImport.upsert({
     where: { userId_url: { userId, url } },

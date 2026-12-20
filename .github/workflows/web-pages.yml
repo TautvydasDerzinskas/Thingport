@@ -45,6 +45,9 @@ on:
       - "community-widgets/**"
       - "tools/**"
       - ".github/workflows/web-pages.yml"
+  # Publishes posts dated in the future (src/lib/posts.mjs): the `dispatch-main` job starts a build of main.
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -52,16 +55,29 @@ permissions:
 
 # One deployment at a time; a newer push supersedes a queued one, but never cancels one mid-deploy.
 concurrency:
-  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'schedule' && 'schedule' || 'deploy' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ASTRO_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # Scheduled runs only fire from the default branch (develop), so this starts the real build on main,
+  # an ordinary workflow_dispatch run with main's own workflow and code.
+  dispatch-main:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run web-pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   build:
     # A main -> develop back-merge only brings release commits main already tested.
-    if: github.head_ref != 'main'
+    if: github.head_ref != 'main' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +91,8 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - run: npm ci
+        working-directory: web
+      - run: npm test
         working-directory: web
       - run: npx astro check
         working-directory: web
@@ -92,7 +110,7 @@ jobs:
           path: web/dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     needs: build
     runs-on: ubuntu-latest
     permissions:

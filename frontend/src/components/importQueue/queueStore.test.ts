@@ -656,6 +656,16 @@ describe("everyone's list", () => {
     store.actions.open("wait", "everyone");
     await expect(store.actions.loadLinks("j")).resolves.toEqual([{ id: "any" }]);
   });
+
+  it("loads a job's files not kept from wherever it's listed", async () => {
+    const { server, store } = setup({ isAdmin: true });
+    server.routes.set(ADMIN_LIST, () => json({ jobs: [] }));
+    server.routes.set("GET /api/import/jobs/j/skipped", () => json([{ name: "own.pdf" }]));
+    server.routes.set("GET /api/admin/import-queue/jobs/j/skipped", () => json([{ name: "any.pdf" }]));
+    await expect(store.actions.loadSkipped("j")).resolves.toEqual([{ name: "own.pdf" }]);
+    store.actions.open("wait", "everyone");
+    await expect(store.actions.loadSkipped("j")).resolves.toEqual([{ name: "any.pdf" }]);
+  });
 });
 
 describe("actions", () => {
@@ -764,6 +774,13 @@ describe("actions", () => {
     const { server, store, deps } = setup();
     server.routes.set("GET /api/import/jobs/j/items", () => json({}, 401));
     await expect(store.actions.loadLinks("j")).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(deps.onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("pass on a 401 while loading the files not kept, and reject to the card", async () => {
+    const { server, store, deps } = setup();
+    server.routes.set("GET /api/import/jobs/j/skipped", () => json({}, 401));
+    await expect(store.actions.loadSkipped("j")).rejects.toBeInstanceOf(UnauthorizedError);
     expect(deps.onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });

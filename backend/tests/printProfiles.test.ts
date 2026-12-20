@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import JSZip from "jszip";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -12,7 +13,7 @@ import { profileFillRunning, startProfileFill } from "../src/services/printProfi
 import { setSocialSettings } from "../src/services/settingsService";
 import type { ProviderProfileFactsById } from "../src/services/printProfileFacts";
 import { register, tempFile } from "./helpers/fileReuse";
-import { PLATE_PNG, profileProject } from "./helpers/profileProject";
+import { PLATE_PNG, curaProject, profileProject, prusaProject } from "./helpers/profileProject";
 
 const app = createApp();
 const stamp = Date.now();
@@ -388,6 +389,131 @@ describe("a model imported with print profiles", () => {
     );
     const row = await prisma.plate.findUniqueOrThrow({ where: { id: plates[0].id } });
     expect(row.profile).toEqual(stored);
+  });
+});
+
+/** A 3MF as a CAD program writes one: a mesh and nothing of a slicer's. */
+async function plainThreeMf(name: string): Promise<string> {
+  const zip = new JSZip();
+  zip.file("3D/3dmodel.model", '<?xml version="1.0"?><model unit="millimeter"><resources/><build/></model>');
+  const file = path.join(dir, name);
+  await fs.writeFile(file, await zip.generateAsync({ type: "nodebuffer" }));
+  return file;
+}
+
+describe("a 3MF uploaded with its slicer's settings", () => {
+  it("is shown as a print profile from what its file says, and a plain 3MF stays a file", async () => {
+    const project = await profileProject(dir, "my project.3mf", "all");
+    const plain = await plainThreeMf("from cad.3mf");
+    const prusa = await prusaProject(dir, "prusa project.3mf");
+    const cura = await curaProject(dir, "cura project.3mf");
+    const stl = tempFile(dir, "solid raw\nendsolid\n");
+    const uploaded = await request(app)
+      .post("/api/upload")
+      .set(auth(owner.token))
+      .field("title", `uploaded ${stamp}`)
+      .field("mode", "multiplate")
+      .attach("files", project, "my project.3mf")
+      .attach("files", plain, "from cad.3mf")
+      .attach("files", prusa, "prusa project.3mf")
+      .attach("files", cura, "cura project.3mf")
+      .attach("files", stl, "raw.stl");
+    expect(uploaded.status).toBe(200);
+    const printId: string = uploaded.body.prints[0].id;
+    const rows = await prisma.plate.findMany({ where: { printId } });
+    const byName = (name: string) => rows.find((plate) => plate.filename === name)!;
+    expect(rows).toHaveLength(5);
+
+    // Not read yet: the page is told to start it, and nothing is a profile meanwhile.
+    const before = await request(app).get(`/api/print/${printId}`).set(auth(owner.token));
+    expect(before.body.profiles_pending).toBe(true);
+    expect(before.body.plates.every((plate: { profile: unknown }) => !plate.profile)).toBe(true);
+
+    const body = await fill(printId);
+    expect(body.pending).toBe(false);
+    expect(Object.keys(body.profiles).toSorted()).toEqual(
+      [byName("my project.3mf").id, byName("prusa project.3mf").id, byName("cura project.3mf").id].toSorted(),
+    );
+    // PrusaSlicer's settings and beds, with no time or filament: its projects never keep a slice.
+    expect(body.profiles[byName("prusa project.3mf").id]).toMatchObject({
+      title: null,
+      printer: "Original Prusa MK4S",
+      layer_mm: 0.2,
+      infill: "25%",
+      walls: 3,
+      supports: true,
+      seconds: null,
+      grams: null,
+      filaments: [],
+    });
+    expect(body.profiles[byName("prusa project.3mf").id].plates).toHaveLength(3);
+    expect(body.profiles[byName("cura project.3mf").id]).toMatchObject({
+      printer: "Creality Ender-3 Pro",
+      nozzle_mm: 0.6,
+      layer_mm: 0.2,
+      infill: "15%",
+      seconds: null,
+    });
+    const profile = body.profiles[byName("my project.3mf").id];
+    expect(profile).toMatchObject({
+      // No site named it or made it: the page names it after its file.
+      title: null,
+      origin: null,
+      printer: "Bambu Lab X1 Carbon",
+      nozzle_mm: 0.4,
+      layer_mm: 0.16,
+      infill: "20%",
+      walls: 3,
+      supports: true,
+      // Sliced before it was saved, so its time and filament are the file's.
+      seconds: 5400,
+      grams: 17.5,
+    });
+    expect(profile.plates.map((plate: { index: number; name: string | null }) => [plate.index, plate.name])).toEqual([
+      [1, "Body & lid"],
+      [2, null],
+    ]);
+
+    const after = await request(app).get(`/api/print/${printId}`).set(auth(owner.token));
+    expect(after.body.profiles_pending).toBe(false);
+    const plates = Object.fromEntries(after.body.plates.map((plate: { id: string }) => [plate.id, plate]));
+    // It has no profile id, so it stays a file like any other: one that can be set aside as a supporting file.
+    expect(plates[byName("my project.3mf").id]).toMatchObject({ profile_id: null, profile: { seconds: 5400 } });
+    expect(plates[byName("from cad.3mf").id]).toMatchObject({ profile_id: null, profile: null });
+    expect(plates[byName("raw.stl").id]).toMatchObject({ profile_id: null, profile: null });
+    const role = await request(app)
+      .patch(`/api/print/${printId}/files/${byName("my project.3mf").id}`)
+      .set(auth(owner.token))
+      .send({ role: "supporting" });
+    expect(role.status).toBe(200);
+  });
+
+  it("isn't asked for again while its file is missing", async () => {
+    const project = await profileProject(dir, "gone.3mf", "none");
+    const stl = tempFile(dir, "solid raw\nendsolid\n");
+    const { print, plates } = await createPrint(
+      owner.id,
+      { title: `gone ${stamp}` },
+      `gone ${stamp}`,
+      [
+        { filename: "gone.3mf", tempFilePath: project },
+        { filename: "raw.stl", tempFilePath: stl },
+      ],
+      { describe: false, classify: false },
+    );
+    const target = resolvePlateFilePath(plates.find((plate) => plate.filename === "gone.3mf")!)!;
+    const aside = `${target}.aside`;
+    await fs.rename(target, aside);
+    try {
+      // With nothing to show and nothing to read, the model says nothing of profiles.
+      expect((await request(app).get(`/api/print/${print.id}`).set(auth(owner.token))).body).not.toHaveProperty(
+        "profiles_pending",
+      );
+    } finally {
+      await fs.rename(aside, target);
+    }
+    // Back, it's read.
+    expect((await request(app).get(`/api/print/${print.id}`).set(auth(owner.token))).body.profiles_pending).toBe(true);
   });
 });
 

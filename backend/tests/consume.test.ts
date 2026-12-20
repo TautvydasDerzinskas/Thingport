@@ -117,6 +117,25 @@ describe("consume folder", () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it("makes a script or CAD file a model with no plates, and sets aside a document on its own", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "separate" });
+    put("Hook.scad", "cube(10);");
+    put("Guide.pdf", "pdf");
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: ["Guide.pdf"] });
+    const [hook] = await printsNamed("Hook");
+    expect([hook.plates, hook.files.map((f) => [f.filename, f.role])]).toEqual([[], [["Hook.scad", "SUPPORTING"]]]);
+
+    await setConsumeSettings({ mode: "folder" });
+    put("Bracket/Bracket.f3d", "f3d");
+    put("Bracket/readme.pdf", "pdf");
+    put("Notes/todo.txt", "todo");
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: ["Notes/todo.txt"] });
+    const [bracket] = await printsNamed("Bracket");
+    expect(bracket.plates).toEqual([]);
+    expect(bracket.files.map((f) => f.filename).toSorted()).toEqual(["Bracket.f3d", "readme.pdf"]);
+  });
+
   it("unpacks a zip as a folder named after it", async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
     await setConsumeSettings({ mode: "folder" });
@@ -127,6 +146,47 @@ describe("consume folder", () => {
 
     expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
     expect((await printsNamed("Zipped Model"))[0].plates).toHaveLength(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("keeps a picture it can't show in its folder within the model, in folder mode", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    put("Frog/frog.stl", STL);
+    put("Frog/photos/broken.png", "not a picture");
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, files: 2, failed: [] });
+    const [frog] = await printsNamed("Frog");
+    expect(frog.files.map((f) => [f.folder, f.filename])).toEqual([["photos", "broken.png"]]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("imports both files two zips bring to one path, in folder mode", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    for (const name of ["First.zip", "Second.zip"]) {
+      const zip = new JSZip();
+      // Each holds one folder, which it unpacks into rather than into a folder of its own name.
+      zip.file("Rover/body.stl", `solid ${name} endsolid`);
+      put(name, await zip.generateAsync({ type: "nodebuffer" }));
+    }
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, files: 2, failed: [] });
+    expect((await printsNamed("Rover"))[0].plates).toHaveLength(2);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("unpacks a zip's files and passes over a link stored beside them, never reading it", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "consume-"));
+    await setConsumeSettings({ mode: "folder" });
+    const zip = new JSZip();
+    zip.file("a.stl", STL);
+    // A Unix symbolic link: its mode in the attributes' top half, its "contents" the path it points at.
+    zip.file("b.stl", "/etc/passwd", { unixPermissions: 0o120777 });
+    put("Zip With Link.zip", await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" }));
+
+    expect(await consumeFolder(dir)).toMatchObject({ models: 1, failed: [] });
+    expect((await printsNamed("Zip With Link"))[0].plates.map((plate) => plate.filename)).toEqual(["a.stl"]);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 

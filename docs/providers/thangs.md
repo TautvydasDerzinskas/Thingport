@@ -14,6 +14,11 @@ user.
 ## What comes in
 
 - A model comes in as one file, or as the zip of all its parts that Thangs builds, each part its own file in Thingport.
+  The documents, pictures, CAD files and other kinds kept from a site that the zip holds beside them are kept as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model), and a zip of a CAD file with no mesh or
+  laser file is a model with no plates, standing on it. Getting a lost one back downloads the zip again, which counts
+  against your downloads for the day.
 - Your own likes and collections, private ones included.
 - **Daily downloads.** Free Thangs accounts download a limited number of models a day. Once yours are used up, a
   collection or likes import stops and says so, and a synced collection leaves the rest for its next check.

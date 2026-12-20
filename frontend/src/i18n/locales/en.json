@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Saving…",
+      "saved": "Saved."
+    },
     "shell": {
       "apiUnreachable": "API unreachable. Ensure the API container is running and reachable.",
       "backToLibrary": "Back to library",
@@ -109,8 +113,9 @@
       "linkPlaceholder": "Paste model link (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Import failed",
       "uploadFailed": "Failed to upload: {{files}}",
-      "multiplateImportFailedWithMessage": "Multi-file import ({{message}})",
-      "multiplateImportFailed": "Multi-file import",
+      "archiveUnchecked": "Couldn't tell whether {{files}} was imported: check your models before uploading it again",
+      "notAdded_one": "{{files}} wasn't added: it needs a model to go with",
+      "notAdded_other": "{{files}} weren't added: they need a model to go with",
       "imported": "Imported \"{{name}}\"",
       "profileAdded": "Added a print profile to \"{{name}}\"",
       "alreadyInLibrary": "\"{{name}}\" is already in your library",
@@ -120,23 +125,44 @@
       "makeronlineListWaiting_one": "{{count}} model waits for Thingport Grab: open makeronline.com with it, and it comes in",
       "makeronlineListWaiting_other": "{{count}} models wait for Thingport Grab: open makeronline.com with it, and they come in"
     },
-    "zipImport": {
-      "title": "Import zip",
-      "chooseFilesTitle": "Choose files",
-      "prompt": "How would you like to handle this zip file?",
-      "importAsZip": "Import as zip",
-      "importAndUnzip": "Import and unzip",
-      "reading": "Reading zip…",
+    "importAs": {
+      "title": "Import {{name}}",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
       "selectedCount": "{{selected}} of {{total}} selected",
       "selectAll": "Select all",
       "clear": "Clear",
-      "noFiles": "No files found in this zip.",
-      "importSelected": "Import selected",
+      "importAs": "Import as",
+      "importAsHelp": "One model: every file in one model. Per folder: each folder holding a model file is a model, with the files beside it. Per file: each model file is a model of its own. What no model takes is skipped.",
+      "modes": {
+        "one": "One model",
+        "folder": "Per folder",
+        "files": "Per file"
+      },
+      "count": {
+        "models_one": "{{count}} model",
+        "models_other": "{{count}} models",
+        "archives_one": "{{count}} archive to open",
+        "archives_other": "{{count}} archives to open",
+        "plates_one": "{{count}} plate",
+        "plates_other": "{{count}} plates",
+        "supporting_one": "{{count}} supporting file",
+        "supporting_other": "{{count}} supporting files",
+        "pictures_one": "{{count}} picture",
+        "pictures_other": "{{count}} pictures",
+        "skipped_one": "{{count}} skipped",
+        "skipped_other": "{{count}} skipped"
+      },
+      "skippedTitle": "Skipped: no model takes them",
+      "nothingTicked": "Tick the files to import",
+      "planning": "Counting…",
+      "planError": "Couldn't count what these files make",
+      "import_one": "Import {{count}} model",
+      "import_other": "Import {{count}} models",
+      "openArchives_one": "Open {{count}} archive",
+      "openArchives_other": "Open {{count}} archives",
       "cancel": "Cancel",
-      "close": "Close",
-      "readError": "Unable to read zip contents",
-      "importError": "Import failed",
-      "selectAtLeastOne": "Select at least one file to import."
+      "close": "Close"
     },
     "collectionImport": {
       "title": "Import collection",
@@ -155,25 +181,6 @@
       "importError": "Import failed",
       "selectAtLeastOne": "Select at least one model to import.",
       "truncatedNotice": "Loaded the first {{loaded}} of {{total}} models in this collection."
-    },
-    "importMode": {
-      "title": "Import {{count}} files",
-      "prompt": "How should these files be imported?",
-      "separateTitle": "Import as separate prints",
-      "separateDesc": "Each file becomes its own print with a single plate.",
-      "multiplateTitle": "Import as one model with several files",
-      "multiplateDesc": "All files are added to a single new model, in the order selected.",
-      "importing": "Importing…",
-      "close": "Close",
-      "importError": "Import failed",
-      "folders": {
-        "title": "Import folders ({{count}} files)",
-        "prompt": "How should the models in these folders be imported?",
-        "separateTitle": "Each model file is a separate model",
-        "separateDesc": "Every STL, 3MF, STEP or OBJ file becomes its own model. Each folder becomes a folder.",
-        "multiplateTitle": "Each folder is one model",
-        "multiplateDesc": "A folder containing model files becomes a single model named after the folder. Its model files are added as plates, its images become preview images, and other files are attached."
-      }
     },
     "tagInput": {
       "removeTag": "Remove {{tag}}"
@@ -511,7 +518,13 @@
       "profilesHelpMany": "Each profile becomes its own file on the model. They're imported one at a time in the background, which can take a few minutes.",
       "linksPlaceholder": "Paste model links, one per line. Several links are imported as a queue.",
       "linksDetected": "{{count}} links will be imported one at a time as a background job. Failed links can be retried when it finishes.",
-      "batchCollectionsBlocked": "Collection links (likes, collections) can only be imported one at a time. Paste model links here instead, or import a collection on its own."
+      "batchCollectionsBlocked": "Collection links (likes, collections) can only be imported one at a time. Paste model links here instead, or import a collection on its own.",
+      "supportingFiles": {
+        "label": "Include supporting files",
+        "help": "Keep the site's other files beside the model: instructions, documents, drawings and pictures not in its gallery, up to your admin's limit per model. Off keeps only the model's own files.",
+        "off": "Your admin keeps no site files",
+        "makerworldCost": "May use one of today's MakerWorld downloads"
+      }
     },
     "userMenu": {
       "logOutFailed": "Couldn't sign out. Check your connection and try again.",
@@ -572,7 +585,12 @@
         "achievementsUnlocked_other": "{{count}} achievements unlocked",
         "achievementsCredited_one": "You've earned {{count}} achievement so far",
         "achievementsCredited_other": "You've earned {{count}} achievements so far",
-        "storageFreed": "Freed {{size}} of storage"
+        "storageFreed": "Freed {{size}} of storage",
+        "supportingFilesRemoved_one": "An admin deleted {{count}} supporting file ({{size}}) from your models",
+        "supportingFilesRemoved_other": "An admin deleted {{count}} supporting files ({{size}}) from your models",
+        "storedFileDeleted": "An admin deleted {{name}} from \"{{model}}\"",
+        "storedEntryRemoved": "An admin removed the entry of the missing file {{name}} from \"{{model}}\"",
+        "storedFileRestored": "An admin restored {{name}} to \"{{model}}\""
       }
     },
     "search": {
@@ -581,6 +599,9 @@
       "failed": "Search failed. Please try again.",
       "noResults": "No results for “{{query}}”.",
       "sectionModels": "Models",
+      "sectionShared": "Shared with you",
+      "sectionPartners": "From partners",
+      "seeAllShared": "See all shared models matching “{{query}}” on Explore",
       "seeAllModels": "See all models matching “{{query}}”",
       "resultsTitle": "“{{query}}”",
       "resultsSubtitle": "Search results",
@@ -801,6 +822,20 @@
         "remove": "Remove link",
         "empty": "No links in this queue.",
         "loadFailed": "Unable to load the links."
+      },
+      "skipped": {
+        "count_one": "{{count}} file not kept",
+        "count_other": "{{count}} files not kept",
+        "help": "Files the site lists beside the model's own that this import left out, and why: over the limit an admin set for a site's files, a kind not kept from sites, or a file the site didn't send. The importing guide lists which sites keep their other files.",
+        "loadFailed": "Unable to load the files not kept.",
+        "reason": {
+          "kind": "A kind not kept from sites",
+          "off": "Site files are turned off",
+          "limit": "Over the limit per model",
+          "sameName": "A file of that name came first",
+          "gallery": "A copy of a gallery picture",
+          "fetch": "The site didn't send it"
+        }
       },
       "itemStatus": {
         "PENDING": "waiting",
@@ -1504,6 +1539,15 @@
         "saveFailed": "Couldn't save how many photos to keep",
         "loadFailed": "Couldn't load how many photos to keep."
       },
+      "siteFilesLimit": {
+        "label": "Site files kept per model",
+        "help": "How much of a site's other files an import keeps for each model, beside its model files: instructions, documents, drawings and pictures not in its gallery. Off keeps none; Any keeps them all, up to the import size limit. Models already stored keep theirs.",
+        "off": "Off",
+        "any": "Any",
+        "megabytes": "{{size}} MB",
+        "saveFailed": "Couldn't save how much of a site's files to keep",
+        "loadFailed": "Couldn't load how much of a site's files to keep."
+      },
       "freeSpace": {
         "open": "Free up space",
         "freeing": "Freeing space…",
@@ -1528,6 +1572,11 @@
             "title": "Extra photos",
             "detail": "Keep only the first few of each model's photos",
             "help": "Deletes each model's photos after the first few, the cover always kept. Imports and re-syncs then keep the same number (Photos kept per model)."
+          },
+          "supporting": {
+            "title": "Supporting files",
+            "detail": "Guides, CAD, pictures and archives kept beside models",
+            "help": "Files kept beside models' plates: guides, CAD sources, pictures, archives and the like. Pick the kinds and formats to delete. Plates and prepared prints are never touched, a model with no plates keeps its last script or CAD file, and each owner is told what went."
           }
         },
         "cantUndo": "Can't be undone",
@@ -1555,7 +1604,54 @@
         "refused": {
           "running": "Space is already being freed",
           "moving": "Model files are being moved; try again once that's done",
-          "checking": "Identical files are being checked; try again once that's done"
+          "checking": "Identical files are being checked; try again once that's done",
+          "supportingChanged": "The supporting files changed; check again what will be deleted"
+        },
+        "confirmSupportingTitle_one": "Delete {{files}} supporting file?",
+        "confirmSupportingTitle_other": "Delete {{files}} supporting files?",
+        "confirmSupportingMessage_one": "{{size}} from {{models}} model, deleted for good. Its owner is told what went.",
+        "confirmSupportingMessage_other": "{{size}} from {{models}} models, deleted for good. Their owners are told what went.",
+        "confirmSupportingAction": "Delete files",
+        "supporting": {
+          "kind": "Kind",
+          "format": "Format",
+          "none": "No supporting files",
+          "noExtension": "No extension",
+          "importedOnly": "Only kept from imports",
+          "importedOnlyHelp": "On, only files an import kept from a model's site go. Off, files people added go too.",
+          "addedStay": "Files people added stay",
+          "addedGo": "Files people added go too",
+          "pick": "Pick the kinds to delete",
+          "loadFailed": "Couldn't read the supporting files",
+          "untouched": "Plates, and files people added, are never touched.",
+          "untouchedAll": "Plates and prepared prints are never touched.",
+          "dryRun_one": "Would delete {{files}} file, {{size}},",
+          "dryRun_other": "Would delete {{files}} files, {{size}},",
+          "fromModels_one": "from {{models}} model.",
+          "fromModels_other": "from {{models}} models.",
+          "kept_one": "{{files}} file stays: a model with no plates keeps its last script or CAD file.",
+          "kept_other": "{{files}} files stay: a model with no plates keeps its last script or CAD file.",
+          "personFiles_one": "{{files}} file · {{size}}",
+          "personFiles_other": "{{files}} files · {{size}}",
+          "morePeople_one": "{{count}} more person",
+          "morePeople_other": "{{count}} more people",
+          "kinds": {
+            "mesh": "Model files",
+            "laser": "Laser files",
+            "sliced": "Sliced files",
+            "cad": "CAD sources",
+            "script": "Scripts",
+            "picture": "Pictures",
+            "document": "Documents",
+            "licence": "Licences",
+            "archive": "Archives",
+            "scene-part": "Scene parts",
+            "cg-scene": "Animation and CG scenes",
+            "program": "Programs",
+            "junk": "System files",
+            "other": "Other files"
+          },
+          "showFiles": "Show these files"
         }
       },
       "website": {
@@ -1586,6 +1682,8 @@
           "untested": "Not tested"
         },
         "facts": {
+          "databaseBundled": "bundled in the container",
+          "databaseExternal": "from DATABASE_URL",
           "diskFree": "{{free}} free of {{total}}",
           "memory": "{{available}} available of {{total}}",
           "memoryContainer": "{{available}} available of the container's {{total}}",
@@ -1698,8 +1796,11 @@
       },
       "updateCheck": {
         "heading": "Update Checker",
-        "subtitle": "Checks whether a newer Thingport version is available for this backend and frontend.",
+        "subtitle": "Checks whether a newer Thingport version is available.",
         "running": "Running backend {{backend}} · frontend {{frontend}}",
+        "runningVersion": "Running Thingport {{version}}",
+        "setupSingle": "one container",
+        "setupSplit": "two containers",
         "checking": "Checking for updates…",
         "unknown": "Can't check for updates — this build wasn't published as a Docker image (e.g. a local dev build).",
         "failed": "Couldn't check for updates. Try again later.",
@@ -1707,7 +1808,19 @@
         "availableTitle": "An update is available",
         "backendOutdated": "The backend has a newer version available.",
         "frontendOutdated": "The frontend has a newer version available.",
-        "howTo": "Update by pulling the latest Docker images: run \"docker compose pull\" followed by \"docker compose up -d\" (or the equivalent for your deployment)."
+        "appOutdated": "A newer version of Thingport is available.",
+        "howTo": "Update by pulling the latest Docker images: run \"docker compose pull\" followed by \"docker compose up -d\" (or the equivalent for your deployment).",
+        "oneContainer": {
+          "availableTitle": "Thingport now runs in one container",
+          "availableBody": "This instance runs as two. One container is simpler to run, and moving keeps your data.",
+          "deprecatedTitle": "Move to the one-container setup",
+          "deprecatedBody": "The two-container setup is deprecated and gets updates for a limited time.",
+          "endedTitle": "The two-container setup gets no more updates",
+          "endedBody": "Move to one container to keep updating.",
+          "endedBodyVersion": "{{version}} was its last release. Move to one container to keep updating.",
+          "help": "One container holds the app, nginx and its own database: there's one image to update, and NAS app stores can list it. Moving keeps your models, files, settings and accounts.",
+          "howToMove": "How to move"
+        }
       },
       "storage": {
         "heading": "Storage Structure",
@@ -1829,8 +1942,8 @@
         "activeBody": "Watching {{path}}. Files are imported a few seconds after they stop changing and moved into storage, so the folder empties itself. Folders become folders, and ZIPs are unpacked as if they were folders. Anything that can't be imported is moved to \"{{notImported}}\" in that folder.",
         "userLabel": "Import into the library of",
         "modeLabel": "Import mode",
-        "modeSeparateDesc": "Every STL, 3MF, STEP or OBJ file becomes its own model.",
-        "modeFolderDesc": "A folder containing model files becomes a single model named after the folder. Its model files are added as plates, its images become preview images, and other files are attached.",
+        "modeSeparateDesc": "Every model, sliced, script or CAD file becomes its own model.",
+        "modeFolderDesc": "A folder holding a model, sliced, script or CAD file becomes one model named after it; folders inside it holding none of those join it. Images become preview images, and other files are attached.",
         "save": "Save consume settings",
         "saving": "Saving…",
         "saved": "Consume settings saved.",
@@ -2290,7 +2403,9 @@
           "migration_export_read": "Copied by another instance",
           "achievement_settings_changed": "Achievements changed",
           "storage_cleanup_started": "Started freeing space",
-          "photos_per_model_changed": "Changed how many photos are kept per model"
+          "photos_per_model_changed": "Changed how many photos are kept per model",
+          "import_supporting_files_changed": "Changed how much of a site's files imports keep",
+          "storage_file_changed": "Changed a stored file"
         },
         "authorsLinked": "{{count}} model(s) linked",
         "descriptionsRefetched": "{{email}} — {{updated}} of {{total}} description(s) changed",
@@ -2326,7 +2441,15 @@
         "photosTrimmed_other": "Extra photos, keeping {{count}}",
         "photosKept_one": "{{count}} photo per model",
         "photosKept_other": "{{count}} photos per model",
-        "photosKeptAll": "All photos"
+        "photosKeptAll": "All photos",
+        "supportingFiles": "Supporting files ({{kinds}})",
+        "storedFile": {
+          "delete": "Deleted {{name}} from \"{{model}}\"",
+          "restore": "Restored {{name}} to \"{{model}}\"",
+          "forget": "Removed the entry of {{name}} from \"{{model}}\"",
+          "restoreWaiting": "{{name}} of \"{{model}}\" waits for Thingport Grab's next visit",
+          "restoreLeft": "{{name}} didn't come back to \"{{model}}\". {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Rendering",
@@ -2421,7 +2544,8 @@
           "thumb": "Thumbnail",
           "render": "Render",
           "preview": "3D preview",
-          "slicer": "Slicer copy"
+          "slicer": "Slicer copy",
+          "prepared": "Prepared print"
         },
         "location": {
           "source": "At its source",
@@ -2430,7 +2554,79 @@
         "locationHint": {
           "source": "Kept where it was picked up from, outside the storage folder",
           "missing": "Neither in storage nor where it was picked up from"
-        }
+        },
+        "search": "Search all storage",
+        "clearText": "Clear the search text",
+        "sortLabel": "Sort by",
+        "sort": {
+          "name": "Name",
+          "size": "Size"
+        },
+        "tree": "Folders",
+        "expand": "Show the folders in {{name}}",
+        "collapse": "Hide the folders in {{name}}",
+        "groupsLabel": "Show only",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Missing",
+        "missingCount": "Missing: {{files}}",
+        "missingFromStorage": "Missing from storage",
+        "origin": {
+          "import": "from {{site}}",
+          "added": "added"
+        },
+        "more": "More for {{name}}",
+        "working": "Working…",
+        "actions": {
+          "open": "Open model",
+          "show": "Show in folder",
+          "download": "Download",
+          "restore": "Restore from {{site}}",
+          "forget": "Remove entry",
+          "delete": "Delete"
+        },
+        "confirm": {
+          "deleteTitle": "Delete {{name}}?",
+          "deleteMessage": "It's deleted for good from {{owner}}'s model \"{{model}}\", and they're told.",
+          "forgetTitle": "Remove the entry of {{name}}?",
+          "forgetMessage": "The file is gone; its entry leaves {{owner}}'s model \"{{model}}\", and they're told.",
+          "deleteMessageOwn": "It's deleted for good from your model \"{{model}}\".",
+          "forgetMessageOwn": "The file is gone; its entry leaves your model \"{{model}}\"."
+        },
+        "done": {
+          "deleted": "Deleted {{name}}",
+          "forgotten": "Removed the entry of {{name}}",
+          "restored": "{{name}} is back",
+          "restoreWaiting": "{{name}} comes back when {{owner}} next visits {{site}} with Thingport Grab",
+          "restoreLeft": "{{name}} didn't come back. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "The file is there, so its entry stays",
+          "noSiteRestore": "This model's site can't give its files back",
+          "restoring": "This model's files are already being restored",
+          "lastFile": "It's the model's last file, so it stays"
+        },
+        "searching": "Searching…",
+        "noMatches": "No files match",
+        "backToFolders": "Back to the folders",
+        "wouldDelete": "Free up space would delete",
+        "fromImports": "from imports",
+        "fromAnyone": "imported or added",
+        "clear": "Clear the search",
+        "clearShown": "Stop showing these files",
+        "groups": {
+          "model": "Model files",
+          "supporting": "Supporting files",
+          "prepared": "Prepared prints",
+          "pictures": "Pictures",
+          "previews": "3D previews",
+          "slicer": "Slicer copies"
+        },
+        "fileCount_one": "{{count}} file",
+        "fileCount_other": "{{count}} files",
+        "resultsSummary_one": "{{files}} file · {{size}}",
+        "resultsSummary_other": "{{files}} files · {{size}}",
+        "biggestShown_one": "the biggest {{count}} shown",
+        "biggestShown_other": "the biggest {{count}} shown"
       },
       "signIn": {
         "heading": "Sign-in Methods",
@@ -3046,7 +3242,7 @@
           "upload": "Upload it",
           "onServer": "It's on this server",
           "drop": "Drop the old instance's database dump here, or click to pick it",
-          "dropHelp": "Made with pg_dump -Fc, with the old instance's backend stopped first, so nothing changes after it. Up to 512 MB goes through the web server; put a bigger one on the server.",
+          "dropHelp": "Made with pg_dump -Fc, with the old instance's backend stopped first, so nothing changes after it. Up to 512 MB by default (UPLOAD_MAX_MB) goes through the web server; put a bigger one on the server.",
           "uploading": "Uploading: {{percent}}%",
           "dumpPath": "The dump's path on this server",
           "folder": "Its storage folder, as this server sees it",
@@ -3835,6 +4031,12 @@
         "play": "Play the video: {{title}}",
         "openYoutube": "{{title}} on YouTube (opens in a new tab)",
         "watchOnYoutube": "Watch on YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport now runs in one container.",
+        "deprecated": "The two-container setup is deprecated.",
+        "ended": "The two-container setup gets no more updates.",
+        "move": "Move to one container"
       }
     },
     "floatingPanel": {
@@ -4211,6 +4413,56 @@
           "message_other": "This can't be undone. All {{count}} models, their details, tags and collection entries are removed for good. Only models with no files are touched.",
           "confirm": "Delete the models"
         }
+      },
+      "tabs": {
+        "models": "Models ({{count}})",
+        "supporting": "Supporting files ({{count}})"
+      },
+      "supporting": {
+        "title": "Some supporting files are missing",
+        "lead_one": "1 supporting file is gone from storage, from a model that still opens.",
+        "lead_other": "{{count}} supporting files are gone from storage, from models that still open.",
+        "leadHelp": "Supporting files are the guides, CAD files and other files kept beside a model. It still opens and prints without them. One a site gave can be fetched again from that site, within the admin's limit on a site's files; one someone added can only have its entry removed.",
+        "allWell": "Every supporting file is there",
+        "stats": {
+          "missing": "Missing",
+          "restorable": "Can come back",
+          "lost": "Can't come back"
+        },
+        "fromZip_one": "1 came in a site's zip: restore it from its model's page, as that downloads the zip again.",
+        "fromZip_other": "{{count}} came in a site's zip: restore them from each model's page, as that downloads the zip again.",
+        "sites_one": "1 site",
+        "sites_other": "{{count}} sites",
+        "actions": {
+          "restore": {
+            "title": "Restore missing files",
+            "detail_one": "Fetches 1 file again from {{sites}}, within the limit.",
+            "detail_other": "Fetches {{count}} files again from {{sites}}, within the limit.",
+            "none": "None of them can be fetched again from a site that lists its files, within the limit."
+          },
+          "remove": {
+            "title": "Remove missing entries",
+            "detail_one": "Removes the entry of 1 file that can't come back.",
+            "detail_other": "Removes the entries of {{count}} files that can't come back.",
+            "none": "Every missing file can come back."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Restore 1 file?",
+            "title_other": "Restore {{count}} files?",
+            "message_one": "Thingport asks the site for that file alone and puts it back beside its model. It runs in the background, and you can stop it at any time.",
+            "message_other": "Thingport asks each site for those files alone and puts them back beside their models. It runs in the background, and you can stop it at any time.",
+            "confirm": "Restore"
+          },
+          "remove": {
+            "title_one": "Remove 1 entry?",
+            "title_other": "Remove {{count}} entries?",
+            "message_one": "The model loses the entry of a file that is already gone. Files that are there are never touched.",
+            "message_other": "The models lose the entries of files that are already gone. Files that are there are never touched.",
+            "confirm": "Remove"
+          }
+        }
       }
     },
     "modelRepairProgress": {
@@ -4241,6 +4493,22 @@
           "Dusting the empty shelf…",
           "Saying goodbye to the ghosts…"
         ]
+      },
+      "restore": {
+        "starting": "Getting ready to restore supporting files…",
+        "label": "{{phrase}} {{done}} of {{total}}",
+        "phrases": [
+          "Restoring supporting files…",
+          "Asking the site for that guide back…",
+          "Putting files back beside their models…",
+          "Fetching CAD files again…",
+          "Finding the readme that went missing…"
+        ]
+      },
+      "remove": {
+        "starting": "Getting ready to remove missing entries…",
+        "label": "{{phrase}} {{done}} of {{total}}",
+        "phrases": ["Removing missing entries…", "Tidying away what's gone…", "Clearing out empty entries…"]
       }
     },
     "studio": {
@@ -4576,14 +4844,38 @@
       },
       "panels": {
         "label": "Panels",
-        "features": "Objects / Plates",
         "properties": "Properties",
         "hide": "Hide {{panel}}",
         "show": "Show {{panel}}",
         "resize": "Resize {{panel}}",
         "resizeHint": "Drag to resize. Double-click for the default width.",
         "print": "Print",
-        "rightPanel": "Properties / Print"
+        "resizeHeight": "Resize {{panel}}",
+        "resizeHeightHint": "Drag to resize. Double-click for the default height.",
+        "split": "Resize {{above}} and {{below}}",
+        "rails": {
+          "left": "Left panels",
+          "right": "Right panels",
+          "bottom": "Bottom panels"
+        },
+        "dragHint": "Drag to another rail, or onto the view to float it",
+        "windowHint": "Drag to move, or onto a rail to dock it",
+        "pin": "Pin beside the rail",
+        "unpin": "Unpin: open over the view",
+        "options": "{{panel}} options",
+        "modes": {
+          "docked": "Pinned beside the rail",
+          "peek": "Open over the view",
+          "floating": "Floating"
+        },
+        "moveTo": {
+          "left": "Left rail",
+          "right": "Right rail",
+          "bottom": "Bottom rail"
+        },
+        "reset": "Reset layout",
+        "dropHere": "Drop here",
+        "dropFloat": "Drop to float it here"
       },
       "viewCube": {
         "label": "View cube: click a face, edge or corner to look from there, drag it to turn the view",
@@ -4926,8 +5218,6 @@
         "noUnit": "None",
         "unit": "Unit",
         "unitOf": "{{name}}'s unit",
-        "pin": "Pin beside Properties",
-        "unpin": "Float over the view",
         "more": "More for {{name}}"
       },
       "check": {
@@ -6264,11 +6554,9 @@
     "sort": {
       "newest": "Newest",
       "popular": "Popular",
-      "downloads": "Most printed",
       "relevance": "Relevance",
       "oldest": "Oldest",
       "leastPopular": "Least popular",
-      "fewestDownloads": "Least printed",
       "leastRelevant": "Least relevant",
       "fewestModels": "Fewest models",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6278,7 +6566,9 @@
       "addedToFavorites": "Added \"{{name}}\" to Favourites",
       "removedFromFavorites": "Removed \"{{name}}\" from Favourites",
       "importedFrom": "Imported from {{provider}}",
-      "uploadedDirectly": "Uploaded directly to Thingport"
+      "uploadedDirectly": "Uploaded directly to Thingport",
+      "kindScript": "Script",
+      "kindCad": "CAD"
     },
     "linkSource": {
       "action": "Link to a provider",
@@ -6353,7 +6643,7 @@
       "title": "Publish to {{site}}",
       "help": "Sends the model to {{site}}: its details, pictures and print profiles, each 3MF as the site needs it. The model here doesn't change.",
       "loadFailed": "Couldn't load what publishing needs. Please try again.",
-      "connect": "Connect",
+      "connect": "Connect {{site}}",
       "back": "Back",
       "next": "Next",
       "publish": "Publish",
@@ -6400,6 +6690,7 @@
       },
       "pictures": {
         "count": "{{count}} picked: {{min}} to {{max}}, the first is the cover",
+        "realPhotos": "To publish it publicly, add real photos of a print: most sites rarely approve a model shown only in renders.",
         "render": "Thingport render",
         "photo": "Picture",
         "picked": "{{label}}, picked {{n}}",
@@ -6414,11 +6705,13 @@
         "title": "Profile title",
         "checking": "Checking…",
         "ready": "Ready",
+        "readyNote": "Ready, with a note",
+        "cannotGo": "Can't be published",
         "fixed": "Fixed in the copy: {{fix}}",
         "slicer": "Fix in {{slicer}}: {{problem}}",
         "cannot": "Can't be published: {{problem}}",
         "printer": "Printer",
-        "pickPrinter": "Pick the printer to publish it for",
+        "needsPrinter": "Needs a printer",
         "printersFailed": "Couldn't load the printers",
         "printerNozzle": "{{model}} · {{nozzle}} mm nozzle"
       },
@@ -6461,6 +6754,7 @@
         "privateHelp": "Published for you only, once {{site}} has checked it. Make it public there when you're ready.",
         "publicHelp": "{{site}} reviews public models before anyone sees them: it takes longer, and wants real photos of each print.",
         "measuring": "Checking the description for {{site}}…",
+        "before": "Before it can go",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} print profile",
         "profiles_other": "{{count}} print profiles",
@@ -6545,7 +6839,7 @@
         "description-long": "The description is too long for {{site}} as plain text, with each link's address written out: shorten it.",
         "other-account": "You're signed in to another {{site}} account than the one this was started on: publish it again to send it there.",
         "link-failed": "It's on {{site}}, but its page couldn't be added to the model's links.",
-        "siteSaid": "{{site}} said: {{message}}"
+        "siteSaid": "{{site}} said"
       },
       "actionMany": "Publish to…",
       "multi": {
@@ -6890,7 +7184,8 @@
         "remember": "Remember for {{slicer}}",
         "changeLater": "change it in Configuration",
         "open": "Open"
-      }
+      },
+      "addPictures": "Add pictures"
     },
     "supporting": {
       "title": "Supporting files",
@@ -6931,7 +7226,28 @@
       "madePlate": "{{name}} is now a model file",
       "madeSupporting": "{{name}} is now a supporting file",
       "printChip": "Print",
-      "stopPrint": "Stop using as the print"
+      "stopPrint": "Stop using as the print",
+      "missing": "Missing from storage",
+      "missingCount": "Missing files: {{count}}",
+      "missingRestorable": "can come back: {{count}}",
+      "missingHelp": "Their entries are kept, but the files are gone from storage: a folder was deleted, or storage was restored without them. Restore fetches the ones the model's site gave again; Remove drops the entries. Download all leaves them out.",
+      "missingHelpOthers": "Their entries are kept, but the files are gone from storage: a folder was deleted, or storage was restored without them. Download all leaves them out.",
+      "restoreZipHelp": "{{site}} gives them in the model's zip, so a restore downloads it again, which the site may count against your downloads for the day.",
+      "restoreGrabHelp": "{{site}} gives its files only to Thingport Grab, so a restore waits for Grab's next visit to {{site}}.",
+      "restore": "Restore",
+      "restoreFrom": "Restore from {{site}}",
+      "restoring": "Restoring…",
+      "removeMissing": "Remove entries",
+      "removeMissingTitle": "Remove missing entries?",
+      "removeMissingOne": "The entry for {{name}} is removed from the model. Its file is already gone.",
+      "removeMissingConfirm": "Entries whose files are missing: {{count}}. They're removed from the model.",
+      "removedMissing": "Entries removed: {{count}}",
+      "removeMissingKeeps": "If this removes every file the model stands on, those entries are kept, so the library repair can fetch them again.",
+      "keptMissing": "Kept for the library repair: {{count}}",
+      "restored": "Files restored: {{count}}",
+      "notRestored": "Not restored ({{reason}}): {{names}}",
+      "nothingToRestore": "Nothing left to restore",
+      "restoreWaiting": "Waits for Thingport Grab: open {{site}} in a browser with Grab and the files come back"
     },
     "customizer": {
       "title": "Customizing {{model}}",
@@ -7753,7 +8069,12 @@
       "allowsRemix": "Remixing",
       "allowsRemixHint": "Only models whose licence lets you change them.",
       "licensed": "Only with a licence",
-      "licensedHint": "Leave out models whose source doesn't say what licence they have."
+      "licensedHint": "Leave out models whose source doesn't say what licence they have.",
+      "printed": "Print status",
+      "printedHint": "Printed means at least one print is recorded. Mark a model as printed from its page.",
+      "printedAll": "All",
+      "printedYes": "Printed",
+      "printedNo": "Not printed"
     },
     "license": {
       "title": "Licence",
@@ -7907,6 +8228,18 @@
         "label": "Show",
         "all": "Everywhere",
         "here": "This instance"
+      },
+      "search": {
+        "placeholder": "Search shared models and collections",
+        "label": "Search Explore",
+        "clear": "Clear search",
+        "kind": "Show",
+        "models": "Models",
+        "collections": "Collections",
+        "noModels": "No shared models match “{{query}}”",
+        "noCollections": "No shared collections match “{{query}}”",
+        "failed": "Couldn't search Explore. Try again.",
+        "moreFailed": "Couldn't load more results. Try again."
       },
       "sharedWithYou": "Shared with you",
       "sharedWithYouHelp": "Collections their owners shared with you and a few others. Nobody else sees them on Explore.",

@@ -39,6 +39,7 @@ import { EUFYMAKE_CONNECT, getUserEufymakeAuth, markEufymakeSessionRejected } fr
 const SESSION_CODE = MANIFESTS.eufymake.errorCodes.session;
 const BLOCKED =
   "eufyMake blocked the file download (rate limit). This usually clears after a while -- wait, then retry the same import.";
+const FILE_FAILED = "eufyMake didn't hand over one of this model's files. Try the import again in a while.";
 
 /** One print file's 3MF, tagged with its print profile; null when the model has no such print file. */
 async function downloadProfile(
@@ -72,9 +73,12 @@ export const eufymakeImport: SourcedImport<null, EufymakeModelResolution> = {
       const profile = profileId ? await downloadProfile(resolved, profileId, kit) : null;
       if (profile) downloaded.push(profile);
       else {
-        for (const file of resolved.files) {
-          downloaded.push(...((await kit.downloadSignedFile(file, isEufymakeFileHost, BLOCKED)) ?? []));
-        }
+        downloaded.push(
+          ...(await kit.downloadListedFiles(resolved.files, isEufymakeFileHost, {
+            blocked: BLOCKED,
+            failed: FILE_FAILED,
+          })),
+        );
       }
     } catch (err) {
       await Promise.all(downloaded.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));

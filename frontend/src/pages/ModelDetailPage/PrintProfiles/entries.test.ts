@@ -80,6 +80,15 @@ describe("a model's print profiles", () => {
     expect(read).toMatchObject({ title: "Fine detail", loading: false });
   });
 
+  it("takes an uploaded 3MF as one once the backend sends what its file says, whether read now or kept", () => {
+    const upload = plate("u", 4, "my project.3mf", null);
+    expect(profileEntries([upload], {}, true)).toEqual([]);
+    const facts = { ...profile(null, null, 5400), printer: "Bambu Lab P1S" };
+    const [read] = profileEntries([upload, plates[2]], { u: facts }, false);
+    expect(read).toMatchObject({ key: "u", title: "my project", loading: false, profile: facts });
+    expect(profileEntries([{ ...upload, profile: facts }], {}, false).map((entry) => entry.key)).toEqual(["u"]);
+  });
+
   it("is none at all on a backend that doesn't mark profiles", () => {
     expect(profileEntries([{ ...plates[0], profile_id: undefined }], {}, false)).toEqual([]);
   });

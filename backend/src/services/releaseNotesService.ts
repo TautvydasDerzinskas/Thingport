@@ -68,6 +68,10 @@ export type ReleaseVideo = {
   poster_url: string | null;
 };
 
+/** The seasonal decorations What's new can draw. */
+export const RELEASE_DECORS = ["winter"] as const;
+export type ReleaseDecor = (typeof RELEASE_DECORS)[number];
+
 export type ReleaseNotes = {
   version: string;
   /** "curated" from the hand-written file, "changelog" from CHANGELOG.md, "none" when neither could be read. */
@@ -78,6 +82,8 @@ export type ReleaseNotes = {
   /** GitHub usernames of the people who helped with the release, thanked under its notes. */
   contributors: string[];
   video: ReleaseVideo | null;
+  /** A seasonal decoration the notes are shown with, such as "winter": its header and nothing else. */
+  decor: ReleaseDecor | null;
   releases_url: string;
   /** The releases before this one that have curated notes, newest first, leaving out the ones these notes are. */
   earlier: EarlierRelease[];
@@ -250,6 +256,8 @@ const curatedSchema = z.object({
     })
     .nullish()
     .catch(null),
+  // One this backend doesn't draw is left out, so a newer file still shows.
+  decor: z.enum(RELEASE_DECORS).nullish().catch(null),
 });
 
 type CuratedNotes = Omit<ReleaseNotes, "releases_url" | "earlier">;
@@ -298,7 +306,7 @@ export function parseCuratedNotes(data: unknown, fileUrl: string): CuratedNotes 
       return null;
     }
   };
-  const { version, title, summary, items, contributors, video } = parsed.data;
+  const { version, title, summary, items, contributors, video, decor } = parsed.data;
   return {
     version,
     source: "curated",
@@ -328,6 +336,7 @@ export function parseCuratedNotes(data: unknown, fileUrl: string): CuratedNotes 
           poster_url: video.poster ? resolve(video.poster) : null,
         }
       : null,
+    decor: decor ?? null,
   };
 }
 
@@ -405,8 +414,8 @@ function sortItems<T extends ReleaseNoteItem>(items: T[]): T[] {
 }
 
 /** The backend's releases after `since` up to `version` (just `version` without it), plus the frontend's releases
- *  out by then since the oldest of those: the two are versioned apart but released together. One change touching
- *  both shows once. */
+ *  out by then since the oldest of those: they were versioned apart before 1.10.0 and share one version since. One
+ *  change touching both shows once. */
 export function notesFromChangelogs(
   backend: ChangelogRelease[],
   frontend: ChangelogRelease[],
@@ -539,6 +548,7 @@ export async function getReleaseNotes(
     items: [],
     contributors: [],
     video: null,
+    decor: null,
     releases_url,
     earlier: [],
   });

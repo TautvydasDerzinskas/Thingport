@@ -13,7 +13,13 @@ sends.
 
 ## What comes in
 
-- Every file of the model, its photos, description, tags, category and author.
+- Its model files and scripts, its photos, description, tags, category and author. A design with no model or laser
+  file imports from its CAD, sliced or script files: its sliced files are plates, and a CAD file or script makes a
+  model with no plates.
+- The other files it lists -- G-codes, SLA files, CAD files beside the model's, documents -- as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model). Printables counts a download for every
+  file link it hands out, so a link is asked for only once the file's listed size fits, and none with the limit Off.
 - Public collections, read with nothing.
 - Your private collections and your likes. Printables shows these to you alone, so Thingport can't read them on its
   own: with [Thingport Grab](../../extension/README.md) in a browser where you're signed in to Printables, Grab reads

@@ -120,7 +120,7 @@ function refuseToRemove(stuck: string) {
 }
 
 async function runCleanup(keys: Parameters<typeof startStorageCleanup>[1], keep: 1 | 2 | 3 | null) {
-  expect(startStorageCleanup(null, keys, keep)).not.toBeNull();
+  expect(startStorageCleanup(null, keys, { keepPhotos: keep })).not.toBeNull();
   await waitForCleanup();
   return currentStorageCleanup()!;
 }
@@ -138,6 +138,36 @@ beforeAll(async () => {
   memberToken = member.body.token;
   await prisma.user.update({ where: { id: member.body.user.id }, data: { role: "MEMBER" } });
   return () => setPhotosPerModel(null);
+});
+
+describe("Site files kept per model", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+  });
+
+  it("is 100 MB unless an admin picks another, from Off to Any, and only admins may", async () => {
+    const read = () => request(app).get("/api/settings/import-supporting-files").set(auth());
+    expect((await read()).body).toEqual({ limit: 100 });
+    for (const limit of ["off", 25, 500, "any"]) {
+      const saved = await request(app).post("/api/settings/import-supporting-files").set(auth()).send({ limit });
+      expect(saved.body).toEqual({ limit });
+      expect((await read()).body).toEqual({ limit });
+    }
+    const wrong = await request(app).post("/api/settings/import-supporting-files").set(auth()).send({ limit: 50 });
+    expect(wrong.status).toBe(400);
+    const member = await request(app)
+      .post("/api/settings/import-supporting-files")
+      .set(auth(memberToken))
+      .send({ limit: "off" });
+    expect(member.status).toBe(403);
+  });
+
+  it("counts every file from before it as added by someone: where an import found it is empty", async () => {
+    const [column] = await prisma.$queryRaw<{ is_nullable: string; column_default: string | null }[]>`
+      SELECT is_nullable, column_default FROM information_schema.columns
+      WHERE table_name = 'PrintFile' AND column_name = 'importedFrom'`;
+    expect(column).toEqual({ is_nullable: "YES", column_default: null });
+  });
 });
 
 describe("Photos kept per model", () => {
@@ -285,8 +315,8 @@ describe("Free up space", () => {
     expect(member.status).toBe(403);
 
     // It looks over storage before anything else, so the first is still running when the second asks.
-    expect(startStorageCleanup(null, ["old"], null)).not.toBeNull();
-    expect(startStorageCleanup(null, ["slicer"], null)).toBeNull();
+    expect(startStorageCleanup(null, ["old"], {})).not.toBeNull();
+    expect(startStorageCleanup(null, ["slicer"], {})).toBeNull();
     await waitForCleanup();
   });
 
@@ -428,7 +458,7 @@ describe("Free up space", () => {
       await new Promise<void>((resolve) => (commit = resolve));
     });
     await holding;
-    expect(startStorageCleanup(null, ["photos"], 1)).not.toBeNull();
+    expect(startStorageCleanup(null, ["photos"], { keepPhotos: 1 })).not.toBeNull();
     let waiting = false;
     for (let i = 0; i < 200 && !waiting; i++) {
       const [{ count }] = await prisma.$queryRaw<{ count: bigint }[]>`

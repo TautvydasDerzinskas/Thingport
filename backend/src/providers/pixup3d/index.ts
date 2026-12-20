@@ -128,13 +128,19 @@ export const pixup3dImport: SourcedImport<Pixup3dSession, Pixup3dModelResolution
         for (const group of variant.fileGroups) {
           const url = await resolvePixup3dDownload(resolved.postId, variant.id, group.id, session);
           const name = `pixup3d-${resolved.postId}-${variant.id}-${group.id}.zip`;
-          const files = (await kit.downloadSignedFile({ url, name }, isPixup3dFileHost, RATE_LIMITED)) ?? [];
           // Each variant and file group a folder of its own ("STL_Pre-supported"), as the post lists them, where
           // there are several to tell apart. A group the designer never named is called "Default name".
           const folder = joinFolders(
             owned.length > 1 ? variant.name : null,
             variant.fileGroups.length > 1 && !UNNAMED_GROUP.test(group.name) ? group.name : null,
           );
+          const files =
+            (await kit.downloadSignedFile({ url, name }, isPixup3dFileHost, RATE_LIMITED, {
+              others: true,
+              folder,
+              names: (names) =>
+                withoutUploadNumbers(names.map((filename) => ({ filename }))).map((each) => each.filename),
+            })) ?? [];
           downloaded.push(
             ...withoutUploadNumbers(files).map((input) => ({ ...input, folder: joinFolders(folder, input.folder) })),
           );

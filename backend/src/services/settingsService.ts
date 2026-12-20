@@ -1,6 +1,6 @@
 import { PrismaClient, type AiProviderKind, type Prisma } from "@prisma/client";
 import { getActiveDatabaseUrl, prisma } from "../db";
-import { FLARESOLVERR_REQUIRE_HTTPS, FLARESOLVERR_URL, PUBLIC_URL } from "../config";
+import { FLARESOLVERR_REQUIRE_HTTPS, FLARESOLVERR_URL, IMPORT_MAX_BYTES, PUBLIC_URL } from "../config";
 import { createLogger } from "../logger";
 import { QUALITY_CHECK_KEYS, type QualityCheckKey } from "./meshQuality";
 import { sleep } from "../utils/concurrency";
@@ -404,6 +404,34 @@ export async function setPhotosPerModel(keep: PhotoKeep | null): Promise<void> {
     create: { key: PHOTOS_PER_MODEL_KEY, value: keep },
     update: { value: keep },
   });
+}
+
+// How much of a site's other files -- instructions, documents, drawings, pictures not in its gallery -- an import keeps
+// per model, in MB: "off" keeps none, "any" as much as one import may bring (IMPORT_MAX_BYTES, Q4). 100 MB until an
+// admin picks.
+const SITE_FILES_LIMIT_KEY = "import_supporting_files";
+export const SITE_FILES_LIMIT_OPTIONS = ["off", 25, 100, 500, "any"] as const;
+export type SiteFilesLimit = (typeof SITE_FILES_LIMIT_OPTIONS)[number];
+export const SITE_FILES_LIMIT_DEFAULT: SiteFilesLimit = 100;
+
+export async function getSiteFilesLimit(): Promise<SiteFilesLimit> {
+  const row = await prisma.setting.findUnique({ where: { key: SITE_FILES_LIMIT_KEY } });
+  return SITE_FILES_LIMIT_OPTIONS.find((limit) => limit === row?.value) ?? SITE_FILES_LIMIT_DEFAULT;
+}
+
+export async function setSiteFilesLimit(limit: SiteFilesLimit): Promise<void> {
+  await prisma.setting.upsert({
+    where: { key: SITE_FILES_LIMIT_KEY },
+    create: { key: SITE_FILES_LIMIT_KEY, value: limit },
+    update: { value: limit },
+  });
+}
+
+/** The limit in bytes: 0 for "off", the import cap for "any". */
+export function siteFilesLimitBytes(limit: SiteFilesLimit): number {
+  if (limit === "off") return 0;
+  if (limit === "any") return IMPORT_MAX_BYTES;
+  return Math.min(limit * 1024 * 1024, IMPORT_MAX_BYTES);
 }
 
 // What API tokens may do at /api/mcp, instance-wide. "read" also keeps a write tool off for a token

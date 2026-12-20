@@ -20,7 +20,9 @@ description and pictures.
   import it from the model page with Grab. A model comes in one or more **variants** -- "STL from Designer",
   "Pre-supported", "Ready-to-Print File" -- each with its own price and its files in groups. Thingport imports every
   variant with model files, one zip per file group, and leaves out the ones of nothing but sliced files for particular
-  resin printers, which no slicer opens as a model.
+  resin printers, which no slicer opens as a model. What else a group's zip holds, such as its instructions, is kept
+  as [supporting files](../features/supporting-files.md) in the group's folder, up to the
+  [site files limit](../features/storage.md#site-files-kept-per-model).
 - **Free models.** PIXUP hands out even a free model's files only once it's in your library, which its Download button
   does with a $0 order through your cart. Thingport places that order for you. Checking out takes the whole cart, so
   while your PIXUP cart holds a paid model Thingport doesn't order anything, and asks you to check out or empty your

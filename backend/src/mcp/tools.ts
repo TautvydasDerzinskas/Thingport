@@ -13,7 +13,7 @@ import { isSamePage } from "../services/authorProfileUrl";
 import { HttpError } from "../utils/fileUtils";
 import { openRowFile } from "../utils/sendStored";
 import type { OpenedFile } from "../modelFiles/storageFs";
-import { normalizeFileName } from "../files/names";
+import { isJunk, normalizeFileName } from "../files/names";
 import { IMPORT_MAX_BYTES } from "../config";
 import type { McpAccess } from "../services/settingsService";
 import {
@@ -69,6 +69,7 @@ import {
   type FileKind,
   type UploadedFile,
 } from "../services/uploadService";
+import { uploadGroups } from "../intake/upload";
 import { previewImagePath, removePreviewImage, reorderPreviewImages } from "../services/previewImageService";
 import { deletePrint, setPrintTags, updatePrintMeta } from "../services/printEditService";
 import { setPrintCategory } from "../services/printCategoryService";
@@ -113,6 +114,15 @@ function modelSummary(ctx: McpToolContext, print: PrintOut) {
     source: print.source_provider ? { provider: print.source_provider, url: print.source_url } : null,
     file_count: print.plates.length,
     supporting_file_count: print.supporting_file_count,
+    // What it stands on: a model with no plates is its scripts' or CAD files' (file_count 0).
+    primary_file: print.primary_file
+      ? {
+          id: print.primary_file.id,
+          name: print.primary_file.filename,
+          kind: print.primary_file.role,
+          content_kind: print.primary_file.content_kind,
+        }
+      : null,
     view_count: print.view_count,
     print_count: print.print_count,
     favorite: print.is_favorite,
@@ -135,7 +145,8 @@ const searchModels: McpToolDefinition = {
   description:
     "Search the library by words in a model's title, tags, creator or description. Also returns matching " +
     "collections and tags. Start here to find a model by what it is. " +
-    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; " +
+    "primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
   readOnly: true,
   inputSchema: {
     query: z.string().min(1).describe("Words to look for, e.g. 'benchy' or 'cable clip'."),
@@ -157,9 +168,10 @@ const listModels: McpToolDefinition = {
   name: "list_models",
   title: "List models",
   description:
-    "List models, optionally filtered by tags, category, collection, author or what their licence allows, newest " +
-    "first unless sorted otherwise. Filters combine: a model must match every one given. " +
-    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether " +
+    "they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. " +
+    "A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; " +
+    "primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
   readOnly: true,
   inputSchema: {
     query: z.string().optional().describe("Only models matching these words, as in search_models."),
@@ -180,13 +192,14 @@ const listModels: McpToolDefinition = {
         "Only models whose licence allows every one of these: share (pass the files on unchanged), remix (change it), " +
           "commercial (commercial use, selling prints included). A model with no known licence never matches.",
       ),
+    printed: z
+      .boolean()
+      .optional()
+      .describe("true: only models the user recorded a print of; false: only those never printed. Left out, both."),
     sort: z
       .enum(PRINT_SORT_MODES)
       .optional()
-      .describe(
-        "newest (default), popular (most viewed), downloads (most printed), relevance (needs query), " +
-          "or name (A–Z).",
-      ),
+      .describe("newest (default), popular (most viewed), relevance (needs query) or name (A–Z)."),
     sort_direction: z
       .enum(SORT_DIRECTIONS)
       .optional()
@@ -204,6 +217,7 @@ const listModels: McpToolDefinition = {
         collectionId: args.collection_id as string | undefined,
         authorId: args.author_id as string | undefined,
         licenseAllows: args.license_allows as LicenseAction[] | undefined,
+        printed: args.printed as boolean | undefined,
       },
       {
         sort: args.sort as (typeof PRINT_SORT_MODES)[number] | undefined,
@@ -252,7 +266,9 @@ const getModel: McpToolDefinition = {
     "file is (mesh, laser, sliced, cad, script, picture, document, archive and so on); list_model_files gives their " +
     "ids and links. A file that is one of the print profiles the model was " +
     "imported with carries `print_profile`: its name, whether the designer or the community made it, the printer, " +
-    "settings, print time in minutes, filament in grams, and its build plates. `license` is its licence as its source " +
+    "settings, print time in minutes, filament in grams, and its build plates. Any other 3MF a slicer saved its " +
+    "printer, settings or slice in carries one too, read from the file, with no name or maker; time and grams only " +
+    "when it was sliced before it was saved. `license` is its licence as its source " +
     "lists it or its owner picked: its id (SPDX where there is one), name, link, what it allows of share (pass the " +
     "files on unchanged), remix and commercial, whether it asks for credit or for remixes under the same licence, and " +
     "any terms the site or creator added; null when nothing says. Change it with edit_model. `site_links` are its " +
@@ -529,7 +545,10 @@ const libraryStats: McpToolDefinition = {
 // An object so tests can shorten the wait.
 export const mcpImportTiming = { waitMs: 25_000, pollMs: 250 };
 
-type ImportedModel = PrintOut & { import_outcome: "created" | "already_imported" | "profile_added" };
+type ImportedModel = PrintOut & {
+  import_outcome: "created" | "already_imported" | "profile_added";
+  skipped_files?: { name: string; reason: string; size: number | null }[];
+};
 
 /** What a finished, failed or still running import looks like to the assistant. */
 function importStateOut(ctx: McpToolContext, taskId: string, state: ImportTaskState) {
@@ -548,6 +567,7 @@ function importStateOut(ctx: McpToolContext, taskId: string, state: ImportTaskSt
     status: result.model.import_outcome,
     model: modelSummary(ctx, result.model),
     collection: result.collection ?? null,
+    skipped_files: result.model.skipped_files ?? [],
   };
 }
 
@@ -563,8 +583,16 @@ const importModel: McpToolDefinition = {
   title: "Import a model",
   description:
     `Import a model into the library from its page on a supported site (${providerNames(() => true)}), as + Add > ` +
-    "Import does. A model already in the library isn't imported twice. " +
-    "Usually finishes in the call; a long import returns a task_id to check with get_import_status.",
+    "Import does. A model already in the library isn't imported twice. A link straight to one file works too: a " +
+    "model, laser or sliced file becomes its plate, a script or CAD file a model with no plates kept beside them, " +
+    "and a document or picture on its own is refused. A link to a zip or tar makes one model of the files in it, " +
+    "sorted as upload_model sorts them, each in its folder there; one holding nothing but another archive is " +
+    "opened down to it. " +
+    "Usually finishes in the call; a long import returns a task_id to check with get_import_status. " +
+    "skipped_files lists the site's other files it left out (instructions, documents, pictures beside the model " +
+    "files) by name, with why: kind (not kept from sites), off (the admin's limit is Off, or " +
+    "include_supporting_files is false), limit (over the limit " +
+    "per model), same-name, gallery (a copy of a gallery photo) or fetch (it didn't come).",
   readOnly: false,
   idempotent: true,
   openWorld: true,
@@ -574,6 +602,14 @@ const importModel: McpToolDefinition = {
     tags: z.array(z.string()).optional().describe("Tags to use instead of the site's."),
     category_id: z.string().optional().describe("A category to file it in (an id from list_categories)."),
     collection_id: z.string().optional().describe("A collection to add it to (an id from list_collections)."),
+    include_supporting_files: z
+      .boolean()
+      .optional()
+      .describe(
+        "false keeps none of the site's other files (each one skipped_files lists as off). Left out, the admin's " +
+          "limit decides, which caps them either way. On a MakerWorld model with print profiles, keeping them may " +
+          "use one of the account's daily downloads.",
+      ),
   },
   async run(ctx, args) {
     const { userId } = ctx;
@@ -587,6 +623,7 @@ const importModel: McpToolDefinition = {
       title: (args.title as string | undefined) ?? null,
       tags: (args.tags as string[] | undefined) ?? [],
       category_id: (args.category_id as string | undefined) ?? null,
+      include_supporting_files: args.include_supporting_files as boolean | undefined,
     });
     const taskId = startImportTask(userId, async () => {
       const model = (await importAndDescribe(userId, url, body)) as ImportedModel;
@@ -606,7 +643,9 @@ const importModel: McpToolDefinition = {
 const getImportStatus: McpToolDefinition = {
   name: "get_import_status",
   title: "Check an import",
-  description: "How an import that import_model left running is getting on, and the model once it's done.",
+  description:
+    "How an import that import_model left running is getting on, and the model once it's done, with the site " +
+    "files it left out as import_model lists them.",
   readOnly: true,
   inputSchema: { task_id: z.string().min(1).describe("The task_id import_model returned.") },
   async run(ctx, args) {
@@ -694,9 +733,12 @@ const uploadModel: McpToolDefinition = {
   title: "Upload a model",
   description:
     "Add one model to the library from the user's own files, as + Add > Upload files does: e.g. a test piece or a " +
-    "part a script generated. Its 3D files (STL, 3MF, STEP, OBJ) become its plates, any other file a supporting " +
-    "file, the first G-code its prepared print (a sliced 3MF is a plate); with no 3D file among them, every file " +
-    "is a plate. Saved whole or not at all. " +
+    "part a script generated. Its 3D files (STL, 3MF, STEP, OBJ) become its plates, its photos (PNG, JPEG, WebP) " +
+    "gallery pictures, any other file a supporting file, the first G-code its prepared print (a sliced 3MF is a " +
+    "plate). With no 3D file, its laser and G-code files are its plates; with neither, it has no plates and stands " +
+    "on its OpenSCAD scripts or CAD files (customized or downloaded). Documents or pictures alone make no model: " +
+    "they're refused, named. A lone zip or tar makes one model of the files in it, each in its folder there. " +
+    "Saved whole or not at all, its photos added after. " +
     `Files and images go as base64, up to ${MCP_UPLOAD_MAX_BYTES / MB} MB in all. Change it later with edit_model.`,
   readOnly: false,
   inputSchema: {
@@ -720,17 +762,27 @@ const uploadModel: McpToolDefinition = {
     );
     return withTempFiles(files, async (uploaded) => {
       const title = (args.title as string | undefined)?.trim() || null;
-      const print = await createUploadedModel(
-        userId,
-        {
-          title,
-          notes: (args.description as string | undefined) || null,
-          tags: (args.tags as string[] | undefined) ?? [],
-          categoryId: (args.category_id as string | undefined) || null,
-          categorySource: args.category_id ? "MANUAL" : null,
-        },
-        uploaded,
-      );
+      // A lone zip or tar is one model of its files, as an upload of it is (intake/upload.ts).
+      // What a computer leaves among files (".DS_Store", a "._" fork) is never part of a model, as in an upload.
+      const kept = uploaded.filter((file) => !isJunk(file.originalname));
+      const [group] = (await uploadGroups(kept, "multiplate")).groups;
+      let print;
+      try {
+        print = await createUploadedModel(
+          userId,
+          {
+            title,
+            notes: (args.description as string | undefined) || null,
+            tags: (args.tags as string[] | undefined) ?? [],
+            categoryId: (args.category_id as string | undefined) || null,
+            categorySource: args.category_id ? "MANUAL" : null,
+          },
+          group.files,
+          { nameHint: group.nameHint },
+        );
+      } finally {
+        await Promise.all(group.temp.map((file) => fs.rm(file, { force: true }).catch(() => undefined)));
+      }
       const imagesAdded = images.length ? (await addUploadedPreviewImages(print.id, images)).length : 0;
       const filed = collectionId ? (await addModelsToCollection(userId, collectionId, [print.id])).collection : null;
       await notifyUpload(userId, [{ id: print.id, name: print.title || print.name }]).catch((err) =>
@@ -1117,7 +1169,8 @@ const removeModelFile: McpToolDefinition = {
   title: "Remove a model file",
   description:
     "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from " +
-    "list_model_files. A model's only plate can't be removed. Only remove what the user asked to.",
+    "list_model_files. A model's only plate can't be removed unless a script or CAD file stays beside it, nor the " +
+    "last script or CAD file of a model with no plates. Only remove what the user asked to.",
   readOnly: false,
   destructive: true,
   inputSchema: {

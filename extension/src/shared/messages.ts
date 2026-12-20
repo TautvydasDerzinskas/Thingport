@@ -22,6 +22,8 @@ export type ExtensionState = {
   canQueue: boolean;
   /** The instance gives everyone an import queue of their own. False on an older one, where only an admin starts it. */
   importQueue: boolean;
+  /** The instance takes the import's "Include supporting files" switch, so the import panels show it. */
+  supportingFiles: boolean;
   instanceUrl: string;
   email: string;
   /** Connected by approving Grab in Thingport, not with a saved password. */
@@ -146,7 +148,8 @@ export type ResolvedDownload = {
 
 /** One of a MakerOnline model's files, its link signed on a makeronline.com page; `profile_id` marks a print
  *  profile's 3MF. */
-export type MakeronlineSignedFile = { url: string; name: string; profile_id: string | null };
+/** `extra`: one of the model's extras, which the instance keeps as a supporting file within its limit. */
+export type MakeronlineSignedFile = { url: string; name: string; profile_id: string | null; extra?: boolean };
 
 export type ImportSinglePayload = {
   url: string;
@@ -155,6 +158,8 @@ export type ImportSinglePayload = {
   resolved?: ResolvedDownload | null;
   /** MakerOnline's files, signed by its own page (see providers/makeronline/background.ts). */
   files?: MakeronlineSignedFile[] | null;
+  /** A Thingiverse Thing as the user's tab read it, for one the instance isn't shown (providers/thingiverse). */
+  thing?: Record<string, unknown> | null;
   title?: string | null;
 };
 
@@ -294,6 +299,8 @@ export type BackgroundMessages = {
   GET_TAB_PROVIDER: { payload: { tabId: number }; result: Provider | null };
   API_CALL: { payload: ApiCallPayload; result: unknown };
   IMPORT_SINGLE: { payload: ImportSinglePayload; result: Print | null };
+  /** IMPORT_SINGLE for a Thingiverse Thing, which an NSFW one needs read in the sender's tab. */
+  IMPORT_THINGIVERSE_THING: { payload: ImportSinglePayload; result: Print | null };
   QUEUE_IMPORT: { payload: QueueImportPayload; result: QueueImportResult };
   START_MAKERWORLD_COLLECTION_JOB: {
     payload: {

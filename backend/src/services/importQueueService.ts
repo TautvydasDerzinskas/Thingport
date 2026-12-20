@@ -42,6 +42,7 @@ import {
   withImportUserLock,
 } from "./importWorker";
 import { createNotification } from "./notificationService";
+import type { PlanMode } from "../intake/plan";
 
 const log = createLogger("import");
 
@@ -180,14 +181,14 @@ export function enqueueLinksImport(
 export function enqueueZipImport(
   userId: string,
   url: string,
-  body: StoredRequest & { entries: string[] },
+  body: StoredRequest & { entries: string[]; mode?: PlanMode },
 ): Promise<EnqueuedJob> {
   return enqueue(userId, "ZIP", {
     sourceUrl: url,
     sourceLabel: body.filename?.trim() || null,
     provider: detectProvider(url),
     total: body.entries.length,
-    payload: { ...storedImportBody(body), entries: body.entries },
+    payload: { ...storedImportBody(body), entries: body.entries, mode: body.mode },
   });
 }
 
@@ -486,6 +487,9 @@ export async function queueLink(userId: string, url: string, options: QueuedLink
         collection_id: options.collection_id ?? null,
         scope: options.scope ?? "url",
         title: options.title ?? null,
+        ...(options.include_supporting_files === undefined
+          ? {}
+          : { include_supporting_files: options.include_supporting_files }),
       };
       const item = await prisma.importJobItem.create({ data: { jobId: job.id, url, payload } });
       itemId = item.id;
@@ -579,6 +583,8 @@ export type QueueJobView = ImportJob & {
   grabWaiting: number;
   /** The page title of a link list's only link. */
   linkTitle: string | null;
+  /** The site files its models left out. */
+  skippedCount: number;
   actions: JobActions;
 };
 
@@ -617,6 +623,10 @@ async function describeJobs<T extends ImportJob>(
       })
     : [];
   const linkTitles = new Map(titled.map((item) => [item.jobId, parseQueuedLinkOptions(item.payload).title ?? null]));
+  const skipped = ids.length
+    ? await db.importSkippedFile.groupBy({ by: ["jobId"], where: { jobId: { in: ids } }, _count: { jobId: true } })
+    : [];
+  const skippedCounts = new Map(skipped.map((g) => [g.jobId, g._count.jobId]));
   return jobs.map((job) => {
     const counts: JobCounts = { pending: 0, running: 0, done: 0, failed: 0 };
     for (const g of grouped) {
@@ -632,6 +642,7 @@ async function describeJobs<T extends ImportJob>(
       firstFailure: firstFailures.get(job.id) ?? null,
       grabWaiting: grabWaiting.get(job.id) ?? 0,
       linkTitle: linkTitles.get(job.id) ?? null,
+      skippedCount: skippedCounts.get(job.id) ?? 0,
       actions: jobActions(job, counts, runnerLive),
     });
   });

@@ -21,7 +21,7 @@ const EMPTY_RESULT: SearchResult = { models: [], has_more_models: false, collect
 
 /** Every token becomes a prefix match ("prin:* & yod:*") so type-ahead works. Tokens are reduced
  *  to letters/digits since to_tsquery throws on stray syntax. Null when nothing usable is left. */
-function buildPrefixTsQuery(raw: string): string | null {
+export function buildPrefixTsQuery(raw: string): string | null {
   const tokens = raw
     .split(/\s+/)
     .map((token) => token.replace(/[^\p{L}\p{N}]+/gu, ""))

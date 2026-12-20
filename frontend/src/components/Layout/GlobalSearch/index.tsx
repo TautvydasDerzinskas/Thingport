@@ -55,7 +55,8 @@ import QueueIcon from "@mui/icons-material/Queue";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import { UnauthorizedError } from "../../../api/client";
 import { type SearchResult, searchApi } from "../../../api/search";
-import { printsApi } from "../../../api/prints";
+import { printsApi, type Print } from "../../../api/prints";
+import { socialApi, type RemoteModelCard } from "../../../api/social";
 import { IMPORT_PROVIDER_INFO } from "../../../constants/importProviders";
 import { SUPPORTED_LANGUAGES } from "../../../constants/languages";
 import LanguageFlag from "../../LanguageFlag";
@@ -76,10 +77,14 @@ import { matchSystemCollections } from "./systemCollections";
 import { matchPages, pagesFor, SEARCH_PAGES, type PageId, type SearchPage } from "./pages";
 import { addRecent, readRecents, RECENTS_SHOWN, type RecentEntry, type RecentKind } from "./recents";
 import { ListRowSkeletons } from "../../ListSkeleton";
+import { emptyState, isSearchQuery, MIN_QUERY_LENGTH, seeAllAfter } from "./status";
 import { PROVIDER_IDS } from "../../../providers/index.generated";
 
-const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 250;
+// Other people's shared models listed in the search box; the rest are one click away on Explore.
+const SHARED_RESULT_LIMIT = 4;
+// Partner instances' matching models, listed after those.
+const PARTNER_RESULT_LIMIT = 5;
 const MAX_MATCHED_COMMANDS = 3;
 const LIST_ID = "global-search-list";
 const BAR_RADIUS = 18;
@@ -203,6 +208,15 @@ export default function GlobalSearch({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Other people's shared models matching the query, from Explore, here and on partners: null until found, or when
+  // Explore says no.
+  const [shared, setShared] = useState<{
+    models: Print[];
+    total: number;
+    partners: RemoteModelCard[];
+    partnersTotal: number;
+  } | null>(null);
+  const [sharedLoading, setSharedLoading] = useState(false);
   // A page that no longer exists is dropped.
   const [recents, setRecents] = useState<RecentEntry[]>(() =>
     readRecents().filter((entry) => entry.kind !== "page" || pageFor(entry)),
@@ -300,7 +314,7 @@ export default function GlobalSearch({
   }, [open]);
 
   useEffect(() => {
-    if (debouncedQuery.length < MIN_QUERY_LENGTH || isBangQuery(debouncedQuery)) {
+    if (!isSearchQuery(debouncedQuery)) {
       setResult(null);
       setLoading(false);
       setError(null);
@@ -330,6 +344,45 @@ export default function GlobalSearch({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery]);
+
+  // What others share, beside the library's results: only while Explore is on, and quietly nothing if it can't say.
+  useEffect(() => {
+    if (!explore || !isSearchQuery(debouncedQuery)) {
+      setShared(null);
+      setSharedLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSharedLoading(true);
+    socialApi
+      // One limit pages both lists: the larger, with this instance's cut to its own.
+      .search({
+        q: debouncedQuery,
+        kind: "models",
+        limit: Math.max(SHARED_RESULT_LIMIT, PARTNER_RESULT_LIMIT),
+        offset: 0,
+      })
+      .then(
+        (data) => {
+          if (cancelled) return;
+          setShared({
+            models: data.items.slice(0, SHARED_RESULT_LIMIT),
+            total: data.total,
+            partners: data.elsewhere.items.slice(0, PARTNER_RESULT_LIMIT),
+            partnersTotal: data.elsewhere.total,
+          });
+        },
+        () => {
+          if (!cancelled) setShared(null);
+        },
+      )
+      .finally(() => {
+        if (!cancelled) setSharedLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery, explore]);
 
   const finish = () => {
     setQuery("");
@@ -546,6 +599,58 @@ export default function GlobalSearch({
             ),
           )
         : [];
+    const sharedSections: Section[] = [];
+    // Shown whether or not the library search answered: one failing doesn't hide the other's matches.
+    if (shared && (shared.models.length || shared.partners.length) && isSearchQuery(trimmedQuery)) {
+      const openShared = (path: string) => () => {
+        finish();
+        navigate(path);
+      };
+      const sharedItems: Item[] = shared.models.map((print) => ({
+        key: `shared:${print.id}`,
+        title: print.title || print.name,
+        subtitle: print.owner?.display_name,
+        accessory: kindLabel("model"),
+        icon: KIND_ICONS.model,
+        thumbUrl: print.thumb_url ? printsApi.fileUrl(print.thumb_url) : null,
+        actionLabel: t("app:search.open"),
+        run: openShared(`/models/${print.id}`),
+        path: `/models/${print.id}`,
+      }));
+      // Their pictures already come through this instance, ready to show.
+      const partnerItems: Item[] = shared.partners.map((model) => ({
+        key: `partner:${model.id}`,
+        title: model.title,
+        subtitle: `${model.owner.display_name} · ${model.instance.name}`,
+        accessory: kindLabel("model"),
+        icon: KIND_ICONS.model,
+        thumbUrl: model.thumb_url,
+        actionLabel: t("app:search.open"),
+        run: openShared(`/explore/elsewhere/models/${model.id}`),
+        path: `/explore/elsewhere/models/${model.id}`,
+      }));
+      const moreAfter = seeAllAfter(
+        { shown: shared.models.length, total: shared.total },
+        { shown: shared.partners.length, total: shared.partnersTotal },
+      );
+      if (moreAfter) {
+        // Kept out of recents: it's the query, not a place.
+        const path = `/explore?${new URLSearchParams({ find: trimmedQuery })}`;
+        (moreAfter === "partners" ? partnerItems : sharedItems).push({
+          key: "more:shared",
+          title: t("app:search.seeAllShared", { query: trimmedQuery }),
+          accessory: "",
+          icon: <ArrowForwardIcon />,
+          actionLabel: t("app:search.open"),
+          run: openShared(path),
+          path,
+        });
+      }
+      if (sharedItems.length)
+        sharedSections.push({ id: "shared", label: t("app:search.sectionShared"), items: sharedItems });
+      if (partnerItems.length)
+        sharedSections.push({ id: "partners", label: t("app:search.sectionPartners"), items: partnerItems });
+    }
     // Kept from the previous query while the next one loads, so the list doesn't flicker as you type.
     if (result && trimmedQuery.length >= MIN_QUERY_LENGTH) {
       const models = result.models.map((print) =>
@@ -612,6 +717,8 @@ export default function GlobalSearch({
     } else if (systemCollections.length) {
       sections.push({ id: "collections", label: t("app:search.sectionCollections"), items: systemCollections });
     }
+    // After the library's own results: those come first, then what's shared here, then partners'.
+    sections.push(...sharedSections);
     const pageLabels = Object.fromEntries(SEARCH_PAGES.map((page) => [page.id, t(page.labelKey)])) as Record<
       PageId,
       string
@@ -789,7 +896,6 @@ export default function GlobalSearch({
   }, [open]);
 
   // The panel stays open while focused; with no rows it says why.
-  const searchPending = trimmedQuery !== debouncedQuery || loading;
   let emptyText: string | null = null;
   let searching = false;
   if (bang) {
@@ -797,8 +903,14 @@ export default function GlobalSearch({
   } else if (error) {
     emptyText = error;
   } else if (!flatItems.length && trimmedQuery) {
-    if (trimmedQuery.length < MIN_QUERY_LENGTH) emptyText = t("app:search.keepTyping");
-    else if (searchPending) searching = true;
+    const state = emptyState({
+      query: trimmedQuery,
+      typing: trimmedQuery !== debouncedQuery,
+      libraryLoading: loading,
+      sharedLoading,
+    });
+    if (state === "keepTyping") emptyText = t("app:search.keepTyping");
+    else if (state === "searching") searching = true;
     else emptyText = t("app:search.noResults", { query: trimmedQuery });
   }
   const panelOpen = open;

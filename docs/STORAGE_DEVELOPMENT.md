@@ -4,8 +4,8 @@ How Thingport keeps a model's files: its plates, its supporting files and prepar
 pictures, and how they get there through uploads, imports, the consume folder, copies and repairs. This page is for
 working on that code. What people see is in [features/supporting-files.md](features/supporting-files.md).
 
-This code is being rebuilt in small pull requests (the supporting-files rebuild). The page says what the code follows
-**now**, not what's planned: each pull request that puts a rule in force adds it below, in the same pull request.
+The page says what the code follows **now**, not what's planned: a pull request that puts a new rule in force adds it
+below, in the same pull request, with the test that pins it.
 
 ## Rules in force
 
@@ -34,9 +34,189 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   Pinned by `tests/fileKindsPayload.test.ts`, `tests/mcp.test.ts`, `tests/generativeFilter.test.ts` and
   `tests/federationCopy.test.ts`.
 - **One rule for junk.** `isJunk` (`files/names.ts`) decides what a computer left among files. `/upload`, the zip
-  listing, `/import/zip` (before its empty check and its job's total) and the consume folder drop it. Customize and the
+  listing, an uploaded archive's listing, the upload plan, `/import/zip` (before its empty check and its job's total)
+  and the consume folder drop it. Customize and the
   Generative filter go by it too, so a script named with a leading dot isn't one. Pinned by the cases table (A14, C14
   and Z14), `tests/upgradeCompat.test.ts`'s older Grab and `tests/generativeFilter.test.ts`.
+- **One archive reader (D4-H).** An import opens a site's archive through `utils/archiveReader.ts`: a zip, or a tar
+  plain or gzipped (`.tar`, `.tar.gz`, `.tgz`), told apart by its first bytes and held to the same caps: 20,000
+  entries, and what it unpacks to in all (`ARCHIVE_MAX_UNPACKED`, or 32 times its own size where that's more; a tar
+  counted as it's read, a zip by the sizes its entries declare). Only plain files and folders whose paths stay inside
+  it are listed or read: a link, a device, an absolute path or `..` never is. A 7z or a rar isn't opened; it's kept as
+  a file. An upload's or a link's archive it turns away is refused saying why, its list to pick from included: past
+  the caps (413), or damaged or encrypted (400). Pinned by `tests/archiveReader.test.ts`,
+  `tests/uploadArchive.test.ts`, `tests/intakeArchive.test.ts` and `tests/providers/thingiverse.contract.test.ts`
+  ("opens a .tgz Thing File").
+- **One planner (D4).** How one's own files become models is planned by `intake/plan.ts`, on their paths alone: one
+  model, a model per folder (a folder holding a file that stands alone, the folders inside it with none joining it,
+  the folders above it its category path, folders side by side never joined) or a model per file. Each model is then
+  sorted and made as an upload is (`createUploadedModel`). `/import/zip` takes `mode`: a request without one makes one
+  model (D4-F), and a job stored without one makes a model of each entry, as it did when stored. A plain link to a zip
+  or tar makes one model of its files (`intake/archive.ts`), opening an archive that holds nothing but another.
+  `POST /upload/plan` is the dry run: each mode's models and counts (a picture over the gallery's limit counted as a
+  supporting file when the sizes come along), the mode a zip's shape proposes (D4-C), and whether to ask (D4-D).
+  Pinned by `tests/intakePlan.test.ts`, the cases table (the Z cells and L zip), `tests/imports.test.ts` ("zip import",
+  "the upload plan") and `tests/importWorker.test.ts`.
+- **Uploads are planned on the server.** The browser never groups files or opens an archive: the web app sends a pick's
+  or a folder's paths to `POST /upload/plan`, asks "Import as" only where they could split (D4-D), and sends a request
+  per planned model, its `name` and each file's `folders` with it. It keeps no kind or extension set: the dry run names
+  the files that make a model alone (`stand_alone`) and the archives it would open (`archives`). A zip or tar no model
+  takes is read on the server (`POST /upload/archive`, `intake/uploadSessions.ts`): staged for its owner alone, listed
+  with each mode's dry run, imported in the background as picked (a big one outlasts a request) and polled; one never
+  imported is dropped after an hour, and boot staging takes what a restart leaves. A lone archive sent to `/upload` or
+  MCP `upload_model` makes one model of its files, and `/upload`'s separate mode is planned per file, a .gltf taking its
+  parts. Pinned by `tests/uploadArchive.test.ts`, `tests/imports.test.ts` ("names the files that make a model on their
+  own"), the cases table (the `web-folders`, `web-files` and `upload-zip` cells, A11, C11 and C12),
+  `frontend/src/components/uploads/uploadFlow.test.ts` and `frontend/src/utils/uploadTree.test.ts` ("is left to the
+  server").
+- **A site's other files are optional.** A provider only offers what a site lists beside a model's files
+  (`kit.offerFiles`); `import/siteFiles.ts` decides what's kept, planned on the listing before any is asked for: by the
+  kind table's `fromSite` (`fromCatalogue` for a catalogue site, one in `SITE_FILES_CATALOGUE`; a zip offered whole by
+  the kind it `holds`), by the name and folder each will be kept under, and against one budget from
+  `import_supporting_files`, at most `SITE_FILES_MAX_COUNT` files and `SITE_FILES_DOWNLOAD_FACTOR` times the limit
+  downloaded. Each is fetched after the model's files as an optional download: a refusal, a block, a CAPTCHA or a
+  timeout leaves it out and changes no state, never failing the import. A kept one is a `SUPPORTING` file, never a plate
+  or the prepared print, and its `PrintFile.importedFrom` says where it was on the site; null means someone added it, as
+  for every file from before the column. What's left out, and why, is in the import's answer (`skipped_files`) and, for
+  an import in a job, in `ImportSkippedFile` rows only ever added, never by rewriting the job's payload. A site's zip
+  (`kit.downloadSignedFile` with `others`, and MakerWorld's raw-files zip) offers what it holds beside the model's files
+  the same way, read from the zip, which the import holds until it's done with it (`SiteFilesSession.dispose`); a zip
+  with no mesh or laser file in it (a sliced 3MF isn't one) brings its CAD and sliced files and scripts as the model's
+  own instead, never as optional ones. Pinned by `tests/siteFiles.test.ts`, `tests/siteZip.test.ts` (and "with sliced
+  3MFs for its only plates"),
+  `tests/providers/thingiverse.contract.test.ts` ("its other files"), `tests/providers/grabcad.contract.test.ts` ("its
+  other files"), `tests/providers/threedexport.contract.test.ts` ("3DExport's other files"),
+  `tests/importSkipped.test.ts` and `tests/storageCleanup.test.ts` ("counts every file from before it as added by
+  someone").
+- **A print profile brings its one plate; the rest is the site's other files.** A profile's file
+  (`kit.downloadSignedFile` with `profile`) gives the profile the first mesh, laser or sliced file in it, a zip's first
+  plate ahead of a G-code, a G-code alone or zipped included, and nothing else; one with none of those brings nothing,
+  which NexPrint, Creality Cloud and Snapmaker turn down. Its zip is read for that plate alone, never for its CAD files.
+  With `others`, everything else its zip holds, another model file, a CAD file or a script among them, is offered as the
+  site's other files. A profile added to a model later keeps them too, a plate the model had untagged that is the
+  profile's file byte for byte and is tagged with it included, within the limit less what the model keeps of its site's
+  files (`SiteFilesSession`'s `keeping`), staged before its turn and read again in it, so files another import kept
+  meanwhile count, and one from a place on the site the model keeps a file from already, renamed since or not, is left
+  out. A site that lists a model's files apart from
+  its profiles hands them to `kit.downloadListedFiles`: the design as the model's, a mesh judged over all of it (loose
+  files before zips, a repair as an import), with no mesh what it stands on too, and the rest offered, a zip that gives
+  the model nothing kept whole. A restore downloads the model again, then on a site whose profiles bring files
+  (`SITE_FILES_FROM_PROFILES`) each of its other profiles until every place it asks for is offered at that very place;
+  one that won't come ends the asking, what the site said stopping a run of many as a refusal of a file does, and one
+  it no longer lists is passed over. Pinned by `tests/providers/contract.ts` ("each of a model's profiles", "a profile
+  added to a model", "keeps none of them", "keeps none another import filled", "renamed since"),
+  `tests/providers/crealitycloud.contract.test.ts` ("another model file and a script", "ahead of a G-code", "a G-code
+  alone", "nothing to print", "untagged was its plate", "a later profile the site turns down"),
+  `tests/makeronlineImport.test.ts` ("a G-code alone"), `tests/siteZip.test.ts` ("gives a repair its G-codes") and
+  `tests/providers/voxelshare.contract.test.ts` ("lists beside its design", "a CAD file alone", "judges the mesh").
+- **Each import keeps a site's other files, or none.** An import's "Include supporting files" switch
+  (`include_supporting_files` on `POST /import`, `/import/links`, the list and profile routes and MCP `import_model`;
+  a queued job stores it, and each model of a list or profiles job runs with it) set to false keeps none, each listed
+  as `off`. Left out (an older Grab, a sync, a link with no dialog), the admin's limit decides, which caps them either
+  way (`siteFilesLimitOf`). The design's own files, its scripts and a CAD file it stands on, come whatever it says. A
+  MakerWorld print profile's 3MF carries none of the design's other files: its import asks for the design's raw-files
+  zip, one of the account's daily downloads, only when it keeps site files and the design's file list names one
+  (`makerworldSiteFileList`: not a script, a sliced file or a mesh), or the scripts' zip comes anyway, which is the
+  same zip; a CAPTCHA on that ask starts no cooloff. The zip's meshes and sliced files are left out, the profile being
+  the model's print, and a zip of documents alone is offered too. What the list names that the zip wasn't fetched for
+  is listed as left out, and why. Through Grab it asks only when the request carries the switch. A Grab learns from
+  `/api/health`'s `import_supporting_files` that the instance takes it: then its panels show the switch, it sends the
+  last choice with every import (on until one is made), and a MakerWorld design goes with its whole file list,
+  trimmed to names, types and folders, where that fits. An older instance gets neither. A profile added to a
+  model asks for none, and a restore downloads the raw files, never a profile. Pinned by `tests/siteZip.test.ts` ("the
+  import's switch off", "a MakerWorld print profile's import", "sliced files to the profile", "documents alone"), `tests/providers/cults3d.contract.test.ts` ("the import's switch off"), `tests/importQueueRoutes.test.ts`
+  ("Include supporting files switch"), `tests/mcp.test.ts` ("Include supporting files switch") and
+  `tests/makerworldParametricSource.test.ts` ("a Grab import's site files", "resolveMakerworldSiteFilesUrl", "without
+  starting the cooloff", "a new Grab's list in its folders"), and in Grab by `background/importJobs.test.ts` ("the
+  Include supporting files switch"), `content/panels/single.test.ts` ("the Include supporting files switch") and
+  `providers/makerworld/pageData.test.ts` ("keeps a site's other files").
+- **A site whose files only Grab gets keeps its extras through Grab, and never waits on them.** MakerOnline's import has
+  the session an import keeps a site's other files with (`importCustom`). Its plan asks for the model's extras
+  (`isMakeronlineExtra`: with print profiles every file but the script, without them what makes nothing on its own)
+  only when the request carries the switch, on, while the admin's limit isn't Off, marked `extra`; for a model the
+  library has, only those of its kept site files that are gone. Grab signs them after the model's own files, with no
+  puzzle, within 15 s each and 60 s in all, up to the first it can't get, and an import never fails on one: what it
+  didn't sign is listed as `fetch`, or `off` with the switch off. A model waiting for Grab keeps the switch it was
+  queued with (`GrabImport.includeSupportingFiles`), which wins over Grab's own; MakerWorld's puzzle-waiting imports
+  too. A restore of them (`SITE_FILES_RESTORE` "grab") parks the model for Grab under a print profile it has, marked
+  `GrabImport.siteFilesOnly`, answering `waiting`: the visit adds no plate, even a profile its plan picked in place of
+  one gone from the site, and a model deleted since isn't imported again (`restore_model_gone`, the entry dropped).
+  Whatever Grab then brings of a model the library has, extras and files of its own on MakerOnline's hosts, fills
+  those of its kept site files that are gone (`restoreOfferedSiteFiles`), after its plates, and counts as no import.
+  A restore of the library's parks each such model, said once per site. An extra's link off MakerOnline's hosts is
+  never fetched. Pinned by `tests/providers/makeronline.contract.test.ts` ("the model's
+  extras (Q11)"), `tests/makeronlineApi.test.ts` ("asks a Grab that signs extras", "only for the extras named"),
+  `tests/makeronlineImport.test.ts` ("MakerOnline's extras (Q11)"), `tests/makerworldGrabHandover.test.ts` ("by the
+  Include supporting files switch of the import the CAPTCHA stopped"), and in Grab by
+  `providers/makeronline/background.test.ts` and `providers/makeronline/signInPage.test.ts` ("within time limits").
+- **A clean-up of supporting files deletes what its dry run showed.** Free up space's "Supporting files"
+  (`services/supportingCleanup.ts`) deletes `SUPPORTING` files whose kind and format (`formatOfStored`) the admin both
+  listed, and while "only kept from imports" is on only those with an `importedFrom`: never a plate, the prepared print
+  or `LICENSE.txt`, and never the last script or CAD file of a model with no plates, which keeps the first
+  `standAloneFiles` gives when the filter takes them all. The dry run (`POST /api/admin/storage/cleanup/supporting`)
+  carries a fingerprint of the files it would take; the start plans again, is refused (409 `supporting_changed`) when
+  that differs, and hands the plan it checked to the run, which reads each model again in a turn of its lane and
+  deletes the planned files that still match in one journalled removal (`deleteSupportingFilesIn`, Journal 5), or none
+  of them, counted as failed: so nothing the admin wasn't shown goes. It's for
+  admins, runs only when asked (no kind is picked at first), tells each owner but the admin what went and logs the
+  filter with what it planned. Pinned by `tests/supportingCleanup.test.ts`.
+- **An admin acts on anyone's supporting file as its owner would.** The storage browser's delete, restore and remove
+  entry (`services/storageFileActions.ts`) take a `SUPPORTING` file only, never a plate, the prepared print, the licence
+  or a picture, and run the owner's own `deleteSupportingFile`, `restoreMissingSiteFiles` and
+  `removeMissingSupportingFiles` for them: the same lane, journal and refusals (a plate-less model's last stand-alone
+  file stays; an entry is removed only while its file is missing). Each is logged, and the owner, if it isn't the
+  admin, is told of each one done. A search checks the disk only for the files it shows, or, asked for missing ones, for each
+  model and supporting file it could match. Pinned by `tests/storageBrowser.test.ts`.
+- **A missing supporting file is marked, and asked for again only by where it was.** A model's supporting file whose
+  file is gone (missing by Fs 1, never one the disk can't answer for) is marked `missing` on the model's files
+  (`services/siteFilesRestore.ts`, at `missing.look`). A restore fetches only missing entries whose `importedFrom` says
+  where they were, from the site that gave them, each stored into its own entry (`refillFileRowIn`), which keeps its id,
+  name and folder, at its place or, where a folder or a link that leads nowhere took that, beside it, which is left as
+  it is: a site that lists its files is asked for those alone (`SourcedImport.listSiteFiles`), and a zip site's zip is
+  downloaded again, the model files it brings let go (`SITE_FILES_RESTORE` says which), within the admin's limit less
+  what the model keeps of its site's files. A file is matched to its entry by that place, or else by the only one on
+  offer that differs from it by top folders alone, as a zip whose own files share more or fewer of them now loses
+  another number (`placesAsked`), and that place near no other asked for; two entries at one place leave it missing. Of
+  the files a site offers at one place, only the first is ever kept there, even when it's left out, so a restore asks
+  for the one it was (`planSiteFiles`); the same goes for the files a model stands on that a provider downloads as they
+  are (`firstAtEachPlace`). A zip's entry is at the place the zip gives it, where a provider keeps it under a name of
+  its own (QIDI Maker's after the model, PIXUP's without upload numbers, `keptAs`). A model reset to its owner's own forgets its files' places, so no source linked
+  later fills them. A CAD file a design with no mesh or laser file brought, from its zip or as its site lists it (K3),
+  is the model's own while the model has no mesh or laser plate: it comes back whatever the limit and doesn't count
+  against it, as at its import, however the site offers it now (`SiteFilesSession`'s `own`); beside a model's 3D files
+  it counts against the limit like the rest, even when the zip brings it as a model file (`reserve`, which counts it
+  among `SITE_FILES_MAX_COUNT` as well), whichever way its site offers it. One restore of a model runs at a time (a
+  second answers 409), and nothing it took out of the zip is left behind. A removal drops only missing entries, stops
+  before it drops any when the disk can't answer for one (Fs 1), and keeps what a model with no plates stands on when
+  all of that is gone, which is the library repair's. The missing-files scan counts the missing supporting files of
+  models that still stand, apart from the broken ones (`missingFilesService.ts`, `supporting`): those a listing site
+  can give back, those a zip site gave (restored from their model's page, as that downloads the zip again) and those
+  that can't come back, a site's file past the admin's limit among them, as a restore wouldn't ask for it
+  (`siteFilesAskable`, which the restore and the model page's Restore offer read too: `supportingStateOf`); they never
+  open the missing-files prompt. The library repair restores the first kind model by model (`restore`, from a listing
+  site only), pausing between models as a reimport does and stopping on a rate limit, a download limit, a sign-in or a
+  block, a file the site turns away for coming too often and a sign-in its link signer turns down included (`blocked`,
+  `refused`), and removes the entries of the last (`remove`). A repair keeps the entry of a file a site gave whose
+  file is gone, for a restore to fill, and drops the owner's own (`replaceModelPlates`); a model with no plates from a
+  site that restores is repaired through the restore: a CAD file alone it stands on comes back by the restore, which
+  fails the repair when it brings back none it stands on, with no download after it; with a script, the script comes
+  by a download and the rest by the restore after it. What a repair's restore hears that would stop a run stops it,
+  the model counted repaired. On a site whose files come only with Grab (MakerOnline), the CAD files a reimport brings
+  go back into their entries (`refillCadEntries`), never as plates, and a gallery missing pictures comes back as a
+  repair's does (`bringGalleryBack`). Whatever puts a model's files back forgets the library's last scan of its missing
+  files (`forgetMissingFilesScan`), those back before a failure included. Pinned by
+  `tests/siteFilesRestore.test.ts` ("a CAD file a listing site offered", "reset to the owner's own", "the admin's limit
+  wouldn't let back"),
+  `tests/siteZip.test.ts` ("gives a repair those plates", "gives back what it held", "the model's own CAD file", "charges a CAD file beside", "has a
+  mesh in it now", "share fewer top folders now", "beside a folder that took its place", "two of the zip's entries",
+  "leaves nothing", "one model at a time"), `tests/siteFiles.test.ts` ("the places a restore asks for", "counts a file
+  kept some other way"), `tests/missingFiles.test.ts` ("supporting files gone from models that still stand"),
+  `tests/repairKeeps.test.ts` ("for a restore to fill"), `tests/providers/makeronline.contract.test.ts` ("puts the CAD
+  file"), `tests/providers/qidimaker.contract.test.ts` ("named after the model too"),
+  `tests/providers/pixup3d.contract.test.ts` ("without the upload numbers"), `tests/providers/printables.contract.test.ts` ("the library's
+  missing site files in one run", "only a CAD file", "coming too often", "turns the sign-in down",
+  "turns its other files away"), `tests/providers/thingiverse.contract.test.ts` ("a script and a
+  CAD file") and each zip or listing site's contract test (`expectSiteFilesRestored`).
 - **Fs 1: only a missing file counts as missing.** Whether a plate's or a `PrintFile`'s file is there is asked through
   the file door (`modelFiles/storageFs.ts`): `fileState` answers file, missing or not-a-file, `openStored` opens one.
   Only ENOENT and ENOTDIR mean missing, and a folder isn't a file; nor, to a move, a rename or a role change, is a link, looked at
@@ -48,7 +228,7 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   operation before it removes or records anything, save in the repair's sweep, which runs once the plates are in: there
   the row whose look failed stays, and the rest go on. It holds for downloads and the zip, copies, Send to, MCP's
   `get_model_file`, partners' downloads, Migrate's export, publishing to a site, free paths, moves, a rename's look at the files it will move, the
-  storage browser, the missing-files scan and the repair. A plate with a `sourcePath` is read there only. It doesn't hold yet for pictures and the files made
+  storage browser, the missing-files scan, removing missing entries and the repair. A plate with a `sourcePath` is read there only. It doesn't hold yet for pictures and the files made
   from a model's files, an upload's temporary files, the prune, a profile plate's size before it's matched and a new
   plate's recorded size: `tests/modelFiles/door.test.ts` lists every `existsSync` left with the step that removes it, and
   fails on a new one, and on a door call site no test fails. Pinned by `tests/modelFiles/door.*.test.ts`,
@@ -56,8 +236,9 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
 - **Fs 2: a download serves the file it opened.** A model's file is opened first; its row is read again by id, and the
   open handle is served only while the row still names that path (`utils/sendStored.ts`), else the answer is 404. Not its
   size: a file may be edited in place, and its row keeps the size it was saved with. It covers plates, supporting files,
-  the prepared print, the zip, Send to's link and upload, MCP's `get_model_file` and partners' downloads; copies still
-  read by path. A system that can't reopen a handle by a path (no `/proc/self/fd` or `/dev/fd`: a backend run natively
+  the prepared print, the zip, Send to's link and upload, MCP's `get_model_file`, partners' downloads and the storage
+  browser's (`GET /api/admin/storage/file`, by path: a plate's or file's row, else a picture in a pictures folder its
+  model still keeps); copies still read by path. A system that can't reopen a handle by a path (no `/proc/self/fd` or `/dev/fd`: a backend run natively
   on Windows) reads the file by its path just after the row check instead. Pinned by `tests/modelFiles/serveByHandle.test.ts` and `tests/modelFiles/door.zip.test.ts`.
 - **One delete.** Every way a model goes runs `removeModel` (`modelFiles/removeModel.ts`): the owner's delete, an
   admin's, the discard of a model that couldn't be made, and an account's tool models. It looks at the model's files
@@ -97,6 +278,17 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   and file agreeing, for the same request again to finish.
   Pinned by
   `tests/modelFileEdits.test.ts`, `tests/mcp.test.ts` and `tests/apiToken.test.ts` (the `set_model_file_role` grant).
+- **A model stands on its plates, or with none on a script or CAD file (D4-A).** Which of a model's files it stands on
+  is `standAloneFiles` (`modelFiles/standAlone.ts`): its plates, else its supporting scripts, then its CAD files, by
+  folder and name, the first being its `primary_file`. A new model is refused (400 `nothing_stands_alone`) only when none
+  of its files would stand on its own, and a model with no plates keeps the last one (409 `last_stand_alone_file`)
+  against a removal or a rename that makes it something else. The missing-files scan, Repair and an import's check of
+  what's gone count only what it stands on. A repair of a model with no plates keeps the rows it stands on: a script the
+  source gives back is stored into its row in one operation (`refillFileRowIn`), the rest of them go only once a file it
+  stands on is there, and the repair fails (500 `script_not_kept`) while none is, so no failure, the database's
+  included, leaves it standing on nothing, which the scan would pass over. A library copy and a partner's copy carry
+  it, its files listed with what it stands on first. Pinned by `tests/standAlone.test.ts` and the intake cells for
+  shape 6.
 - **A tool's plate owns no file.** A plate with a `sourcePath` reads the tool's file there and only there; nothing places,
   moves or removes a file at its `storagePath`. Pinned by the tool cases in `tests/modelFiles/door.services.test.ts` and
   `removeModel.test.ts`.
@@ -186,6 +378,10 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   under a 5 s lock timeout: one row changed, what it placed is taken back and what it moved put back; none, the status
   says what to finish; a timeout is unknown, answered 503. An unknown outcome, or an undo that failed, is settled at the
   start of the model's next turn, before its writer reads a row (Lane 8; a settlement that can't finish answers 503).
+  An operation that stops on a failure before its commit ends with `throw await abandon(op, err)`: its own error once
+  what it placed or moved is taken back, else 503 `still_settling`, never the error over a file still in place.
+  Pinned by "an operation abandoned after a failure" in `tests/modelFiles/journal.test.ts`, which also refuses an
+  `abort` followed by a `throw` anywhere in `src`.
 - **Journal 5 and 8: removals after the commit, by identity.** What an operation removes (a removed plate, supporting
   file, prepared print or licence file, a deleted model's files, a replaced prepared print, the original of a move
   across disks) goes after the commit, only while it's still the file journalled (size, nanosecond mtime and inode; one
@@ -208,7 +404,11 @@ This code is being rebuilt in small pull requests (the supporting-files rebuild)
   `file_changed`) when the original's change time moved as it was read, as a writer that puts its bytes and modified
   time back still moves it (`tests/modelFiles/journalMoves.test.ts`).
 - **Journal 6: a repeated key replays.** An operation's `clientKey` answers a repeat with what the first did once it
-  committed, 409 while it's still under way here, and runs again after an abort.
+  committed, 409 while it's still under way here, and runs again after an abort. What a keyed create of one's own files
+  adds after it (`createUploadedModel`'s photos, in the gallery or kept as files) goes under keys of its own, so a
+  repeat adds what the first didn't, and nothing twice: a photo the first kept as a file stays one. A keyed create whose
+  model was deleted since makes it again, and what went in under those keys was the old one's: the new one gets it all
+  (`tests/modelFiles/journalCreate.test.ts`).
 - **Journal 7 and 9.** The staged file, the destination folder and a move's source folder are synced before the commit; a settled operation
   without a key is deleted once it's finished, a keyed one after 7 days.
 - **Settled at start-up.** Before the server listens, `reconcileAtBoot` settles other boots' RUNNING operations (what
@@ -238,7 +438,10 @@ picture it picks inside its turn. It holds for plates and supporting files added
 check of a shared copy are made after it. A role change reads a sliced file's facts before its turn and makes a new
 plate's thumbnail after it; the model's print facts, read from its first plate when that changes, are read in it, as a
 plate's removal reads them. Those added inside
-another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it. A new model's
+another writer's turn (an upload into a model, an import's profile plates, a repair) are staged in it; a supporting
+file's check of a shared copy is made once that turn has ended (`lane.afterCommit`), and a sliced plate's picture is
+read then too, as `assertNoLane` in `extractSlicerThumbnail` makes sure (pinned in
+`tests/files/slicerPicture.test.ts`). A new model's
 files are staged, shared and read before its turn too. Known exceptions elsewhere: a copy's source turn sets its files
 aside by clone, or by copy where the disk can't clone; a repair's turn places the downloaded files. `assertNoLane` already stops downloads (`import/download.ts`),
 requests to partners (`federationFetch`) and worker starts (previews, adapting, 3MF checks, Studio) in a turn: it throws
@@ -289,7 +492,8 @@ regression or a bug in what it does, is a finding as usual.
   published out to a site use the system's temp folder.
 - **Repair** (`modelFilesReplace.ts`) replaces the model's plates. It looks at every file of the model first, in one
   turn, so a disk error stops it with nothing removed. After the swap it drops only the rows whose files
-  are gone, in a second turn where a row whose look fails stays and is logged. The prepared print stays when its file is
+  are gone, save a supporting file a site gave, kept for a restore to fill, in a second turn where a row whose look
+  fails stays and is logged. The prepared print stays when its file is
   there, and `LICENSE.txt` is written again.
 - **Prepared print.** A sliced file saved without a role takes the model's prepared slot only while it's empty, so of
   several the first is the print and the rest supporting files. One saved with the `PREPARED` role given (a copy of a
@@ -342,8 +546,8 @@ never at a live instance's. It's run at each phase end of a storage change.
 folder, files added to a model, a site's page, links, zip links, repairs and copies, each fed the same shapes of files
 (model files, documents, a script, CAD sources, sliced files, pictures, zips, a glTF scene, a licence, system files).
 `cases.test.ts` runs each cell through its real way in and checks all of what it made: every model, each file's role
-and folder, the photos, and what was refused or left out. The browser's own planning of folder uploads, picks and zips
-is in `frontend/src/utils/uploadTree.test.ts`.
+and folder, the photos, and what was refused or left out. The web app's ways (`web-folders`, `web-files`,
+`upload-zip`) send what `useUploadImport` sends: the server's plan, then its requests.
 
 - **A pull request that changes how files become models** writes its cells' new `today` in the same pull request and
   takes its step off their `changes`. `INTAKE_RECORD=<file>` writes what every cell makes, to look over before it goes
@@ -359,10 +563,10 @@ Each review round goes in this order, with one push for the whole round:
 
 1. Push every fix.
 2. Reply on every thread, declined ones too, naming the commit or the reason, then resolve it. Past 100 threads, page
-   through them. CodeRabbit doesn't answer thread replies (`chat.auto_reply` is off), so none of this starts a review.
+   through them.
 3. Post one pull-request comment answering the findings that are only in the review's body.
-4. Comment `@coderabbitai review`. Pushes aren't reviewed on their own (`auto_incremental_review` is off), and rounds are
-   at least 30 minutes apart, since CodeRabbit allows 2 reviews an hour.
+4. CodeRabbit reviews the push on its own. The retry bot asks again for one its rate limit refused (2 reviews an hour),
+   and for a `full review` when a review had nothing to say.
 
 The review checks each fix in the new diff, so a case a fix missed comes back as an ordinary finding of that round.
 Mention `@coderabbitai` only to ask it something.
@@ -370,10 +574,11 @@ Mention `@coderabbitai` only to ask it something.
 - **Nitpicks only** means the latest review raises no comment labelled Critical, Major or Minor. Trivial and nitpick
   items never block: fix them if it's cheap, otherwise answer them.
 - **Merging:**
-  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review` once. Fix its findings in
-    incremental rounds; there's never a second full review.
+  - Once an incremental review is nitpicks only, ask for `@coderabbitai full review`. Fix its findings in incremental
+    rounds, and when those are nitpicks only, ask for another full review.
+  - A pull request always finishes with a full review: merge only when the latest review is a full review of the head,
+    it's nitpicks only, and every check is green.
   - Before merging, list every thread. Answer each one whose last comment is CodeRabbit's and newer than ours.
-  - Merge when a later review is nitpicks only and every check is green.
 - **A Minor class that's declined** goes into the list below, with the test that pins it, so it doesn't come back from
   the next review's body.
 

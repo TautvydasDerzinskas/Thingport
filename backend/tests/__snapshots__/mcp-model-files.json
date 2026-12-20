@@ -2,7 +2,7 @@
   {
     "name": "search_models",
     "title": "Search models",
-    "description": "Search the library by words in a model's title, tags, creator or description. Also returns matching collections and tags. Start here to find a model by what it is. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "description": "Search the library by words in a model's title, tags, creator or description. Also returns matching collections and tags. Start here to find a model by what it is. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
     "inputs": {
       "query": "Words to look for, e.g. 'benchy' or 'cable clip'.",
       "limit": "How many models to return, up to 25."
@@ -11,7 +11,7 @@
   {
     "name": "list_models",
     "title": "List models",
-    "description": "List models, optionally filtered by tags, category, collection, author or what their licence allows, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them.",
+    "description": "List models, optionally filtered by tags, category, collection, author, what their licence allows or whether they were printed, newest first unless sorted otherwise. Filters combine: a model must match every one given. A model's file_count counts its plates (the 3D files), supporting_file_count the files kept beside them; primary_file is its first plate, or for a model with no plates the script or CAD file it stands on.",
     "inputs": {
       "query": "Only models matching these words, as in search_models.",
       "tags": "Only models that have every one of these tags.",
@@ -19,7 +19,8 @@
       "collection_id": "Only models in this collection (an id from list_collections, or 'favorites' or 'history').",
       "author_id": "Only models by this author (an id from a model's author), or 'self' for the user's own.",
       "license_allows": "Only models whose licence allows every one of these: share (pass the files on unchanged), remix (change it), commercial (commercial use, selling prints included). A model with no known licence never matches.",
-      "sort": "newest (default), popular (most viewed), downloads (most printed), relevance (needs query), or name (A–Z).",
+      "printed": "true: only models the user recorded a print of; false: only those never printed. Left out, both.",
+      "sort": "newest (default), popular (most viewed), relevance (needs query) or name (A–Z).",
       "sort_direction": "Defaults to ascending for name, descending otherwise.",
       "limit": "How many to return, up to 50.",
       "offset": "How many to skip, for the next page."
@@ -28,7 +29,7 @@
   {
     "name": "get_model",
     "title": "Get a model",
-    "description": "Everything about one model: its description, files, tags, category, author, collections, where it was imported from, its pages on other sites, and how often it was viewed and printed. files are its plates (the 3D files); supporting_files are the files kept beside them (instructions, scripts, pictures and the like). Each has content_kind, what the file is (mesh, laser, sliced, cad, script, picture, document, archive and so on); list_model_files gives their ids and links. A file that is one of the print profiles the model was imported with carries `print_profile`: its name, whether the designer or the community made it, the printer, settings, print time in minutes, filament in grams, and its build plates. `license` is its licence as its source lists it or its owner picked: its id (SPDX where there is one), name, link, what it allows of share (pass the files on unchanged), remix and commercial, whether it asks for credit or for remixes under the same licence, and any terms the site or creator added; null when nothing says. Change it with edit_model. `site_links` are its pages on other sites beside the one it was imported from, oldest first: the site's id, the page's link, and whether its owner added it (`owner`) or Thingport published the model there (`publish`).",
+    "description": "Everything about one model: its description, files, tags, category, author, collections, where it was imported from, its pages on other sites, and how often it was viewed and printed. files are its plates (the 3D files); supporting_files are the files kept beside them (instructions, scripts, pictures and the like). Each has content_kind, what the file is (mesh, laser, sliced, cad, script, picture, document, archive and so on); list_model_files gives their ids and links. A file that is one of the print profiles the model was imported with carries `print_profile`: its name, whether the designer or the community made it, the printer, settings, print time in minutes, filament in grams, and its build plates. Any other 3MF a slicer saved its printer, settings or slice in carries one too, read from the file, with no name or maker; time and grams only when it was sliced before it was saved. `license` is its licence as its source lists it or its owner picked: its id (SPDX where there is one), name, link, what it allows of share (pass the files on unchanged), remix and commercial, whether it asks for credit or for remixes under the same licence, and any terms the site or creator added; null when nothing says. Change it with edit_model. `site_links` are its pages on other sites beside the one it was imported from, oldest first: the site's id, the page's link, and whether its owner added it (`owner`) or Thingport published the model there (`publish`).",
     "inputs": {
       "id": "The model's id, from search_models or list_models."
     }
@@ -63,7 +64,7 @@
   {
     "name": "remove_model_file",
     "title": "Remove a model file",
-    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed. Only remove what the user asked to.",
+    "description": "Delete one of a model's files for good: a plate, a supporting file or its sliced print, by its id from list_model_files. A model's only plate can't be removed unless a script or CAD file stays beside it, nor the last script or CAD file of a model with no plates. Only remove what the user asked to.",
     "inputs": {
       "model_id": "The model's id.",
       "file_id": "The file's id, from list_model_files."

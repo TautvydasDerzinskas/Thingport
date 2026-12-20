@@ -14,14 +14,16 @@ import { useModelRepair } from "./ModelRepairContext";
 
 const MINI_TILE = 40;
 
-/** Shown while a repair of the models whose files are gone runs; how it went arrives as a notification. The
- *  fetching one borrows the import animation, since that is what it does; deleting has its own. */
+/** Shown while a repair of the models whose files are gone runs, or a run over missing supporting files; how it went
+ *  arrives as a notification. The fetching ones borrow the import animation, since that is what they do; deleting
+ *  and removing have their own. */
 export default function ModelRepairProgressBar() {
   const { t } = useTranslation("app");
   const { run, running, cancel } = useModelRepair();
   const [stopping, setStopping] = useState(false);
-  const deleting = run?.action === "delete";
-  const strings = deleting ? "modelRepairProgress.delete" : "modelRepairProgress.reimport";
+  const action = run?.action ?? "reimport";
+  const deleting = action === "delete" || action === "remove";
+  const strings = `modelRepairProgress.${action}`;
   // A light touch on a long wait: the title changes every few seconds while the run goes.
   const phrase = useRotatingPhrase(`${strings}.phrases`, running);
 

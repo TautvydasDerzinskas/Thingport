@@ -11,7 +11,6 @@
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { HttpError } from "../../utils/fileUtils";
-import { joinFolders } from "../../utils/fileFolder";
 import type { NewPlateInput } from "../../services/printCreation";
 import type {
   ImportKit,
@@ -25,7 +24,9 @@ import { MANIFESTS, regionalId } from "../index.generated";
 import { detailsOf } from "../details";
 import {
   VoxelshareAuthError,
+  type VoxelshareModelFile,
   type VoxelshareModelResolution,
+  fetchVoxelshareModelFiles,
   fetchVoxelshareLikes,
   fetchVoxelshareTrending,
   isVoxelshareFileHost,
@@ -66,27 +67,18 @@ async function downloadProfile(
   return { ...inputs[0], sourceInstanceId: profileId };
 }
 
-/** The model's own files, which only a model without print profiles needs, each in the folder the designer put it in.
- *  Those kept zipped one by one are unpacked. One that doesn't download fails the import, rather than leave the model
- *  in the library without it, looking whole. */
-async function downloadModelFiles(resolved: VoxelshareModelResolution, kit: ImportKit): Promise<NewPlateInput[]> {
-  const inputs: NewPlateInput[] = [];
-  try {
-    for (const file of resolved.files) {
-      if (!kit.isImportableFile(file.name) && !/\.zip$/i.test(file.name)) continue;
-      // Null when it didn't download at all, as against a zip with nothing in it worth importing.
-      const downloaded = await kit.downloadSignedFile(file, isVoxelshareFileHost, BLOCKED);
-      if (downloaded === null) throw new HttpError(502, FILE_FAILED);
-      for (const input of downloaded) {
-        input.folder = joinFolders(file.folder, input.folder);
-        inputs.push(input);
-      }
-    }
-  } catch (err) {
-    await Promise.all(inputs.map((input) => fs.rm(input.tempFilePath!, { force: true }).catch(() => undefined)));
-    throw err;
-  }
-  return inputs;
+/** The files a model lists that aren't its design (its guides and pictures), offered as its other files beside a
+ *  profile; a model with profiles has its list read for them, which an import goes on without when it can't be read.
+ *  Those kept zipped come only with the model's own files, as the zip path opens them. */
+async function offerListed(resolved: VoxelshareModelResolution, kit: ImportKit): Promise<void> {
+  const files = resolved.files.length
+    ? resolved.files
+    : await fetchVoxelshareModelFiles(resolved.modelId).catch(() => [] as VoxelshareModelFile[]);
+  kit.offerFiles(
+    files
+      .filter((file) => !kit.isImportableFile(file.name) && !/\.zip$/i.test(file.name))
+      .map((file) => ({ name: file.name, url: file.url, folder: file.folder, size: file.size })),
+  );
 }
 
 /** A model is one print, and each print profile, a Flashforge slicer's project, its 3MF on a plate of its own, tagged
@@ -101,7 +93,12 @@ export const voxelshareImport: SourcedImport<null, VoxelshareModelResolution> = 
   async downloadModel(_target, resolved, _auth, requested, kit) {
     const [profileId] = selectVoxelshareProfiles(resolved, "url", requested);
     const profile = profileId ? await downloadProfile(resolved, profileId, kit) : null;
-    return profile ? [profile] : downloadModelFiles(resolved, kit);
+    if (!profile) {
+      // Each in the folder the designer put it in; those kept zipped one by one are unpacked.
+      return kit.downloadListedFiles(resolved.files, isVoxelshareFileHost, { blocked: BLOCKED, failed: FILE_FAILED });
+    }
+    await offerListed(resolved, kit);
+    return [profile];
   },
   profiles: {
     download: (_target, resolved, profileId, _auth, kit) => downloadProfile(resolved!, profileId, kit),

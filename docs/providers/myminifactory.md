@@ -18,6 +18,11 @@ an API key an admin sets once; each user's own sign-in adds the models they boug
 - With your own session, the **paid models you bought**, and free ones whose files only download when signed in, from
   your MyMiniFactory library. Where MyMiniFactory has unpacked a model's archives, Thingport fetches just the model
   files from them, so RAR archives and very large zips are no problem.
+- What its archives or library hold beside the model files -- instructions, renders, parts no slicer takes -- as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model). An archive of a CAD file and no mesh is
+  a model with no plates, standing on it; one with nothing a model can be made of, only a PDF say, says so rather than
+  asking you to sign in. Getting a lost file back downloads the model again.
 - A paid model you haven't bought can't be imported, and a collection's paid models are left out of its sync.
 
 ## Setup: the API key

@@ -70,6 +70,7 @@ function toQueueJobFields(raw: RawQueueJob) {
     sync_waiting: raw.sync_waiting === true,
     failure_reason: textOrNull(raw.failure_reason) ?? textOrNull(raw.error_message),
     grab_waiting: numberOr0(raw.grab_waiting),
+    skipped_count: numberOr0(raw.skipped_count),
     outcome: raw.outcome ?? null,
     link_title: textOrNull(raw.link_title),
   };

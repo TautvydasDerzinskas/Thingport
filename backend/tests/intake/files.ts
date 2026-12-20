@@ -34,6 +34,8 @@ export async function contentOf(name: string, seed: string): Promise<Buffer> {
   // By what the name says it is: a trailing space doesn't change what the file holds.
   const base = name.split("/").pop()!.trim().toLowerCase();
   const id = `${seed}/${name}`;
+  // A picture no one can open: named like one, holding none.
+  if (base.startsWith("broken.")) return Buffer.from(`${id}: not a picture\n`);
   if (base.endsWith(".gcode.3mf")) return slicedThreeMf(id);
   const ext = base.includes(".") ? base.slice(base.lastIndexOf(".")) : "";
   switch (ext) {

@@ -85,7 +85,7 @@ function CollectionDetail({
   const { sortMode, direction, setSortMode, setDirection } = usePrintSort();
 
   const filters = useModelFilters();
-  const { generative, hiddenProviders, licenseAllows, licensed } = filters;
+  const { generative, hiddenProviders, licenseAllows, licensed, printed } = filters;
   const sources = useLibrarySources(null);
 
   const goBack = () => navigate("/models/collections");
@@ -174,6 +174,7 @@ function CollectionDetail({
             hide_providers: hiddenProviders,
             license_allows: licenseAllows,
             licensed: licensed || undefined,
+            printed,
             order_by: sortMode,
             order_direction: direction,
             limit: background ? keepLoaded(PAGE_SIZE, kept ?? offset) : PAGE_SIZE,
@@ -202,7 +203,17 @@ function CollectionDetail({
       setMoreFailed(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collectionId, sortMode, direction, generative, hiddenProviders, licenseAllows, licensed, finishedVersion]);
+  }, [
+    collectionId,
+    sortMode,
+    direction,
+    generative,
+    hiddenProviders,
+    licenseAllows,
+    licensed,
+    printed,
+    finishedVersion,
+  ]);
 
   const loadMore = async () => {
     if (loading || loadingMore || !hasMore || !collectionId) return;
@@ -215,6 +226,7 @@ function CollectionDetail({
         hide_providers: hiddenProviders,
         license_allows: licenseAllows,
         licensed: licensed || undefined,
+        printed,
         order_by: sortMode,
         order_direction: direction,
         limit: PAGE_SIZE,

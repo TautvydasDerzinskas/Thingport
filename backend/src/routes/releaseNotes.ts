@@ -5,6 +5,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { HttpError } from "../utils/fileUtils";
 import { parseBody } from "../utils/validate";
 import { LOCAL_FILES_PATH, getReleaseNotes, localReleaseNotesDir } from "../services/releaseNotesService";
+import { getSetupNotice } from "../services/systemNotificationService";
 
 const router = Router();
 
@@ -28,7 +29,9 @@ router.get(
     const { version, since, frontend } = parseBody(querySchema, req.query);
     const notes = await getReleaseNotes({ version, since, frontendVersion: frontend });
     if (!notes) throw new HttpError(404, "This instance's version is unknown");
-    res.json(notes);
+    // For admins, who can act on it, as each release's notes remind them (WhatsNewDialog).
+    const setup_notice = req.userRole === "ADMIN" && !req.viaApiToken ? await getSetupNotice() : null;
+    res.json({ ...notes, setup_notice });
   }),
 );
 

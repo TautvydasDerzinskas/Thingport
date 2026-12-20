@@ -1,10 +1,33 @@
+import fs from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { STORAGE } from "../../src/config";
 import { prisma } from "../../src/db";
 import { getCrealitycloudConnection, setUserCrealitycloudSession } from "../../src/providers/crealitycloud/session";
 import { fetchListing } from "../../src/services/collectionSyncRunner";
 import { checkImportStatus } from "../../src/services/importService";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
-import { binary, json, loadFixture, stl, threeMf, type FetchHandler, expectStatus, assertThat } from "./support";
+import { restoreMissingSiteFiles } from "../../src/services/siteFilesRestore";
+import { HttpError } from "../../src/utils/fileUtils";
+import {
+  describeProfileExtras,
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
+import {
+  binary,
+  json,
+  loadFixture,
+  stl,
+  threeMf,
+  type FetchHandler,
+  expectStatus,
+  assertThat,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
+  zip,
+} from "./support";
 
 vi.mock("node:dns/promises", () => ({
   default: {
@@ -30,10 +53,43 @@ const API = "/api/cxy";
 
 type Variant = { profiles?: "none"; model?: "missing"; files?: "missing" };
 
+const GCODE = Buffer.from("; sliced for the K1\nG28\nG1 X10 Y10\n");
+
+/** What the other profile's file is, by scenario, where it isn't its 3MF. */
+const PROFILE_EXT: Record<string, string> = {
+  "profile-extras": ".zip",
+  "profile-plates": ".zip",
+  "gcode-zip": ".zip",
+  "empty-profile": ".zip",
+  "gcode-profile": ".gcode",
+  "sliced-zip": ".zip",
+};
+
+/** The other profile's zip: its 3MF and SITE_EXTRAS; "profile-plates" with another model file and a script beside them;
+ *  "gcode-zip" a G-code and a README; "empty-profile" the README alone; "sliced-zip" a G-code before a sliced 3MF. */
+async function profileZip(scenario: string, name: string): Promise<Record<string, Buffer>> {
+  if (scenario === "gcode-zip") return { "Fine.gcode": GCODE, "README.md": SITE_EXTRAS["README.md"] };
+  if (scenario === "empty-profile") return { "README.md": SITE_EXTRAS["README.md"] };
+  if (scenario === "sliced-zip") return { "Fine.gcode": GCODE, "Fine.gcode.3mf": await threeMf(name) };
+  const plates: Record<string, Buffer> = { "Fine.3mf": await threeMf(name) };
+  if (scenario === "profile-plates")
+    Object.assign(plates, { "lid.stl": stl("lid"), "lid.scad": Buffer.from("cube(4);\n") });
+  return { ...plates, ...SITE_EXTRAS };
+}
+
 function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
   return async ({ url, json: body, headers }) => {
     if (url.hostname.endsWith(".aliyuncs.com")) {
       const name = url.pathname.split("/").pop()!;
+      // "profile-extras" signs the other profile's file as a zip, and "bare-extras" the model's first file, each of it
+      // and SITE_EXTRAS.
+      if (name.endsWith(".gcode")) return binary(GCODE);
+      if (name.endsWith(".zip")) {
+        if (name === "fidget.zip") {
+          return binary(await zip(`crealitycloud:${name}`, { "fidget.stl": stl(name), ...SITE_EXTRAS }));
+        }
+        return binary(await zip(`crealitycloud:${scenario}:${name}`, await profileZip(scenario, name)));
+      }
       return binary(name.endsWith(".stl") ? stl(name) : await threeMf(name));
     }
     if (!url.pathname.startsWith(API)) return undefined;
@@ -51,15 +107,26 @@ function handlerFor(scenario: string, variant: Variant = {}): FetchHandler {
         return json(loadFixture("crealitycloud", variant.profiles === "none" ? "no-profiles" : "profiles"));
       case "/v3/model/3mfDownload": {
         assertThat(signedIn, "a profile's file is signed for the signed-in user");
-        if (scenario === "rejected") return json(loadFixture("crealitycloud", "invalid-token"));
-        return json(
-          JSON.parse(JSON.stringify(loadFixture("crealitycloud", "profile-download")).replace("{id}", body.id)),
-        );
+        // "other-refused": the site turns the other profile's download down alone.
+        if (scenario === "rejected" || (scenario === "other-refused" && body.id === OTHER_PROFILE)) {
+          return json(loadFixture("crealitycloud", "invalid-token"));
+        }
+        const signed = JSON.stringify(loadFixture("crealitycloud", "profile-download")).replace("{id}", body.id);
+        const ext = body.id === OTHER_PROFILE ? PROFILE_EXT[scenario] : undefined;
+        return json(JSON.parse(ext ? signed.replace(".3mf", ext) : signed));
       }
       case "/v3/model/memberDownload":
         assertThat(signedIn, "the model's files are signed for the signed-in user");
         if (scenario === "rejected") return json(loadFixture("crealitycloud", "invalid-token"));
-        return json(loadFixture("crealitycloud", variant.files === "missing" ? "model-missing" : "model-files"));
+        if (variant.files === "missing") return json(loadFixture("crealitycloud", "model-missing"));
+        return json(
+          JSON.parse(
+            JSON.stringify(loadFixture("crealitycloud", "model-files")).replace(
+              "models/fidget.stl",
+              scenario === "bare-extras" ? "models/fidget.zip" : "models/fidget.stl",
+            ),
+          ),
+        );
       case "/v2/thematic/detail":
         return json(loadFixture("crealitycloud", scenario === "gone" ? "model-missing" : "collection-info"));
       case "/v3/collection/listCollFolderModel":
@@ -120,7 +187,111 @@ const spec: ProviderContractSpec = {
 
 const ctx = describeProviderContract(spec);
 
+describeProfileExtras(ctx);
+
 describe("Creality Cloud specifics", () => {
+  const otherProfile = `${MODEL_URL}#profileId-${OTHER_PROFILE}`;
+  const platesOf = async (printId: string) =>
+    (await prisma.plate.findMany({ where: { printId }, orderBy: { position: "asc" } })).map((plate) => [
+      plate.sourceInstanceId,
+      plate.filename.split(".").pop(),
+    ]);
+
+  it("keeps what a profile's zip holds beside its plate, another model file and a script too, on a new import", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-plates");
+    const res = await ctx.importUrl(otherProfile);
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
+    // The script too: the profile takes only its plate.
+    expect(await keptSiteFiles(print.id)).toEqual([
+      ...SITE_EXTRAS_KEPT,
+      { filename: "lid.scad", folder: null, role: "SUPPORTING", importedFrom: "lid.scad" },
+      { filename: "lid.stl", folder: null, role: "SUPPORTING", importedFrom: "lid.stl" },
+    ]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("imports a profile of a G-code alone, or a zip of one, with the G-code for its plate", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("gcode-profile");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [lone] = await ctx.prints();
+    expect(await platesOf(lone.id)).toEqual([[OTHER_PROFILE, "gcode"]]);
+    await prisma.print.delete({ where: { id: lone.id } });
+
+    ctx.stub("gcode-zip");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [zipped] = await ctx.prints();
+    expect(await platesOf(zipped.id)).toEqual([[OTHER_PROFILE, "gcode"]]);
+    expect((await keptSiteFiles(zipped.id)).map((row) => row.filename)).toEqual(["README.md"]);
+  });
+
+  it("takes a profile's sliced 3MF for its plate, ahead of a G-code before it in its zip", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("sliced-zip");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [print] = await ctx.prints();
+    expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
+    expect((await keptSiteFiles(print.id)).map((row) => row.filename)).toEqual(["Fine.gcode"]);
+  });
+
+  it("keeps a profile's other files when a plate the model had untagged was its plate, and is tagged with it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-extras");
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const [print] = await ctx.prints();
+    // The profile's plate as an upload of the same file would be, untagged, and none of its other files kept.
+    await prisma.plate.updateMany({ where: { printId: print.id }, data: { sourceInstanceId: null } });
+    for (const row of await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } })) {
+      fs.rmSync(join(STORAGE, row.storagePath));
+      await prisma.printFile.delete({ where: { id: row.id } });
+    }
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    expect(await platesOf(print.id)).toEqual([[OTHER_PROFILE, "3mf"]]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+  });
+
+  it("stops a restore at a later profile the site turns down, keeping what the site said for a run of many", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("profile-extras");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expectStatus(await ctx.importUrl(otherProfile), 200);
+    const kept = await prisma.printFile.findMany({ where: { printId: print.id, importedFrom: { not: null } } });
+    expect(kept).toHaveLength(SITE_EXTRAS_KEPT.length);
+    for (const row of kept) fs.rmSync(join(STORAGE, row.storagePath));
+    ctx.stub("other-refused");
+    const outcome = await restoreMissingSiteFiles(ctx.userId, print.id);
+    expect(outcome.restored).toEqual([]);
+    expect(outcome.left.map((file) => [file.name, file.reason]).toSorted()).toEqual(
+      SITE_EXTRAS_KEPT.map((file) => [file.importedFrom, "fetch"]).toSorted(),
+    );
+    expect(outcome.refused).toBeInstanceOf(HttpError);
+  });
+
+  it("turns down a profile with nothing to print in it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("empty-profile");
+    const res = await ctx.importUrl(otherProfile);
+    expect(res.status).toBe(400);
+    expect(await ctx.prints()).toHaveLength(0);
+  });
+
+  it("keeps what a model without profiles zips beside its files, and gives it back", async () => {
+    await spec.connect(ctx.userId);
+    ctx.install(handlerFor("bare-extras", { profiles: "none" }));
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    const plates = await prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
+    expect(plates.map((plate) => plate.filename)).toEqual(["fidget.stl", "fidget base.stl"]);
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
   // importService.ts importCrealitycloudModel: "A link by id is kept under the model's alias, the id the site's own links
   // have."
   describe("alias re-key", () => {

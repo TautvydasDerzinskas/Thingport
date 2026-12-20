@@ -47,6 +47,8 @@ import { MakerworldAuthError } from "../providers/makerworld/api";
 import { downloadImportToTemp, importPrintFromUrl, type ImportRequestBody } from "./importService";
 import { upsertAuthorFromImport } from "./authorService";
 import { extractZipEntriesToPrints } from "./zipService";
+import type { PlanMode } from "../intake/plan";
+import { withoutArchiveExtension } from "../utils/archiveReader";
 import { createLog } from "./auditLog";
 import { CLOUDFLARE_BLOCKED_CODE } from "./flaresolverr";
 import { PROVIDER_DISABLED_CODE } from "./providerSettingsService";
@@ -59,7 +61,8 @@ import { isJunk } from "../files/names";
 const log = createLogger("import");
 const syncLog = createLogger("sync");
 
-type ZipImportJobBody = ImportRequestBody & { entries: string[] };
+/** `mode` absent: a job stored before modes, which made a model of each entry, and still does (D4-F). */
+type ZipImportJobBody = ImportRequestBody & { entries: string[]; mode?: PlanMode };
 export type ProfilesImportJobBody = ImportRequestBody & { scope: Exclude<ProfileScope, "url"> };
 
 // Why a design failed, so a batch reads as one clear cause instead of "N failed". Once a CAPTCHA
@@ -156,8 +159,16 @@ export async function importProfileUrlsSequentially(
   userId: string,
   profileUrls: string[],
   body: ImportRequestBody,
-  onProgress?: (totals: ProfileImportTotals) => void,
-  shouldStop?: () => Promise<boolean>,
+  {
+    onProgress,
+    shouldStop,
+    jobId,
+  }: {
+    onProgress?: (totals: ProfileImportTotals) => void;
+    shouldStop?: () => Promise<boolean>;
+    /** The job it runs in, whose list each model's left-out files join. */
+    jobId?: string;
+  } = {},
 ): Promise<ProfileImportTotals> {
   const totals: ProfileImportTotals = {
     processed: 0,
@@ -178,11 +189,12 @@ export async function importProfileUrlsSequentially(
       totals.failed++;
     } else {
       try {
-        const result = await importPrintFromUrl(userId, profileUrl, {
-          ...body,
-          url: profileUrl,
-          makerworldPaceMs: IMPORT_MAKERWORLD_CALL_DELAY_MS,
-        });
+        const result = await importPrintFromUrl(
+          userId,
+          profileUrl,
+          { ...body, url: profileUrl, makerworldPaceMs: IMPORT_MAKERWORLD_CALL_DELAY_MS },
+          { jobId },
+        );
         totals.printId = result.print.id;
         if (result.alreadyImported) totals.alreadyInLibrary++;
         else totals.imported++;
@@ -214,19 +226,17 @@ async function runProfilesImportJob(
     await updateJob(jobId, { total: urls.length, sourceLabel: title });
     log.info(`${provider} profiles job started`, { job: jobId, url: body.url, profiles: urls.length });
     const progress = jobProgress(jobId);
-    const totals = await importProfileUrlsSequentially(
-      userId,
-      urls,
-      body,
-      (t) =>
+    const totals = await importProfileUrlsSequentially(userId, urls, body, {
+      onProgress: (t) =>
         progress.write({
           processed: t.processed,
           imported: t.imported,
           alreadyInLibrary: t.alreadyInLibrary,
           failedCount: t.failed,
         }),
-      () => jobTakenFromRunner(jobId),
-    );
+      shouldStop: () => jobTakenFromRunner(jobId),
+      jobId,
+    });
     await progress.settled();
     if (totals.stopped) {
       log.info(`${provider} profiles job stopped`, { job: jobId, processed: totals.processed });
@@ -323,9 +333,10 @@ export async function runListImportJob(
         notes: body.notes ?? null,
         tags: body.tags ?? [],
         category_id: body.category_id ?? null,
+        include_supporting_files: body.include_supporting_files,
       };
       try {
-        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody);
+        const { print, alreadyImported } = await importPrintFromUrl(userId, modelUrl, itemBody, { jobId });
         successPrintIds.push(print.id);
         if (alreadyImported) alreadyInLibrary++;
         else imported++;
@@ -437,11 +448,12 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     // A job stored before requests dropped junk can still list it.
     const entries = body.entries.filter((entry) => !isJunk(entry));
 
-    await updateJob(jobId, { sourceLabel: filename, total: entries.length });
+    await updateJob(jobId, { sourceLabel: filename });
     log.info("zip job started", { job: jobId, file: filename, entries: entries.length });
 
     const author = await upsertAuthorFromImport(meta.author);
     const progress = jobProgress(jobId);
+    let planned = 0;
     const { prints, failed } = await extractZipEntriesToPrints(
       userId,
       tempPath,
@@ -456,8 +468,11 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
         previewImageUrl: meta.previewImageUrl,
         galleryImages: meta.galleryImages,
         jobId,
+        mode: body.mode,
+        zipName: withoutArchiveExtension(filename),
       },
       (processed, total, imported, failedSoFar) => {
+        planned = total;
         progress.write({ processed, total, imported, failedCount: failedSoFar });
       },
     );
@@ -467,7 +482,7 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     await updateJob(jobId, {
       status: "DONE",
       errorMessage: null,
-      processed: entries.length,
+      processed: planned,
       imported: prints.length,
       failedCount: failed.length,
       resultPrintId: prints.length === 1 ? prints[0].id : null,
@@ -479,11 +494,11 @@ export async function runZipImportJob(jobId: string, userId: string, body: ZipIm
     });
 
     const bodyParts: string[] = [];
-    if (failed.length) bodyParts.push(`${failed.length} failed`);
+    if (failed.length) bodyParts.push(`${failed.length} ${failed.length === 1 ? "file" : "files"} not imported`);
     await noteFailureSummary(jobId, bodyParts);
     await createNotification(userId, {
       type: "import",
-      title: `Imported ${prints.length} of ${entries.length} models from ${filename}`,
+      title: `Imported ${prints.length} of ${planned} models from ${filename}`,
       body: bodyParts.length ? `${bodyParts.join(", ")}.` : null,
       externalUrl: body.url,
       internalPath: null,
@@ -504,6 +519,8 @@ export type QueuedLinkOptions = {
   collection_id?: string | null;
   scope?: ProfileScope;
   title?: string | null;
+  /** The import's "Include supporting files" switch (Q11) as Grab's panel had it; absent, the job's body decides. */
+  include_supporting_files?: boolean;
 };
 
 export function parseQueuedLinkOptions(payload: unknown): QueuedLinkOptions {
@@ -513,6 +530,9 @@ export function parseQueuedLinkOptions(payload: unknown): QueuedLinkOptions {
     collection_id: typeof p.collection_id === "string" && p.collection_id ? p.collection_id : null,
     scope: p.scope === "designer" || p.scope === "all" || p.scope === "url" ? p.scope : undefined,
     title: typeof p.title === "string" && p.title ? p.title : null,
+    ...(typeof p.include_supporting_files === "boolean"
+      ? { include_supporting_files: p.include_supporting_files }
+      : {}),
   };
 }
 
@@ -589,6 +609,7 @@ async function importOneLink(
   userId: string,
   url: string,
   body: LinksImportJobBody,
+  jobId: string,
 ): Promise<ProfileImportTotals & { profiles: boolean; outcome: ImportOutcome }> {
   const provider = detectProvider(url);
   const profileUrls = provider && profileUrlsOf(provider);
@@ -596,11 +617,11 @@ async function importOneLink(
     const { urls } = await profileUrls(url, body.scope, body);
     // None for a model without profiles, which imports as a plain link: its own files.
     if (urls.length) {
-      const totals = await importProfileUrlsSequentially(userId, urls, { ...body, url });
+      const totals = await importProfileUrlsSequentially(userId, urls, { ...body, url }, { jobId });
       return { ...totals, profiles: true, outcome: totals.imported ? "created" : "already_imported" };
     }
   }
-  const result = await importPrintFromUrl(userId, url, { ...body, url });
+  const result = await importPrintFromUrl(userId, url, { ...body, url }, { jobId });
   return {
     processed: 1,
     imported: result.alreadyImported ? 0 : 1,
@@ -729,7 +750,13 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
         return;
       }
       const options = parseQueuedLinkOptions(item.payload);
-      const itemBody: LinksImportJobBody = options.scope ? { ...body, scope: options.scope } : body;
+      const itemBody: LinksImportJobBody = {
+        ...body,
+        ...(options.scope ? { scope: options.scope } : {}),
+        ...(options.include_supporting_files === undefined
+          ? {}
+          : { include_supporting_files: options.include_supporting_files }),
+      };
       const itemProvider = detectProvider(item.url);
       // A sync gives way to an import from the same provider and hands the lane on, its links waiting for a later look.
       // A person's pause, just made, stays a pause.
@@ -749,6 +776,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
           categoryId: body.category_id,
           tags: body.tags,
           notes: body.notes,
+          includeSupportingFiles: itemBody.include_supporting_files ?? null,
         });
         waitingForGrab++;
         await updateJobItem(item.id, { status: "DONE", errorMessage: null }).catch(() => undefined);
@@ -777,7 +805,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
         }
         try {
           // Under the link's key: a restart after its model was saved finds it saved (Journal 6).
-          const result = await withImportKey(`item:${item.id}`, () => importOneLink(userId, item.url, itemBody));
+          const result = await withImportKey(`item:${item.id}`, () => importOneLink(userId, item.url, itemBody, jobId));
           outcome = result.outcome;
           // A link is one model however many of its profiles came in.
           if (result.imported && result.printId) newPrintIds.push(result.printId);
@@ -893,6 +921,7 @@ async function runLinks(jobId: string, userId: string, body: LinksImportJobBody)
                 categoryId: body.category_id,
                 tags: body.tags,
                 notes: body.notes,
+                includeSupportingFiles: itemBody.include_supporting_files ?? null,
               })
               .then(
                 () => true,

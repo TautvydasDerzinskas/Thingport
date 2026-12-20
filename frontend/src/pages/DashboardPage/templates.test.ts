@@ -5,7 +5,9 @@ import {
   type DashboardPreset,
   addWidget,
   detachWidget,
+  dragLayout,
   duplicateTemplate,
+  emptyTemplate,
   firstFit,
   instanceCount,
   removeWidget,
@@ -283,12 +285,67 @@ describe("nudgeLayout", () => {
     expect(at(nudgeLayout(stack, "a", -1, 0, false, 12, min), "a").x).toBe(0);
   });
 
+  it("swaps with a panel of the same size beside it", () => {
+    const row: DashboardGridItem[] = [
+      { i: "a", x: 0, y: 0, w: 4, h: 3 },
+      { i: "b", x: 4, y: 0, w: 4, h: 3 },
+    ];
+    const moved = nudgeLayout(row, "a", 1, 0, false, 12, min);
+    expect(at(moved, "a")).toMatchObject({ x: 4, y: 0 });
+    expect(at(moved, "b")).toMatchObject({ x: 0, y: 0 });
+  });
+
   it("resizes within the minimum and pushes what's below down", () => {
     const taller = nudgeLayout(stack, "a", 0, 1, true, 12, min);
     expect(at(taller, "a").h).toBe(3);
     expect(at(taller, "b").y).toBe(3);
     expect(at(nudgeLayout(stack, "a", -1, 0, true, 12, { minW: 4, minH: 1 }), "a").w).toBe(4);
     expectNoOverlap(taller);
+  });
+});
+
+describe("dragLayout", () => {
+  const start: DashboardGridItem[] = [
+    { i: "a", x: 0, y: 0, w: 4, h: 3 },
+    { i: "b", x: 4, y: 0, w: 4, h: 3 },
+    { i: "c", x: 8, y: 0, w: 4, h: 4 },
+    { i: "d", x: 0, y: 4, w: 12, h: 2 },
+  ];
+  const at = (layout: readonly DashboardGridItem[], id: string) => layout.find((item) => item.i === id)!;
+
+  it("swaps a panel with one of its size once it covers half of it", () => {
+    for (const x of [4, 2, 6]) {
+      const moved = dragLayout(start, "a", x, 0, 12);
+      expect(at(moved, "a")).toMatchObject({ x: 4, y: 0 });
+      expect(at(moved, "b")).toMatchObject({ x: 0, y: 0 });
+      expect(at(moved, "c")).toMatchObject({ x: 8, y: 0 });
+      expect(at(moved, "d")).toMatchObject({ x: 0, y: 4 });
+    }
+  });
+
+  it("stays where it was over less than half, rather than pushing that panel down", () => {
+    const moved = dragLayout(start, "a", 1, 0, 12);
+    for (const item of start) expect(at(moved, item.i)).toMatchObject({ x: item.x, y: item.y });
+  });
+
+  it("pushes down a panel of another size, which goes back once the drag moves on", () => {
+    const moved = dragLayout(start, "b", 8, 0, 12);
+    expect(at(moved, "b")).toMatchObject({ x: 8, y: 0 });
+    expect(at(moved, "c").y).toBeGreaterThanOrEqual(3);
+    expectNoOverlap([...moved]);
+    const back = dragLayout(start, "b", 4, 0, 12);
+    for (const item of start) expect(at(back, item.i)).toMatchObject({ x: item.x, y: item.y });
+  });
+
+  it("swaps panels of the same height on a phone", () => {
+    const column: DashboardGridItem[] = [
+      { i: "a", x: 0, y: 0, w: 1, h: 3 },
+      { i: "b", x: 0, y: 3, w: 1, h: 3 },
+    ];
+    expect(at(dragLayout(column, "a", 0, 1, 1), "a").y).toBe(0);
+    const swapped = dragLayout(column, "a", 0, 2, 1);
+    expect(at(swapped, "a").y).toBe(3);
+    expect(at(swapped, "b").y).toBe(0);
   });
 });
 
@@ -369,14 +426,37 @@ describe("firstFit", () => {
     expect(firstFit(items, 4, 2, 12)).toEqual({ x: 4, y: 0 });
     expect(firstFit(items, 12, 2, 12)).toEqual({ x: 0, y: 4 });
   });
+});
 
-  it("puts a panel added to a preset in its first gap rather than at the bottom", () => {
+describe("addWidget", () => {
+  const cellOf = (template: DashboardTemplate, widget: string, breakpoint: "lg" | "md" | "sm" = "lg") =>
+    resolveLayout(template, breakpoint).find((cell) => cell.i === panelOf(template, widget).id)!;
+
+  it("puts a new panel on top, moving down only what's under it", () => {
     const template = addWidget(preset("minimal"), "rss");
-    const lg = resolveLayout(template, "lg");
-    const rss = lg.find((cell) => cell.i === panelOf(template, "rss").id)!;
-    // Minimal ends at row 7; nothing above has room for a 4-by-5 panel, so it starts there, on the left.
-    expect(rss).toMatchObject({ x: 0, y: 7 });
-    expectNoOverlap(lg);
+    expect(cellOf(template, "rss")).toMatchObject({ x: 0, y: 0, w: 4, h: 5 });
+    // Under the new 4-by-5 panel: down by its height.
+    expect(cellOf(template, "clock")).toMatchObject({ x: 0, y: 5 });
+    expect(cellOf(template, "recentlyAdded")).toMatchObject({ x: 0, y: 7 });
+    // Beside it: where they were.
+    expect(cellOf(template, "modelCount")).toMatchObject({ x: 4, y: 0 });
+    expect(cellOf(template, "topViewed")).toMatchObject({ x: 6, y: 2 });
+    expectNoOverlap(resolveLayout(template, "lg"));
+  });
+
+  it("puts it on top in a layout arranged for a narrower screen too", () => {
+    let template = preset("minimal");
+    template = setLayout(template, "sm", resolveLayout(template, "sm"));
+    template = addWidget(template, "rss");
+    expect(cellOf(template, "rss", "sm")).toMatchObject({ x: 0, y: 0 });
+    expect(cellOf(template, "clock", "sm").y).toBe(5);
+    expectNoOverlap(resolveLayout(template, "sm"));
+  });
+
+  it("puts it on top of a template started empty", () => {
+    const template = addWidget(addWidget(emptyTemplate("Mine"), "clock"), "rss");
+    expect(cellOf(template, "rss")).toMatchObject({ x: 0, y: 0 });
+    expect(cellOf(template, "clock")).toMatchObject({ x: 0, y: 5 });
   });
 });
 

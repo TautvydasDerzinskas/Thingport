@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { cloneLayout, moveElement, verticalCompactor } from "react-grid-layout/core";
+import { cloneLayout, moveElement, verticalCompactor, type Layout, type LayoutItem } from "react-grid-layout/core";
 import type {
   DashboardBreakpoint,
   DashboardConfig,
@@ -138,6 +138,22 @@ export function nudgeLayout(
     return compact(resized, cols);
   }
   const x = Math.max(0, Math.min(cols - item.w, item.x + dx));
+  // A step sideways onto a panel of the same size in the same row swaps the two, as dragging one onto it does.
+  const twin =
+    dx !== 0 &&
+    items.find(
+      (cell) =>
+        cell.i !== id &&
+        cell.y === item.y &&
+        cell.w === item.w &&
+        cell.h === item.h &&
+        cell.x < x + item.w &&
+        x < cell.x + cell.w,
+    );
+  if (twin) {
+    [item.x, twin.x] = [twin.x, item.x];
+    return compact(items, cols);
+  }
   // A step of one row only overlaps the neighbour, and the compactor floats things straight back. So a step jumps
   // past the neighbour in that direction, which swaps the two.
   let y = item.y;
@@ -150,6 +166,32 @@ export function nudgeLayout(
     y = previous ? previous.y : Math.max(0, item.y - 1);
   }
   return compact(moveElement(items, item, x, Math.max(0, y), true, false, "vertical", cols), cols);
+}
+
+const overlapArea = (a: { x: number; y: number; w: number; h: number }, b: LayoutItem) =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * Where the panels go while panel `id` is dragged to cell x, y. Over a panel of its own size, once it covers half of
+ * it, the two swap places; short of that it stays where it was, so that panel isn't pushed down only to jump back.
+ * Anywhere else it pushes what it lands on down. Worked out from `start`, the layout when the drag began, so a panel
+ * moved aside on the way goes back once the dragged one moves on.
+ */
+export function dragLayout(start: Layout, id: string, x: number, y: number, cols: number): Layout {
+  const items = cloneLayout(start);
+  const dragged = items.find((item) => item.i === id);
+  if (!dragged) return verticalCompactor.compact(items, cols);
+  const over = { x, y, w: dragged.w, h: dragged.h };
+  const covered = items
+    .filter((item) => item.i !== id && overlapArea(over, item) > 0)
+    .toSorted((a, b) => overlapArea(over, b) - overlapArea(over, a))[0];
+  if (covered && covered.w === dragged.w && covered.h === dragged.h) {
+    if (overlapArea(over, covered) * 2 >= covered.w * covered.h)
+      [dragged.x, dragged.y, covered.x, covered.y] = [covered.x, covered.y, dragged.x, dragged.y];
+    return verticalCompactor.compact(items, cols);
+  }
+  return verticalCompactor.compact(moveElement(items, dragged, x, y, true, false, "vertical", cols), cols);
 }
 
 /** Every widget the template shows, in any panel, however many copies of it. */
@@ -210,8 +252,8 @@ export function firstFit(items: DashboardGridItem[], w: number, h: number, cols:
 }
 
 /**
- * A widget in a panel of its own, in the first free spot it fits in each layout: a gap if there's one, else below. A
- * widget already shown is added again only if it may repeat, as a new copy with its own options.
+ * A widget in a panel of its own, on top of each layout. A widget already shown is added again only if it may repeat,
+ * as a new copy with its own options.
  */
 export function addWidget(
   template: DashboardTemplate,
@@ -226,8 +268,9 @@ export function addWidget(
   return placeInstance(template, instance, panelId);
 }
 
-/** An instance in a new panel of its own, in the first free spot of each saved layout. It's the widget's usual size,
- *  or with `sizeOf`, the size that panel is in each layout, as a tab taken out of a tabbed panel keeps. */
+/** An instance in a new panel of its own, in each saved layout: at the widget's usual size in the top left corner,
+ *  moving what's under it down; or with `sizeOf`, the size that panel is there, as a tab taken out of a tabbed panel
+ *  keeps, in the first gap it fits. */
 function placeInstance(
   template: DashboardTemplate,
   instance: WidgetInstanceId,
@@ -235,13 +278,18 @@ function placeInstance(
   sizeOf?: string,
 ): DashboardTemplate {
   const panel: DashboardPanel = { id: panelId, widgets: [instance] };
+  // Without a saved wide layout, as on a new empty template, a panel no layout places goes below the rest.
+  const saved = template.layouts.lg ? template.layouts : { ...template.layouts, lg: resolveLayout(template, "lg") };
   const layouts: DashboardTemplate["layouts"] = {};
-  for (const [breakpoint, items] of Object.entries(template.layouts) as [DashboardBreakpoint, DashboardGridItem[]][]) {
+  for (const [breakpoint, items] of Object.entries(saved) as [DashboardBreakpoint, DashboardGridItem[]][]) {
     const cols = colsOf(breakpoint);
     const wide = defaultItem(panel, 0);
     const parent = sizeOf ? items.find((cell) => cell.i === sizeOf) : undefined;
     const item = parent ? { ...wide, w: parent.w, h: parent.h } : cols === 12 ? wide : fitLayout([wide], cols)[0];
-    layouts[breakpoint] = [...items, { ...item, ...firstFit(items, item.w, item.h, cols) }];
+    layouts[breakpoint] = sizeOf
+      ? [...items, { ...item, ...firstFit(items, item.w, item.h, cols) }]
+      : // Everything moves down by the panel's height, then back up where it fits beside it.
+        compact([{ ...item, x: 0, y: 0 }, ...items.map((cell) => ({ ...cell, y: cell.y + item.h }))], cols);
   }
   return { ...template, panels: [...template.panels, panel], layouts };
 }

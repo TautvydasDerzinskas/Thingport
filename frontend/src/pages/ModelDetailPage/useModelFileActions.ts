@@ -5,12 +5,16 @@ import {
   FilesRefusedError,
   outcomeUnknown,
   PlateSetChangedError,
+  PrintApiError,
   printsApi,
   type AddedFileResult,
   type ContentKind,
   type ModelFileRole,
   type Print,
+  type SiteFilesRestore,
 } from "../../api/prints";
+import type { SkipReason } from "../../api/imports";
+import { isProviderId, MANIFESTS } from "../../providers/index.generated";
 import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import { newLocalId } from "../../utils/localId";
@@ -21,6 +25,7 @@ type Target = { id: string; name: string };
 export function addedToastText(
   results: AddedFileResult[],
   t: (key: string, options?: Record<string, unknown>) => string,
+  platesAfter: number,
 ): { message: string; severity: "success" | "warning" | "error"; undoPlate: Target | null } {
   const added = results.filter((result) => result.ok);
   const failed = results.filter((result) => !result.ok);
@@ -48,9 +53,44 @@ export function addedToastText(
   return {
     message: parts.join(". "),
     severity: failed.length === 0 ? "success" : added.length ? "warning" : "error",
-    // Undo only where it can't be mistaken for one of several.
-    undoPlate: results.length === 1 ? undoPlate : null,
+    // Undo only where it can't be mistaken for one of several, and not for the model's only plate, which stays one.
+    undoPlate: results.length === 1 && platesAfter > 1 ? undoPlate : null,
   };
+}
+
+const REASON_KEY: Record<SkipReason, string> = {
+  kind: "kind",
+  off: "off",
+  limit: "limit",
+  "same-name": "sameName",
+  gallery: "gallery",
+  fetch: "fetch",
+};
+
+/** The toast after a restore of missing files: how many came back, or that they wait for Thingport Grab's next visit to
+ *  `site`, and which didn't, grouped by why. */
+export function restoredToastText(
+  answer: { restored: readonly string[]; left: readonly { name: string; reason: SkipReason }[]; waiting?: boolean },
+  t: (key: string, options?: Record<string, unknown>) => string,
+  site: string | null = null,
+): { message: string; severity: "success" | "info" | "warning" | "error" } {
+  const parts: string[] = [];
+  if (answer.waiting) parts.push(t("models:supporting.restoreWaiting", { site: site ?? "" }));
+  if (answer.restored.length) parts.push(t("models:supporting.restored", { count: answer.restored.length }));
+  const byReason = new Map<SkipReason, string[]>();
+  for (const file of answer.left) byReason.set(file.reason, [...(byReason.get(file.reason) ?? []), file.name]);
+  for (const [reason, names] of byReason) {
+    parts.push(
+      t("models:supporting.notRestored", {
+        names: names.join(", "),
+        reason: t(`app:importQueue.skipped.reason.${REASON_KEY[reason]}`),
+      }),
+    );
+  }
+  if (!parts.length) return { message: t("models:supporting.nothingToRestore"), severity: "success" };
+  const severity =
+    answer.left.length === 0 ? "success" : answer.restored.length || answer.waiting ? "warning" : "error";
+  return { message: parts.join(". "), severity: answer.waiting && severity === "success" ? "info" : severity };
 }
 
 /** The model as a saved change left it: the server's answer, or read again when the answer couldn't carry it. */
@@ -92,12 +132,19 @@ export async function sendPlateOrder(
   }
 }
 
+/** A refused change that may be saved all the same: its names are, though a file didn't move (`rename_unfinished`), or
+ *  its outcome is still being settled (`still_settling`). */
+export function maybeSaved(error: unknown): boolean {
+  return error instanceof PrintApiError && (error.code === "rename_unfinished" || error.code === "still_settling");
+}
+
 const PLATE_KINDS: ReadonlySet<ContentKind> = new Set(["mesh", "laser", "sliced"]);
 
 /** Whether a supporting file can move to the model files, as the server takes one: a mesh, laser or sliced file, or
- *  an F3D, the one CAD file that can be a plate, and never junk ("._part.f3d"). */
+ *  an F3D, the one CAD file that can be a plate, and never junk ("._part.f3d") or a .gltf, which needs the files it
+ *  names and is packed into a GLB only as it arrives. */
 export function canBePlate(file: { kind?: ContentKind | null; name: string }): boolean {
-  if (file.kind === "junk") return false;
+  if (file.kind === "junk" || file.name.toLowerCase().endsWith(".gltf")) return false;
   return (!!file.kind && PLATE_KINDS.has(file.kind)) || file.name.toLowerCase().endsWith(".f3d");
 }
 
@@ -268,14 +315,26 @@ export function eachOutcomeKnown(results: readonly AddedFileResult[]): boolean {
   return !results.some((one) => !one.ok && outcomeUnknown(one));
 }
 
+/** A missing file's menu, for its owner: fetching it again where its site can give it, or removing its entry. */
+export function missingActions(
+  actions: Pick<ReturnType<typeof useModelFileActions>, "restoreMissing" | "removeMissing">,
+  item: { key: string; name: string; restore?: SiteFilesRestore },
+): { onRestore?: () => void; onRemove: () => void } {
+  return {
+    onRestore: item.restore ? () => void actions.restoreMissing([item.key]) : undefined,
+    onRemove: () => void actions.removeMissing([item.key], item.name),
+  };
+}
+
 /** What a model's owner does to its files, on the model page and in Edit model: add them (each where its kind says,
  *  or as supporting files), rename one, make it the print, a model file or a supporting file, remove it, or put the
  *  plates in order. Each saves at once and hands the server's model to `onUpdated`. */
 export function useModelFileActions(print: Print, onUpdated: (print: Print) => void, onUnauthorized?: () => void) {
-  const { t } = useTranslation(["models", "common"]);
+  const { t } = useTranslation(["models", "common", "app"]);
   const showToast = useToast();
   const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
+  const [missingBusy, setMissingBusy] = useState<"restore" | "remove" | null>(null);
   const view = useRef({});
   useEffect(() => {
     const mine = view.current;
@@ -292,16 +351,26 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     [onUnauthorized, showToast, t],
   );
 
+  /** After a refusal that may have saved all the same, the model as the server has it now. */
+  const rereadIfSaved = useCallback(
+    async (error: unknown) => {
+      // A read that fails leaves the page as it was, and the refusal is shown either way.
+      if (maybeSaved(error)) await printsApi.get(print.id).then(onUpdated, () => undefined);
+    },
+    [print.id, onUpdated],
+  );
+
   const change = useCallback(
     async (file: Target, role: ModelFileRole, done: string) => {
       try {
         onUpdated(await modelAfter(print.id, await printsApi.changeFile(print.id, file.id, { role })));
         showToast({ message: done });
       } catch (error) {
+        await rereadIfSaved(error);
         failed(error);
       }
     },
-    [print.id, onUpdated, showToast, failed],
+    [print.id, onUpdated, showToast, failed, rereadIfSaved],
   );
 
   const add = useCallback(
@@ -317,9 +386,10 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
           { view: view.current },
         );
         const { results } = answer;
-        onUpdated(await modelAfter(print.id, answer));
+        const after = await modelAfter(print.id, answer);
+        onUpdated(after);
         if (eachOutcomeKnown(results)) settle();
-        const toast = addedToastText(results, t);
+        const toast = addedToastText(results, t, after.plates.length);
         const undo = toast.undoPlate;
         showToast({
           message: toast.message,
@@ -351,10 +421,11 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
         onUpdated(await modelAfter(print.id, await printsApi.changeFile(print.id, file.id, { name })));
       } catch (error) {
         if (error instanceof UnauthorizedError) onUnauthorized?.();
+        await rereadIfSaved(error);
         throw error;
       }
     },
-    [print.id, onUpdated, onUnauthorized],
+    [print.id, onUpdated, onUnauthorized, rereadIfSaved],
   );
 
   const remove = useCallback(
@@ -396,6 +467,68 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
     [confirm, print.id, onUpdated, showToast, t, failed],
   );
 
+  /** Fetches the missing files `fileIds` names, else every one the model's site gave, again from that site. */
+  const restoreMissing = useCallback(
+    async (fileIds?: string[]) => {
+      if (missingBusy) return;
+      setMissingBusy("restore");
+      try {
+        const answer = await printsApi.restoreMissingFiles(print.id, fileIds);
+        // What came back is known even when the model can't be read after it, which is said on its own.
+        const provider = print.source_provider;
+        const site = provider && isProviderId(provider) ? MANIFESTS[provider].name : null;
+        showToast({ ...restoredToastText(answer, t, site), keep: true });
+        await modelAfter(print.id, answer).then(onUpdated, failed);
+      } catch (error) {
+        // A restore the gateway gave up waiting for goes on, so what's back already is shown.
+        if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);
+        failed(error);
+      } finally {
+        setMissingBusy(null);
+      }
+    },
+    [missingBusy, print.id, print.source_provider, onUpdated, showToast, t, failed],
+  );
+
+  /** Removes the entries of the missing files `fileIds` names (one is `name`), else of every missing one, once the
+   *  owner confirms. */
+  const removeMissing = useCallback(
+    async (fileIds?: string[], name?: string) => {
+      if (missingBusy) return;
+      const count = fileIds?.length ?? (print.supporting_files ?? []).filter((file) => file.missing).length;
+      // A model with no plates keeps the entries of what it stands on while all of it is missing.
+      const standing = !print.plates.length;
+      const asked = name
+        ? t("models:supporting.removeMissingOne", { name })
+        : t("models:supporting.removeMissingConfirm", { count });
+      const ok = await confirm({
+        title: t("models:supporting.removeMissingTitle"),
+        message: standing ? `${asked} ${t("models:supporting.removeMissingKeeps")}` : asked,
+        confirmLabel: t("models:supporting.remove"),
+        destructive: true,
+      });
+      if (!ok) return;
+      setMissingBusy("remove");
+      try {
+        const answer = await printsApi.removeMissingFiles(print.id, fileIds);
+        const removed = t("models:supporting.removedMissing", { count: answer.removed.length });
+        const kept = standing ? count - answer.removed.length : 0;
+        showToast({
+          message: kept > 0 ? `${removed}. ${t("models:supporting.keptMissing", { count: kept })}` : removed,
+          keep: true,
+        });
+        await modelAfter(print.id, answer).then(onUpdated, failed);
+      } catch (error) {
+        // A removal whose answer was lost may have gone through, so the entries left are shown.
+        if (!(error instanceof UnauthorizedError)) await printsApi.get(print.id).then(onUpdated, () => undefined);
+        failed(error);
+      } finally {
+        setMissingBusy(null);
+      }
+    },
+    [missingBusy, print.id, print.supporting_files, print.plates, confirm, onUpdated, showToast, t, failed],
+  );
+
   const reorderPlates = useCallback(
     async (plateIds: string[]) => {
       try {
@@ -410,6 +543,9 @@ export function useModelFileActions(print: Print, onUpdated: (print: Print) => v
   return {
     adding,
     add,
+    missingBusy,
+    restoreMissing,
+    removeMissing,
     rename,
     remove,
     removePlate,

@@ -610,7 +610,10 @@ export interface SdkModels {
    */
   relatedText(id: string, fileId: string): Promise<string>;
   /**
-   * Makes a model of the files given, each one a plate, in a collection when one is given.
+   * Makes a model of the files given, in a collection when one is given. Each goes where its kind says: model files
+   * are its plates (with none, its laser and sliced files), a picture goes in its gallery and the rest are kept beside
+   * them. With no plate, a script or CAD file makes a model with no plates; files none of which can make a model on
+   * their own, such as only PDFs or pictures, are refused, named.
    *
    * @param input Its name, description, tags, collection and files.
    * @returns The new model.

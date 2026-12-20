@@ -45,7 +45,7 @@ These read your library, and are on for a new token:
 | Tool                | What it does                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------- |
 | `search_models`     | Finds models by words in their title, tags, creator or description, plus matching collections and tags. |
-| `list_models`       | Lists models by tag, category, collection or author, newest, most viewed or most printed first.         |
+| `list_models`       | Lists models by tag, category, collection, author, licence or whether printed, newest or most viewed.   |
 | `get_model`         | One model's description, plates and supporting files, tags, category, author, collections and sites.    |
 | `list_collections`  | Your collections, model counts and what each syncs with, plus Favourites and Browsing History.          |
 | `get_collection`    | The models in one collection.                                                                           |
@@ -116,8 +116,11 @@ assistant has nowhere to show one. Most imports finish within the call; a long o
 assistant follows it with `get_import_status`.
 
 `upload_model` takes the files and pictures as base64 in the call, up to 24 MB in all, and makes one model of them: the
-3D files (STL, 3MF, STEP, OBJ, glTF) become its plates and anything else a supporting file, the first G-code its
-prepared print (a sliced 3MF is a plate); if none is a 3D file, every file becomes a plate. The model is saved whole or not at all. It shows up in your notifications
+3D files (STL, 3MF, STEP, OBJ, glTF) become its plates, a picture goes in its gallery and anything else is a
+supporting file, the first G-code its prepared print (a sliced 3MF is a plate). With no 3D file, its laser and sliced
+files are the plates; with none of those either, a script or CAD file makes a model with no plates. Files none of which
+can make a model on their own, such as only PDFs or pictures, are refused, named. The model is saved whole or not at
+all. It shows up in your notifications
 and the admin logs as an upload from the app does.
 
 `edit_model` changes only what the call gives, and checks a new title and category before changing anything. Tags are
@@ -159,7 +162,8 @@ to 512 px, so it can look at them, e.g. to pick a cover.
 Every file these tools list has `content_kind`, what the file is: `mesh`, `laser`, `sliced`, `cad`, `script`,
 `picture`, `document`, `archive` and so on, as [file kinds](../features/file-kinds.md) names them. `kind` is apart
 from it: what the file is to its model (`plate`, `supporting` or `prepared`). A model's `file_count` counts its plates,
-and `supporting_file_count` the files kept beside them, which `get_model` lists as `supporting_files`.
+and `supporting_file_count` the files kept beside them, which `get_model` lists as `supporting_files`. Its `primary_file` is
+its first plate, or, for a model with no plates, the script or CAD file it stands on.
 
 `save_tool` needs tools turned on for you, with **Users' own tools** switched on, under **Administration → Tools**;
 `list_tools` says so when they aren't, so the assistant can tell you what to ask an admin for. A tool it saves is yours

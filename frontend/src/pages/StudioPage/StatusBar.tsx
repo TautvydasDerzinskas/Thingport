@@ -12,11 +12,13 @@ import Typography from "@mui/material/Typography";
 import { keyframes } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
+import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import Segmented from "../../components/controls/Segmented";
 import type { Vec3 } from "../../studio/document";
-import type { StudioPanel } from "./StudioToolbar";
+import { PANEL_ICONS, panelColor } from "./panelIcons";
+import type { StudioPanelId } from "./panelLayout";
 import type { BodyStats } from "./StudioViewport";
 import { STUDIO_UNITS, type StudioUnit, type UnitFormat } from "./units";
 
@@ -31,9 +33,10 @@ type Props = {
   selected: readonly string[];
   format: UnitFormat;
   onUnit: (unit: StudioUnit) => void;
-  /** Which side panels show. */
-  panels: Record<StudioPanel, boolean>;
-  onTogglePanel: (panel: StudioPanel) => void;
+  /** The side panels, and which are open. */
+  panels: { id: StudioPanelId; label: string; open: boolean }[];
+  onTogglePanel: (panel: StudioPanelId) => void;
+  onResetLayout: () => void;
   onCheck: () => void;
   onSettings: () => void;
 };
@@ -45,6 +48,7 @@ export default function StatusBar({
   onUnit,
   panels,
   onTogglePanel,
+  onResetLayout,
   onCheck,
   onSettings,
 }: Props) {
@@ -148,19 +152,39 @@ export default function StatusBar({
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
         transformOrigin={{ vertical: "bottom", horizontal: "right" }}
       >
-        {(["features", "properties"] as const).map((panel) => (
-          <MenuItem
-            key={panel}
-            role="menuitemcheckbox"
-            aria-checked={panels[panel]}
-            onClick={() => onTogglePanel(panel)}
-          >
-            <ListItemIcon>{panels[panel] && <CheckRoundedIcon fontSize="small" />}</ListItemIcon>
-            <ListItemText>
-              {t(panel === "properties" ? "studio.panels.rightPanel" : "studio.profiles.title")}
-            </ListItemText>
-          </MenuItem>
-        ))}
+        {panels.map(({ id, label, open }) => {
+          const Icon = PANEL_ICONS[id];
+          return (
+            <MenuItem
+              key={id}
+              role="menuitemcheckbox"
+              aria-checked={open}
+              // Closed first: a panel opening over the view would take a click on it for one away, through the menu.
+              onClick={() => {
+                setPanelMenu(null);
+                onTogglePanel(id);
+              }}
+            >
+              <ListItemIcon>
+                <Icon fontSize="small" sx={(theme) => ({ color: panelColor(theme, id) })} />
+              </ListItemIcon>
+              <ListItemText>{label}</ListItemText>
+              <CheckRoundedIcon fontSize="small" sx={{ ml: 2, visibility: open ? "visible" : "hidden" }} />
+            </MenuItem>
+          );
+        })}
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setPanelMenu(null);
+            onResetLayout();
+          }}
+        >
+          <ListItemIcon>
+            <RestartAltOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t("studio.panels.reset")}</ListItemText>
+        </MenuItem>
       </Menu>
     </Box>
   );

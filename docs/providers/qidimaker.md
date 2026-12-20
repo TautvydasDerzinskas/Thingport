@@ -25,7 +25,10 @@ with Grab. A model is one print:
 - **Without**, it brings the model's own files from the zip QIDI Maker makes of them. The site writes most of these
   zips without the index a zip reader needs -- its own **Download STL/CAD Files** gives the same broken file -- so
   Thingport puts the index back first. The files in it are named only by when they were uploaded, so they're named
-  after the model.
+  after the model. What else the zip holds (a README, a guide) is kept as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model), and a lost one comes back from the
+  model's page, which downloads the zip again. Print profiles bring nothing more, as each repeats the model.
 
 Everything is on QIDI Maker's public file server, so nothing needs a sign-in. The site's own Download first counts the
 download on your account; Thingport doesn't, so a sync's imports stay out of your download history there.

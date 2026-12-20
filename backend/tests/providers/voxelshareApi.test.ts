@@ -81,9 +81,9 @@ describe("VoxelShare metadata", () => {
     expect(originalImage("ftp://example.org/a.png")).toBeNull();
   });
 
-  it("reads a model's own files: one kept zipped on its own named as a zip, a folder's in their folder", () => {
+  it("reads a model's own files: one kept zipped on its own named as a zip, a folder's in their folder, with sizes", () => {
     expect(voxelshareFilesFrom(loadFixture("voxelshare", "files").data.items)).toEqual([
-      { name: "highland.stl.zip", url: expect.stringContaining("0_highland.stl.zip?t="), folder: null },
+      { name: "highland.stl.zip", url: expect.stringContaining("0_highland.stl.zip?t="), folder: null, size: 816872 },
     ]);
     const folder = voxelshareFilesFrom(loadFixture("voxelshare", "files-folder").data.items);
     expect(folder).toHaveLength(5);

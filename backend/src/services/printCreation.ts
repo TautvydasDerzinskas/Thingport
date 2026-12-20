@@ -9,7 +9,7 @@ import { removeModel } from "../modelFiles/removeModel";
 import { STORAGE, PARAMETRIC_SOURCE_EXTS } from "../config";
 import { assertLane, startDetached, withModel, type Lane } from "../modelFiles/lane";
 import {
-  abort,
+  abandon,
   beginOp,
   commit,
   intend,
@@ -20,16 +20,18 @@ import {
   removeWithRows,
   bytesAfter,
   stayed,
+  OperationUnsettledError,
   type Moved,
   type Stamp,
 } from "../modelFiles/journal";
 import { PENDING_STORAGE_PATH } from "../modelFiles/pending";
 import { stagingPath } from "../modelFiles/staging";
 import { newRowId } from "../modelFiles/newId";
+import { canRemove, nothingStandsAlone } from "../modelFiles/standAlone";
 import type { PrintLike } from "../modelFiles/template";
 import { createLogger } from "../logger";
 import { HttpError, guessMimeFromPath, mimeFromContentType } from "../utils/fileUtils";
-import { LEGACY, kindOfStored } from "../files/kinds";
+import { LEGACY, kindOfStored, standAloneOf } from "../files/kinds";
 import {
   isJunk,
   keptFileName,
@@ -51,12 +53,14 @@ import {
   type StorageSite,
 } from "../modelFiles/storageFs";
 import { inspectPreparedPrint, isPreparedPrintFilename, type PreparedMetadata } from "./preparedPrint";
+import { readsProfileFacts } from "./printProfileFile";
 import {
   availableFilename,
   availableModelName,
   availablePlateFilename,
   freePlateFilename,
   ensurePlateThumbnail,
+  extractSlicerThumbnail,
   managedPlatePath,
   newAssetHome,
   plateStoragePaths,
@@ -75,6 +79,7 @@ import {
 import { generateModelPreviewGlb, canRenderModelImage } from "./modelPreviewCache";
 import { generateCardRender } from "./previewImageService";
 import { deleteAdapted3mfs } from "./adapted3mfCache";
+import { printAssetHome } from "./modelAssets";
 import { storePlateFormat } from "./threeMfFormat";
 import { getPreviewMode } from "./settingsService";
 import { reuseMarker, sha256OfRegularFile, shareStoredCopy } from "./fileReuse";
@@ -88,8 +93,10 @@ import {
   assertPreparedStillThere,
   makePreparedPrint,
   managedPrintFilePath,
+  refillFileRowIn,
   saveFileFromTempIn,
   stageSupportingFile,
+  markSharedFileRow,
   type StagedFile,
 } from "./printFileService";
 import { importingQuietly } from "../utils/quietImport";
@@ -121,6 +128,9 @@ export type NewPlateInput = {
   profile?: Prisma.JsonValue | null;
   /** The folder its source kept it in (Plate.folder); untrusted, normalized here. */
   folder?: string | null;
+  /** Where a CAD file a site lists was on it (PrintFile.importedFrom), by its folders there: once a folder every file
+   *  shares is taken off (withoutSharedTop), `folder` no longer says, and a restore asks the site by this. */
+  importedFrom?: string;
 };
 
 /** A file that is a script a model can be generated from, rather than geometry to print. */
@@ -239,6 +249,11 @@ async function thumbnailAndSniff(
     // "on-demand" builds the preview on first view, "disabled" never. After the turn: it can be slow.
     if ((await getPreviewMode()) === "automatic")
       later(lane, "preview", () => generateModelPreviewGlb(plateId, effectivePath));
+  } else if (kindOfStored(filename) === "sliced") {
+    // A G-code's own picture, the one its slicer drew: read and encoded outside any turn (Lane 4), so once the
+    // caller's has ended when it holds one (an upload into a model, a repair).
+    if (lane) lane.afterCommit("slicer thumbnail", () => extractSlicerThumbnail(plateId, effectivePath, filename));
+    else await extractSlicerThumbnail(plateId, effectivePath, filename);
   }
   // Queued behind the GLB, which the model page needs first.
   if (canRenderModelImage(filename) && (await getPreviewMode()) === "automatic") {
@@ -412,8 +427,7 @@ async function createPlateAtPosition(
           candidates.map((candidate) => path.join(STORAGE, candidate)),
         );
       } catch (err) {
-        await abort(op);
-        throw err;
+        throw await abandon(op, err);
       }
       data.storagePath = path.relative(STORAGE, placed);
       // Read through the whole file: on a plate added on its own, after the turn instead (Lane 4).
@@ -432,8 +446,9 @@ async function createPlateAtPosition(
     // Best-effort once the row is in: a picture or format that can't be made is no reason to fail the save, which
     // would leave the plate in the model behind a failed request (and a retry would add it twice).
     if (o.sniff !== "after") await sniffPlate(lane, record, effectivePath);
-    // A print profile's facts are read once its import has settled. Loaded when used: the service reaches this file.
-    if (record.sourceInstanceId) {
+    // A print profile's facts, and any 3MF's, are read once its import has settled. Loaded when used: the service
+    // reaches this file.
+    if (readsProfileFacts(record)) {
       lane.afterCommit("profile fill", async () => {
         const { scheduleProfileFill } = await import("./printProfileService");
         scheduleProfileFill(print.id);
@@ -476,12 +491,14 @@ export async function keepGeneratorScripts(userId: string, printId: string, inpu
   await withModel(printId, "keep-scripts", (lane) => keepGeneratorScriptsIn(lane, userId, printId, inputs));
 }
 
-/** keepGeneratorScripts, in a turn of the model's lane. */
+/** keepGeneratorScripts, in a turn of the model's lane. A script named as one of `into`, rows whose files are gone, is
+ *  stored into that row rather than skipped for the name it holds; one whose outcome went unread throws (503). */
 export async function keepGeneratorScriptsIn(
   lane: Lane,
   userId: string,
   printId: string,
   inputs: NewPlateInput[],
+  { into = [] }: { into?: readonly PrintFile[] } = {},
 ): Promise<void> {
   assertLane(lane, printId);
   if (!inputs.length) return;
@@ -494,6 +511,7 @@ export async function keepGeneratorScriptsIn(
     select: { filename: true, folder: true, storagePath: true },
   });
   const stored = new Set(files.map((file) => keyOf(file.filename, file.folder)));
+  const refill = new Map(into.map((row) => [keyOf(row.filename, row.folder), row]));
   // A plate only reserves its name: a model from before names were read as stored can hold one named as a script,
   // which is then kept numbered beside it, and a later copy is known by its bytes among the copies of it kept.
   const plateNamed = new Set(
@@ -550,6 +568,19 @@ export async function keepGeneratorScriptsIn(
     }
     // Compared as it will be stored, since that is the name a second copy would collide with.
     const key = keyOf(input.filename, input.folder);
+    const row = refill.get(key);
+    if (row) {
+      refill.delete(key);
+      try {
+        await refillFileRowIn(lane, userId, printId, row, input.tempFilePath, "text/plain");
+      } catch (err) {
+        // An outcome still unread leaves the placed file at the row's place, where it would count as stored until the
+        // model's next turn settles it: the caller answers that, rather than taking the file for kept.
+        if (err instanceof OperationUnsettledError) throw err;
+        console.warn(`Couldn't keep the generator script ${input.filename}:`, err);
+      }
+      continue;
+    }
     if (stored.has(key)) continue;
     try {
       if (plateNamed.has(key) && (await keptAlready(input.tempFilePath, input.filename, input.folder))) continue;
@@ -559,6 +590,8 @@ export async function keepGeneratorScriptsIn(
       });
       stored.add(key);
     } catch (err) {
+      // As for a refill: a save whose outcome is still unread is the caller's to answer, not a script left out.
+      if (err instanceof OperationUnsettledError) throw err;
       console.warn(`Couldn't keep the generator script ${input.filename}:`, err);
     }
   }
@@ -572,6 +605,8 @@ export type NewModelFile = {
   mime?: string | null;
   role?: "SUPPORTING" | "PREPARED";
   folder?: string | null;
+  /** Where an import found it on the model's site (PrintFile.importedFrom). */
+  importedFrom?: string | null;
 };
 
 export type CreateOptions = {
@@ -598,18 +633,18 @@ export async function createPrint(
   nameHint: string,
   plateInputs: NewPlateInput[],
   { describe = true, classify = true, files = [], clientKey, sources }: CreateOptions = {},
-): Promise<{ print: Print; plates: Plate[] }> {
+): Promise<{ print: Print; plates: Plate[]; replayed: boolean }> {
   // A generator script holds no geometry until something runs it, so it is never a plate: it comes along as a
   // SUPPORTING file instead. Split here rather than in each caller, so a script reaches a model the same way
   // whether it was imported, uploaded beside it, or unpacked from a provider's zip.
   const scripts = plateInputs.filter((input) => isGeneratorScript(input.filename));
   const plates = plateInputs.filter((input) => !isGeneratorScript(input.filename));
-  if (!plates.length) {
-    // A script on its own is answerable, not a bug: it describes a model but holds none, so there is nothing to
-    // show, print or render until something runs it. Attach it to a model instead.
-    if (scripts.length)
-      throw new HttpError(400, "A generator script needs a model to go with: it holds no shape of its own");
-    throw new Error("createPrint requires at least one plate");
+  // With no plate, a model stands on a script or CAD source kept beside them (D4-A, P0 1); one sent as its prepared print
+  // is kept as that, which stands on nothing.
+  const standsOn = (file: NewModelFile) =>
+    file.role !== "PREPARED" && standAloneOf(kindOfStored(file.filename)) === "p0";
+  if (!plates.length && !scripts.length && !files.some(standsOn)) {
+    throw nothingStandsAlone(files.map((file) => normalizeFileName(file.filename)));
   }
   // categoryId may come straight from a request body, so verify ownership here.
   if (meta.categoryId) {
@@ -647,15 +682,22 @@ export async function createPrint(
     }
     for (const file of files) {
       const one = await stageSupportingFile(file.tempFilePath, file.filename, { role: file.role, folder: file.folder });
-      kept.push({ staged: one, mime: file.mime ?? null, folder: normalizeFolder(file.folder), role: file.role });
+      kept.push({
+        staged: one,
+        mime: file.mime ?? null,
+        folder: normalizeFolder(file.folder),
+        role: file.role,
+        importedFrom: file.importedFrom ?? null,
+      });
     }
     // The first plate's print facts, read from its staged file before the turn.
-    const first = staged[0].file ?? plates[0].sourcePath ?? null;
+    const first = staged[0]?.file ?? plates[0]?.sourcePath ?? null;
     const preparedMetadata = first ? await inspectPreparedPrint(first, normalizeFileName(plates[0].filename)) : null;
 
     const key = clientKey ?? importKeys.getStore();
     // A key used before names the model it made: its turn is taken again, to answer with it or finish settling it.
-    const id = (key && (await modelOfKey(key, userId))) || newRowId();
+    const prior = key ? await modelOfKey(key, userId) : null;
+    const id = prior || newRowId();
     const plan: NewModelPlan = {
       id,
       userId,
@@ -677,13 +719,15 @@ export async function createPrint(
     await afterCreate(userId, made, plan, { describe, classify });
     // As they are now, in one snapshot so the revision is the plates': what followed the commit records on them (a
     // shared copy's check, a thumbnail), the commit raised the revision past the row it wrote, and a rename may follow.
-    return prisma.$transaction(
+    const snapshot = await prisma.$transaction(
       async (tx) => ({
         print: await tx.print.findUniqueOrThrow({ where: { id } }),
         plates: await tx.plate.findMany({ where: { printId: id }, orderBy: { position: "asc" } }),
       }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
     );
+    // Whether the key's model was there already: what a caller adds after the create may be too.
+    return { ...snapshot, replayed: made.replayed === true };
   } finally {
     for (const one of staged) await one.dispose();
     for (const one of kept) await one.staged.dispose();
@@ -695,6 +739,7 @@ type KeptFile = {
   mime: string | null;
   folder: string | null;
   role: "SUPPORTING" | "PREPARED" | undefined;
+  importedFrom?: string | null;
   /** Its row's id, given before the commit so the shared-copy check after the turn finds it. */
   rowId?: string;
 };
@@ -719,15 +764,20 @@ async function createModelIn(
   plan: NewModelPlan,
   clientKey: string | undefined,
   sources: string[] | undefined,
-): Promise<{ print: Print; plates: Plate[]; follow?: true }> {
+): Promise<{ print: Print; plates: Plate[]; follow?: true; replayed?: true }> {
   const { id, userId, meta } = plan;
   assertLane(lane, id);
   let begun = await beginOp(lane, "create", { printId: id, userId, clientKey });
   if ("replay" in begun) {
     const printId = (begun.replay as { printId?: string } | null)?.printId;
     const made = printId ? await createdModel(printId) : null;
-    if (made) return made;
-    // Deleted since: made again, as a new import of it would be.
+    if (made) return { ...made, replayed: true };
+    // Deleted since: made again, as a new import of it would be, so what was added to the old one under keys of the
+    // create's own ("<key>:...") is forgotten, and the new one's additions aren't taken for the old one's.
+    await prisma.modelOperation.updateMany({
+      where: { printId: id, clientKey: { startsWith: `${clientKey}:` } },
+      data: { clientKey: null },
+    });
     begun = await beginOp(lane, "create", { printId: id, userId });
     if ("replay" in begun) throw new Error("A create without a key has nothing to replay");
   }
@@ -791,6 +841,7 @@ async function createModelIn(
         size: one.staged.size,
         contentSha256: one.staged.contentSha256,
         metadata: (one.staged.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+        importedFrom: one.importedFrom ?? null,
       };
       fileRows.push(row);
       placing.push({ staged: one.staged.file, candidates: [path.join(STORAGE, storagePath)], row });
@@ -798,8 +849,7 @@ async function createModelIn(
     const placed = await placeAll(op, placing);
     for (const [at, { row }] of placing.entries()) row.storagePath = path.relative(STORAGE, placed[at]);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
 
   const made = await commit(
@@ -933,8 +983,7 @@ export async function replacePlatesIn(
       for (const [at, { row }] of planned.placing.entries()) row.storagePath = path.relative(STORAGE, placed[at]);
       rows = planned.rows;
     } catch (err) {
-      await abort(op);
-      throw err;
+      throw await abandon(op, err);
     }
     const plates = await commit(
       op,
@@ -949,7 +998,7 @@ export async function replacePlatesIn(
       { reread: () => prisma.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } }) },
     );
     for (const plate of plates) await sniffPlate(lane, plate, plate.sourcePath ?? "current");
-    if (plates.some((plate) => plate.sourceInstanceId)) {
+    if (plates.some(readsProfileFacts)) {
       lane.afterCommit("profile fill", async () => {
         const { scheduleProfileFill } = await import("./printProfileService");
         scheduleProfileFill(print.id);
@@ -990,6 +1039,9 @@ const importKeys = new AsyncLocalStorage<string>();
 export function withImportKey<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return importKeys.run(key, fn);
 }
+
+/** The import key the create running now saves under, if an import job set one. */
+export const currentImportKey = (): string | null => importKeys.getStore() ?? null;
 
 /** The sources of models saved under keys starting `prefix` (a consume run's) that are still in the library, each with
  *  its model, for a run to leave alone: a model deleted since gives its sources back, to be imported again. */
@@ -1046,7 +1098,7 @@ async function afterCreate(
   for (const one of plan.kept) await markSharedFile(one);
   if (plan.meta.licenseColumns?.licenseReadAt) await afterLicenseChange(print.id);
   else if (print.sourceProvider) scheduleLicenseFill(print.id);
-  if (plates.some((plate) => plate.sourceInstanceId)) {
+  if (plates.some(readsProfileFacts)) {
     // Loaded when used: the service reaches this file.
     const { scheduleProfileFill } = await import("./printProfileService");
     scheduleProfileFill(print.id);
@@ -1133,18 +1185,7 @@ async function markSharedPlate(plate: Plate, staged: StagedPlate | undefined): P
 
 /** The same for a supporting file saved in a new model's create. */
 async function markSharedFile({ staged, rowId }: KeptFile): Promise<void> {
-  if (!rowId || !staged.shared || !staged.contentSha256) return;
-  try {
-    const now = await prisma.printFile.findUnique({ where: { id: rowId } });
-    if (!now) return;
-    const marker = await reuseMarker(managedPrintFilePath(now), true, staged.contentSha256);
-    if (!Object.keys(marker).length) return;
-    await withModel(now.printId, "reuse-marker", (lane) =>
-      lane.tx((tx) => tx.printFile.updateMany({ where: { id: now.id, storagePath: now.storagePath }, data: marker })),
-    );
-  } catch (error) {
-    log.warn("couldn't record that a supporting file shares a stored copy", { file: rowId, error });
-  }
+  if (rowId) await markSharedFileRow(rowId, staged);
 }
 
 /** addPlatesToPrint, in a turn of the model's lane: each plate after the model's last, in order. A writer adding plates
@@ -1383,28 +1424,32 @@ async function createPlateIdempotently(
   throw new HttpError(409, "The matching plate upload is still processing", "operation_in_progress");
 }
 
-/** Removes one of the model's plates and its file. The only plate can't go: the model is deleted instead. */
-export async function removePlate(print: Pick<Print, "id" | "assetsPath">, plateId: string): Promise<void> {
+/** Removes one of the model's plates and its file. The only plate goes only while a script or CAD file stays (Q1):
+ *  otherwise the model is deleted instead. */
+export async function removePlate(print: Pick<Print, "id">, plateId: string): Promise<void> {
   // A rename moves its files after its names commit, in its turn: so the file this row names is the one removed.
   await withModel(print.id, "remove-plate", (lane) => removePlateIn(lane, print, plateId));
 }
 
 /** removePlate, in a turn of the model's lane. */
-export async function removePlateIn(
-  lane: Lane,
-  print: Pick<Print, "id" | "assetsPath">,
-  plateId: string,
-): Promise<void> {
+export async function removePlateIn(lane: Lane, print: Pick<Print, "id">, plateId: string): Promise<void> {
   assertLane(lane, print.id);
   const row = await prisma.plate.findFirst({ where: { id: plateId, printId: print.id } });
   if (!row) throw new HttpError(404, "Plate not found");
+  // Its pictures' folder, read in the turn, where no rename moves it, and before the rows commit, so nothing read after
+  // them can fail a removal that went through. The caller's copy may be from before a rename moved it.
+  const home = await printAssetHome(print.id);
   // Its file goes once the rows commit (Journal 5): a failure leaves the plates as they were. A tool's plate reads the
   // tool's file, which stays.
   await removeWithRows(lane, print.id, "remove-plate", row.sourcePath ? [] : [managedPlatePath(row)], async (tx) => {
     await lockPlateList(tx, print.id);
     const plates = await tx.plate.findMany({ where: { printId: print.id }, orderBy: { position: "asc" } });
     if (!plates.some((p) => p.id === plateId)) throw new HttpError(404, "Plate not found");
-    if (plates.length <= 1) {
+    const files = await tx.printFile.findMany({
+      where: { printId: print.id, role: "SUPPORTING" },
+      select: { id: true, filename: true, folder: true, role: true },
+    });
+    if (canRemove({ plates, files }, { id: plateId, role: "plate" }) === "last-plate") {
       throw new HttpError(409, "Cannot remove the only plate of a print; delete the print instead.");
     }
     // The model's print facts read of its first plate go with it, in the same commit: the read of the next first plate
@@ -1421,7 +1466,7 @@ export async function removePlateIn(
   await deleteAdapted3mfs(row.id).catch((error: unknown) =>
     log.warn("couldn't remove a removed plate's adapted copies", { plate: row.id, error }),
   );
-  await removePlatePictures(row.id, print.assetsPath);
+  await removePlatePictures(row.id, home);
   if (row.position === 0) await refreshAutoPreparedMetadata(print.id);
 }
 
@@ -1490,8 +1535,7 @@ export async function plateToFileIn(
     }
     overBeforeMove = !!after && !stillHeld;
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const file = await commit(
     op,
@@ -1572,8 +1616,7 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
     moved = "was" in found ? found : "stayed";
     await landedStill(to, "was" in found ? found.now : found);
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   const plate = await commit(
     op,
@@ -1603,6 +1646,13 @@ export async function fileToPlateIn(lane: Lane, print: Print, fileId: string): P
   );
   await pruneEmptyStorageDirs(path.dirname(from)).catch(() => undefined);
   if (position === 0) await refreshAfterRoleChange(print.id);
+  // A 3MF made a plate again is read as any other. Loaded when used: the service reaches this file.
+  if (readsProfileFacts(plate)) {
+    lane.afterCommit("profile fill", async () => {
+      const { scheduleProfileFill } = await import("./printProfileService");
+      scheduleProfileFill(print.id);
+    });
+  }
   return plate;
 }
 

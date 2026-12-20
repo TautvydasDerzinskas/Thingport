@@ -1,6 +1,6 @@
 import { authHeaders } from "../utils/auth";
 import { apiBase, assertOk } from "./client";
-import { FRONTEND_VERSION } from "./settings";
+import { FRONTEND_VERSION, type SetupNotice } from "./settings";
 
 export type ReleaseNoteKind = "breaking" | "feature" | "improvement" | "fix";
 
@@ -44,6 +44,10 @@ export type ReleaseNotes = {
   releases_url: string;
   /** Newest first. Missing from a backend older than the archive's menu. */
   earlier?: EarlierRelease[];
+  /** A seasonal decoration for the notes' header. Missing from a backend before 1.10.0. */
+  decor?: "winter" | null;
+  /** For admins of a two-container instance: shown as a band under the title. Missing from a backend before 1.10.0. */
+  setup_notice?: SetupNotice | null;
 };
 
 export const releaseNotesApi = {

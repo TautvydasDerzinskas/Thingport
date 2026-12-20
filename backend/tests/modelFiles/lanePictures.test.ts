@@ -135,6 +135,38 @@ describe("moves and pictures, one change of a model at a time", () => {
     expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
   });
 
+  it("removes a removed plate's thumbnail from the folder a rename moved it to while the removal waited", async () => {
+    const owner = await kit.user();
+    const model = await kit.model(owner, { plates: ["Base.stl", "Top.stl"] });
+    const going = model.plates[1];
+    const source = path.join(kit.tempStorage(), `thumb-${kit.nonce()}.png`);
+    fs.writeFileSync(source, await picture());
+    expect(await saveThumbFromFile(going.id, source)).toBe(true);
+    const before = (await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } })).assetsPath;
+    const moving = kit.pauseAt("fileState:journal.move");
+    const rename = kit.start(() =>
+      request(app)
+        .post(`/api/print/${model.print.id}/meta`)
+        .set(owner.auth)
+        .send({ name: `Renamed ${kit.nonce()}` }),
+    );
+    await moving.reachedBy(rename);
+    const queued = kit.pauseAt("lock:lane", 1, { path: model.print.id });
+    const removal = kit.start(() =>
+      request(app).delete(`/api/print/${model.print.id}/plates/${going.id}`).set(owner.auth),
+    );
+    await queued.reachedBy(removal);
+    queued.release();
+    moving.release();
+
+    expect((await rename).status).toBe(200);
+    expect((await removal).status).toBe(200);
+    const { assetsPath } = await prisma.print.findUniqueOrThrow({ where: { id: model.print.id } });
+    expect(assetsPath).not.toBe(before);
+    expect(fs.existsSync(plateThumbPath(going.id, assetsPath))).toBe(false);
+    expect(await checkLibraryInvariants(kit.scope())).toEqual([]);
+  });
+
   it("moves a renamed plate's file under the model's name as it is in the rename's turn", async () => {
     const owner = await kit.user();
     const model = await kit.model(owner, { plates: ["Base.stl", "Top.stl"] });

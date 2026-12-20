@@ -9,6 +9,7 @@ import {
   lostRunOf,
   missingByStep,
   openingStep,
+  profileStatus,
   sharedLicenses,
   sharedSources,
   siteInput,
@@ -411,5 +412,40 @@ describe("a start whose answer was lost", () => {
       lostRunOf([run("new", "crealitycloud", "done"), run("old", "crealitycloud", "done")], "crealitycloud", seen)?.id,
     ).toBe("new");
     expect(lostRunOf([run("new", "nexprint", "done")], "crealitycloud", seen)).toBeNull();
+  });
+});
+
+describe("a print profile's status", () => {
+  const issue = (problem: string, fix: string | null) => ({ check: problem, problem, plate: 1, fix });
+  const printer = { id: "bambulab-p1s", nozzle: "0.4" };
+
+  it("is ready when the copy fixes everything without losing anything", () => {
+    const check = { ...ready, issues: [issue("other-slicer", "convert"), issue("no-tower-position", "place-tower")] };
+    expect(profileStatus(check, null)).toBe("ready");
+  });
+
+  it("has a note when a fix loses something", () => {
+    expect(profileStatus({ ...ready, issues: [issue("several-filaments", "one-filament")] }, null)).toBe("note");
+  });
+
+  it("can't go with what only the slicer can fix, as the sites refuse it", () => {
+    const check = { ...ready, issues: [issue("off-bed", null), issue("several-filaments", "one-filament")] };
+    expect(profileStatus(check, null)).toBe("cannot");
+  });
+
+  it("can't go with a sliced 3MF, whatever else it has", () => {
+    const check = { ...ready, needs_printer: true, issues: [issue("sliced", null), issue("other-slicer", "convert")] };
+    expect(profileStatus(check, null)).toBe("cannot");
+  });
+
+  it("waits for a printer until one is picked, and for its check before that", () => {
+    expect(profileStatus(undefined, null)).toBe("checking");
+    expect(profileStatus({ ...ready, needs_printer: true }, null)).toBe("printer");
+    expect(profileStatus({ ...ready, needs_printer: true }, printer)).toBe("ready");
+  });
+
+  it("isn't checking any more once the site's check failed, but keeps a result it already has", () => {
+    expect(profileStatus(undefined, null, true)).toBeNull();
+    expect(profileStatus(ready, null, true)).toBe("ready");
   });
 });

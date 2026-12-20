@@ -51,7 +51,17 @@ off under **Administration → Storage → Licence files**.
 
 Change the layout later and existing files are moved to match in the background, with progress shown as they go.
 Renaming a model renames its files too, so the folders stay readable. **Browse files** shows where each model's files
-are now.
+are now: a folder tree beside the list, each folder's size split by kind and its share of the one it's in, sorted by
+name or size. Search all of storage by name, or pick kinds (model files, supporting files, pictures and so on) or
+**Missing** to list matching files across every folder, the biggest first. Each file's **⋮** menu, or a right-click,
+downloads it, opens your own model, or shows a search result in its folder; a supporting file says where it came from,
+and can be deleted, restored from its site when it's missing, or have its entry removed. The owner is told when one of
+theirs goes. Free up space's supporting files dry run has **Show these files** to list what it would delete.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../frontend/src/assets/screenshots/dark/65_admin_storage_browser.png">
+  <img src="../../frontend/src/assets/screenshots/light/65_admin_storage_browser.png" alt="Browse files: the storage folder tree with each folder's size, and the biggest folders listed beside it, each split by kind" width="100%">
+</picture>
 
 ## Disk space
 
@@ -72,6 +82,13 @@ prints, slicer copies, and everything else (Studio designs, tag pictures, icons 
   opened in one, which takes a few seconds.
 - **Extra photos**: deletes each model's photos after the first 1, 3, 5 or 10, the cover always kept. This can't be
   undone, so it's never ticked for you and asks first. It also sets **Photos kept per model** to the same number.
+- **Supporting files**: deletes the files kept beside models (guides, CAD sources, pictures, archives and the like) of
+  the kinds and formats you pick; none is picked at first, and a picked kind's formats are all on until you untick
+  one. With **Only kept from imports** on, the default, files people added stay. Before it runs it shows how many files
+  and how much space would go, from how many models, and whose they are; if they change before you start (an import
+  keeps another), it shows them again rather than deleting any you didn't see. Plates and prepared prints are never touched,
+  and a model with no plates keeps its last script or CAD file. This can't be undone, so it's never ticked for you and
+  asks first; each owner other than the admin who ran it is told how many of their files went.
 
 The first three are ticked when there's anything to free. The clean-ups run in the background one after another, each
 with its progress, and closing the dialog doesn't stop them; a notification says how much was freed. They can't run
@@ -81,7 +98,18 @@ while files are being moved or identical files are being checked, and neither of
 
 **Photos kept per model** says how many photos an import or a re-sync keeps from a model's page, the cover first: all of
 them (the default), 10, 5, 3 or 1. A photo that couldn't be downloaded doesn't count, so the next one is taken. Models
-already stored keep theirs until **Free up space** trims them, and photos users upload aren't limited.
+already stored keep theirs until **Free up space** trims them, and photos users upload aren't limited. A pick saves at
+once: the row dims with a spinner until it's saved, then shows a tick, and one that couldn't be saved goes back to what
+is.
+
+### Site files kept per model
+
+**Site files kept per model** says how much of a site's other files an import keeps for each model, beside its model
+files: instructions, documents, drawings and pictures not in its gallery. Off keeps none, 25, 100 (the default) or
+500 MB, or Any, up to the instance's import size limit. A model keeps 100 of them at most, and an import stops asking
+the site for more once it has downloaded two and a half times the limit for one model, counting files it read and then
+left out. What doesn't fit is left out and the model imports without it. Models already stored keep theirs, and files
+users add aren't limited. The sites that bring them are listed under [importing](importing.md#what-comes-with-a-model).
 
 ## The same model for several users
 
@@ -187,6 +215,22 @@ blocks it -- start it again later for the rest.
 The repair is also in **Models**, behind the cog on the panel on the left, under **Repair**, which checks on demand
 and says so when every model has its files.
 
+A model that still has its model files but lost some of its [supporting files](supporting-files.md#when-a-file-is-missing)
+isn't counted as broken, and never brings up the repair on its own. The repair's **Supporting files** tab counts them
+across the library, split into those that can come back and those that can't, and offers two runs, with the same bar,
+stop and notification:
+
+- **Restore missing files.** Each site that lists its files is asked again for the missing ones alone, model by model,
+  within the limit an admin set for a site's files. Files that came in a site's zip (MakerWorld, Cults3D and the other
+  zip sites) are counted apart: restore those from each model's page, as that downloads the zip again.
+- **Remove missing entries.** The entries of files that can't come back (ones you added, ones from a site that can't
+  give them again, or ones past the limit an admin set for a site's files) are removed. Files that are there are never
+  touched.
+
+A repair of a model's own files keeps the entries of supporting files its site gave, so a restore can fill them later.
+A model with no 3D files, only a CAD file or a script from a site, is repaired by asking the site for those files again;
+when the site no longer has its CAD file, the repair says so rather than downloading the model again.
+
 ## How much space it takes
 
 **Administration → Overview** shows the disk space Thingport uses, split into model files, pictures and previews, and
@@ -194,7 +238,7 @@ other generated files. **Administration → Storage** splits it by kind and free
 [disk space](#disk-space). [System Health](../guides/system-health.md) warns when the storage folder runs low on space
 or can't be written to.
 
-The storage folder is the `thingport_storage` volume, mounted at `/app/storage` in the backend container.
+The storage folder is the `thingport_storage` volume, mounted at `/app/storage` in the `thingport` container (`backend` on the two-container setup).
 
 Two hidden folders in it are Thingport's own: `.staging`, where uploads, imports and copies wait to be put in place
 (placed by a rename on the same disk, never copied), and `.migrate`, for migrations. A backup can skip both: what's in

@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import { IMPORT_TIMEOUT_SECONDS } from "../../config";
+import { listedSizeBytes } from "../../files/listedFiles";
 import { htmlToMarkdown } from "../../services/descriptionMarkdown";
 import { noteImportActivity } from "../../services/importActivity";
 import type { ImportedAuthorInfo, ImportedPageMetadata } from "../../services/importResolvers";
@@ -263,6 +264,8 @@ export type ThreedexportFile = {
   label: string;
   /** The format's extension, without its dot, where the label names one. */
   ext: string | null;
+  /** Its zip's size as the page lists it, in bytes. */
+  size: number | null;
 };
 
 export type ThreedexportModelResolution = {
@@ -389,9 +392,10 @@ export function threedexportFilesFrom($: cheerio.CheerioAPI): ThreedexportFile[]
       const href = absolute($(el).attr("href"));
       if (!href || !isDownloadLink(href)) return [];
       const copy = $(el).clone();
+      const size = listedSizeBytes(copy.find("b").text());
       copy.find("b").remove();
       const label = clean(copy.text()) ?? "";
-      return [{ href, label, ext: extensionOf(label) }];
+      return [{ href, label, ext: extensionOf(label), size }];
     })
     .filter((file, index, all) => all.findIndex((other) => other.href === file.href) === index);
   const formats = formatNames($);

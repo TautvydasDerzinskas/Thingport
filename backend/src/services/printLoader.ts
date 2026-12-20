@@ -7,6 +7,7 @@ import { aiDescriptionOut } from "./aiDescriptionService";
 import { printProfilesOut, profileFillRunning } from "./printProfileService";
 import { licenseFillRunning, licensePending, licenseReadFailed } from "./licenseService";
 import { siteLinkProvidersOf, siteLinksOf, type SiteLinkOut } from "./siteLinkService";
+import { supportingStateOf } from "./missingFilesService";
 import {
   Prisma,
   type Author,
@@ -83,17 +84,22 @@ export async function printOutById(
   );
   const profiles = await printProfilesOut(full.print, full.plates, filling);
   const { siteLinks } = full;
-  const withProfiles = Object.keys(profiles.profiles).length
-    ? {
-        plates: out.plates.map((plate) => ({ ...plate, profile: profiles.profiles[plate.id] ?? null })),
-        profiles_pending: profiles.pending,
-        profiles_filling: profiles.filling,
-      }
-    : {};
+  // Also while nothing is shown yet: an uploaded 3MF is a profile only once its file is read, which the page starts.
+  const withProfiles =
+    Object.keys(profiles.profiles).length || profiles.pending || profiles.filling
+      ? {
+          plates: out.plates.map((plate) => ({ ...plate, profile: profiles.profiles[plate.id] ?? null })),
+          profiles_pending: profiles.pending,
+          profiles_filling: profiles.filling,
+        }
+      : {};
   return {
     ...out,
     ...withProfiles,
-    supporting_files: supportingFilesOut(full.files),
+    supporting_files: supportingFilesOut(
+      full.files,
+      await supportingStateOf(full.files, full.plates, full.print.sourceProvider),
+    ),
     license_pending: licensePending(full.print),
     license_filling: licenseFillRunning(full.print.id),
     license_failed: !licenseFillRunning(full.print.id) && licenseReadFailed(full.print.id),

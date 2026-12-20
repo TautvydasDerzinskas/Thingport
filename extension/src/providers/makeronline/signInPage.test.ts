@@ -137,4 +137,73 @@ describe("MakerOnline's download call, made in its page", () => {
     expect(answers).toEqual([{ code: -1, message: "Please sign in", data: null }]);
     expect(asks).toHaveLength(1);
   });
+
+  describe("within time limits, for the model's extras", () => {
+    it("gives up an ask that takes too long, and begins none once the time is up", async () => {
+      page();
+      const asked: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init: { body: string; signal: AbortSignal }) => {
+          asked.push(JSON.parse(init.body).key);
+          // The first ask never answers: only its time limit ends it.
+          if (asked.length === 1) {
+            return new Promise((_resolve, reject) =>
+              init.signal.addEventListener("abort", () => reject(new Error("aborted"))),
+            );
+          }
+          return { json: async () => SIGNED };
+        }),
+      );
+      const second = { ...REQUEST, payload: { ...REQUEST.payload, key: "k2" } };
+      const answers = await signInPage([REQUEST, second], 0, "mo_access_token", HOSTS, 0, undefined, {
+        askMs: 20,
+        untilMs: Date.now() + 10_000,
+      });
+      // The import stops at the first file it can't get, so the second isn't asked for.
+      expect(answers).toEqual([{ code: null, message: "aborted", data: null }]);
+      expect(asked).toEqual(["k1"]);
+
+      asked.length = 0;
+      const late = await signInPage([second], 0, "mo_access_token", HOSTS, 0, undefined, {
+        askMs: 20,
+        untilMs: Date.now() - 1,
+      });
+      expect(late).toEqual([]);
+      expect(asked).toEqual([]);
+    });
+
+    it("ends an ask begun just before the total time is up with it, not one whole ask later", async () => {
+      page();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async (_url: string, init: { signal: AbortSignal }) =>
+            new Promise((_resolve, reject) =>
+              init.signal.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+        ),
+      );
+      const started = Date.now();
+      const answers = await signInPage([REQUEST], 0, "mo_access_token", HOSTS, 0, undefined, {
+        askMs: 5_000,
+        untilMs: started + 30,
+      });
+      expect(answers).toEqual([{ code: null, message: "aborted", data: null }]);
+      expect(Date.now() - started).toBeLessThan(2_000);
+    });
+
+    it("gives up waiting for the site's token too", async () => {
+      const nuxt = page();
+      nuxt.$ensureNeg = async () => ({ getToken: () => new Promise(() => undefined) });
+      const asks = api(SIGNED);
+      const [answer] = await signInPage([REQUEST], 0, "mo_access_token", HOSTS, 0, undefined, {
+        askMs: 20,
+        untilMs: Date.now() + 10_000,
+      });
+      // Given up before the site is asked: its answer would come after the time anyway.
+      expect(answer).toEqual({ code: null, message: "Request failed", data: null });
+      expect(asks).toEqual([]);
+    });
+  });
 });

@@ -8,6 +8,7 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import type { LicenseAction, PrintSource } from "../../api/prints";
 import HelpTip from "../HelpTip";
+import Segmented from "../controls/Segmented";
 import { printProviderInfo } from "../../constants/importProviders";
 import { hasProviderLogo, ProviderLogo } from "../Layout/ConfigurationDialog/providerLogos";
 
@@ -27,7 +28,18 @@ type Props = {
   /** Only models with a licence. */
   licensed: boolean;
   onLicensedChange: (on: boolean) => void;
+  /** true: only the printed models; false: only the ones never printed; undefined: both. */
+  printed: boolean | undefined;
+  onPrintedChange: (next: boolean | undefined) => void;
 };
+
+type PrintedChoice = "all" | "printed" | "unprinted";
+
+const PRINTED_CHOICES: { value: PrintedChoice; label: string; printed: boolean | undefined }[] = [
+  { value: "all", label: "filters.printedAll", printed: undefined },
+  { value: "printed", label: "filters.printedYes", printed: true },
+  { value: "unprinted", label: "filters.printedNo", printed: false },
+];
 
 /** One "Licence allows" switch, labelled, with what it means behind a ?. */
 function SwitchRow({
@@ -129,7 +141,7 @@ function SourceChip({
 
 /**
  * The listing's filters, behind the toolbar's filter button: which sites to list models from, whether to list only the
- * generative ones, and what their licence must allow.
+ * generative ones, whether they were printed, and what their licence must allow.
  *
  * Every site is on until it is turned off, so what's kept is the sites hidden rather than the sites shown -- one the
  * library gains later is then in the listing from the start, instead of arriving already filtered out.
@@ -146,6 +158,8 @@ export default function ModelFiltersPopover({
   onLicenseAllowsChange,
   licensed,
   onLicensedChange,
+  printed,
+  onPrintedChange,
 }: Props) {
   const { t } = useTranslation("models");
   const isOn = (provider: string) => !hidden.includes(provider);
@@ -206,6 +220,22 @@ export default function ModelFiltersPopover({
             {t("filters.noSources")}
           </Typography>
         )}
+
+        <Divider />
+
+        <Typography variant="overline" sx={{ color: "text.secondary", lineHeight: 1.6 }}>
+          {t("filters.printed")}
+          <HelpTip text={t("filters.printedHint")} />
+        </Typography>
+        {/* A block around it, so the track keeps its own width rather than stretching across the popover. */}
+        <Box>
+          <Segmented
+            label={t("filters.printed")}
+            value={PRINTED_CHOICES.find((choice) => choice.printed === printed)?.value ?? "all"}
+            options={PRINTED_CHOICES.map((choice) => ({ value: choice.value, label: t(choice.label) }))}
+            onChange={(value) => onPrintedChange(PRINTED_CHOICES.find((choice) => choice.value === value)?.printed)}
+          />
+        </Box>
 
         <Divider />
 

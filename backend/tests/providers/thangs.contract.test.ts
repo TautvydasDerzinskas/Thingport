@@ -2,11 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { prisma } from "../../src/db";
 import { readConnection } from "../../src/providers/connections";
 import { getThangsConnection, setUserThangsSession } from "../../src/providers/thangs/session";
-import { describeProviderContract, type ProviderContractSpec } from "./contract";
+import {
+  describeProviderContract,
+  expectSiteFilesRestored,
+  keptSiteFiles,
+  type ProviderContractSpec,
+} from "./contract";
 import {
   binary,
   json,
   loadFixture,
+  SITE_EXTRAS,
+  SITE_EXTRAS_KEPT,
   stl,
   text,
   threeMf,
@@ -48,7 +55,8 @@ const COLLECTION_ID = "493183";
  *  - "renewed": only the renewed token downloads (the stored one is out or stale);
  *  - "refresh-rejected": the refresh token is turned down too;
  *  - "limit", "paid", "membership", "print-only", "missing", "blocked", "no-model-files": the model or the download
- *    is of that kind. */
+ *    is of that kind;
+ *  - "extras": its zip holds SITE_EXTRAS beside the design; "cad": a CAD file and a README, and no mesh. */
 function handlerFor(scenario: string): FetchHandler {
   const modelFixture =
     scenario === "paid"
@@ -63,10 +71,16 @@ function handlerFor(scenario: string): FetchHandler {
       return binary(
         scenario === "no-model-files"
           ? await zip("thangs-readme", { "README.txt": Buffer.from("just words") })
-          : await zip("thangs-model", {
-              "Crystal Dragon.3mf": await threeMf("thangs-dragon"),
-              "Crystal Dragon.stl": stl("dragon"),
-            }),
+          : scenario === "cad"
+            ? await zip("thangs-cad", {
+                "Crystal Dragon.f3d": Buffer.from("fusion design"),
+                "README.txt": Buffer.from("just words"),
+              })
+            : await zip(scenario === "extras" ? "thangs-extras" : "thangs-model", {
+                "Crystal Dragon.3mf": await threeMf("thangs-dragon"),
+                "Crystal Dragon.stl": stl("dragon"),
+                ...(scenario === "extras" ? SITE_EXTRAS : {}),
+              }),
       );
     }
     if (!url.pathname.startsWith("/api/")) return undefined;
@@ -280,6 +294,29 @@ describe("Thangs specifics", () => {
     });
     ctx.stub("blocked");
     expect((await ctx.post(`/api/print/${print.id}/fill-gaps`, {})).status).toBe(429);
+  });
+
+  it("keeps what its zip holds beside the design, and gives it back from the zip once lost", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("extras");
+    const res = await ctx.importUrl();
+    expectStatus(res, 200);
+    const [print] = await ctx.prints();
+    expect(await keptSiteFiles(print.id)).toEqual(SITE_EXTRAS_KEPT);
+    expect(res.body.skipped_files).toEqual([]);
+    await expectSiteFilesRestored(ctx, print.id);
+  });
+
+  it("makes a zip of a CAD file and no mesh a model with no plates, standing on it", async () => {
+    await spec.connect(ctx.userId);
+    ctx.stub("cad");
+    expectStatus(await ctx.importUrl(), 200);
+    const [print] = await ctx.prints();
+    expect(await prisma.plate.count({ where: { printId: print.id } })).toBe(0);
+    expect((await keptSiteFiles(print.id)).map((file) => [file.filename, file.importedFrom])).toEqual([
+      ["Crystal Dragon.f3d", "Crystal Dragon.f3d"],
+      ["README.txt", "README.txt"],
+    ]);
   });
 
   it("refuses a download of nothing but files it can't import", async () => {

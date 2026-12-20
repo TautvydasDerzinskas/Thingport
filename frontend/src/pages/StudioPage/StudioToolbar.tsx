@@ -33,7 +33,6 @@ import TextFieldsIcon from "@mui/icons-material/TextFields";
 import WallpaperOutlinedIcon from "@mui/icons-material/WallpaperOutlined";
 import StraightenOutlinedIcon from "@mui/icons-material/StraightenOutlined";
 import ThreeSixtyIcon from "@mui/icons-material/ThreeSixty";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import UndoIcon from "@mui/icons-material/Undo";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 import HelpTip from "../../components/HelpTip";
@@ -71,9 +70,9 @@ import {
   ArcToolIcon,
   LineToolIcon,
 } from "./studioIcons";
+import { ParametersPanelIcon, panelColor } from "./panelIcons";
 
 export type Primitive = "box" | "cylinder" | "cone" | "sphere" | "torus" | "thread";
-export type StudioPanel = "features" | "properties";
 export type BooleanKind = "union" | "subtract" | "intersect";
 
 type Props = {
@@ -317,7 +316,8 @@ export default function StudioToolbar(props: Props) {
             active={props.parametersShown}
             onClick={props.onParameters}
           >
-            <TuneOutlinedIcon />
+            {/* In its panel's colour, as on the panel's rail icon and header. */}
+            <ParametersPanelIcon sx={(theme) => ({ color: panelColor(theme, "parameters") })} />
           </Tool>
           <Gap />
 

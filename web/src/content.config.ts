@@ -28,6 +28,8 @@ const blog = defineCollection({
           poster: image().optional(),
         })
         .optional(),
+      // A seasonal decoration for the post's header, like the release's in What's new (WinterScene.astro).
+      decor: z.enum(["winter"]).optional(),
     }),
 });
 

@@ -19,6 +19,7 @@ import {
   storedMcpTools,
 } from "../src/mcp/tools";
 import { setMcpAccess } from "../src/services/settingsService";
+import * as importServiceModule from "../src/services/importService";
 import { faults } from "./harness";
 import { disputeTransactions } from "./helpers/transactions";
 
@@ -595,6 +596,8 @@ describe("the tools that write", () => {
       expect(first.data.status).toBe("created");
       expect(first.data.model.title).toBe("Widget from MCP");
       expect(first.data.collection).toEqual({ id: collection.id, name: "Imported here" });
+      // A file on its own has no site files beside it to leave out.
+      expect(first.data.skipped_files).toEqual([]);
       const print = await prisma.print.findUniqueOrThrow({ where: { id: first.data.model.id } });
       expect(print.userId).toBe(writer.userId);
       expect(await prisma.collectionItem.count({ where: { collectionId: collection.id, printId: print.id } })).toBe(1);
@@ -603,6 +606,19 @@ describe("the tools that write", () => {
         await prisma.log.count({ where: { userId: writer.userId, action: "model_imported", targetId: print.id } }),
       ).toBe(1);
     } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("import_model passes the import's Include supporting files switch on, and leaves it out when not given", async () => {
+    mockFile();
+    const imports = vi.spyOn(importServiceModule, "importPrintFromUrl");
+    try {
+      await callTool(writer.token, "import_model", { url: FILE_URL, include_supporting_files: false });
+      await callTool(writer.token, "import_model", { url: FILE_URL });
+      expect(imports.mock.calls.map(([, , body]) => body.include_supporting_files)).toEqual([false, undefined]);
+    } finally {
+      imports.mockRestore();
       global.fetch = originalFetch;
     }
   });
@@ -654,6 +670,7 @@ describe("the tools that write", () => {
       }
       expect(state.status).toBe("created");
       expect(state.model.id).toBeTruthy();
+      expect(state.skipped_files).toEqual([]);
     } finally {
       Object.assign(mcpImportTiming, saved);
       global.fetch = originalFetch;
@@ -748,6 +765,29 @@ describe("the tools that write", () => {
     const category = await callTool(writer.token, "upload_model", { files, category_id: bobCategory.id });
     expect(category.isError).toBe(true);
     expect(category.text).toMatch(/category not found/i);
+    expect(await prisma.print.count({ where: { userId: writer.userId } })).toBe(before);
+  });
+
+  it("upload_model makes a script a model with no plates, and refuses files none of which stands on its own", async () => {
+    const enc = (text: string) => Buffer.from(text).toString("base64");
+    const script = await callTool(writer.token, "upload_model", {
+      files: [
+        { name: "hook.scad", base64: enc("cube(10);") },
+        { name: "notes.txt", base64: enc("print flat") },
+      ],
+    });
+    expect(script.isError).toBe(false);
+    const print = await prisma.print.findUniqueOrThrow({
+      where: { id: script.data.model.id },
+      include: { plates: true, files: true },
+    });
+    expect([print.name, print.plates]).toEqual(["hook", []]);
+    expect(print.files.map((f) => f.filename).toSorted()).toEqual(["hook.scad", "notes.txt"]);
+
+    const before = await prisma.print.count({ where: { userId: writer.userId } });
+    const refused = await callTool(writer.token, "upload_model", { files: [{ name: "notes.txt", base64: enc("x") }] });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/notes\.txt can't make a model on its own/);
     expect(await prisma.print.count({ where: { userId: writer.userId } })).toBe(before);
   });
 

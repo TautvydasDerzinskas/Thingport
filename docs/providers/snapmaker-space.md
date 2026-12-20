@@ -17,6 +17,13 @@ you.
 - A model comes in like a MakerWorld one: its print profile's 3MF, as a file tagged with the profile. Importing it
   again with another profile, or picking the designer's or all profiles, adds more. A model without print profiles
   brings its model files instead.
+- **Other files.** The documents its designer added (manuals, drawings), and what a profile's zip or the model's
+  files hold beside the model -- a README, instructions, another model file -- come in as
+  [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model); a profile added later keeps what its
+  zip holds too, the designer's documents having come with the model. A model
+  without profiles whose files hold no mesh or laser file stands on its G-code, CAD files or scripts instead. A lost
+  one comes back from the model's page, which downloads the model and its profiles again.
 - Your likes and bookmarks, from your profile's **Interactions** tab, to import or keep in sync.
 - Its 3MFs are Snapmaker Orca projects; other slicers open them as [adapted 3MFs](../features/adapted-3mf.md), and Thingport
   Grab downloads them adapted on Snapmaker Space itself, once you allow it there.

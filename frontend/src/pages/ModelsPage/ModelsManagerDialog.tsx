@@ -10,7 +10,7 @@ import { aiCategorizationApi } from "../../api/aiCategorization";
 import { categoriesApi, resetIsNoop } from "../../api/categories";
 import { UnauthorizedError } from "../../api/client";
 import SectionedDialog from "../../components/SectionedDialog";
-import MissingFilesPanel from "../../components/missingFiles/MissingFilesPanel";
+import MissingFilesTabs from "../../components/missingFiles/MissingFilesTabs";
 import CategoryManager from "./CategoryManager";
 import AiCategorizationPanel from "./AiCategorizationPanel";
 
@@ -152,7 +152,7 @@ export default function ModelsManagerDialog({
           onRunStarted={onClose}
         />
       )}
-      {section === "repair" && <MissingFilesPanel onStarted={onClose} />}
+      {section === "repair" && <MissingFilesTabs onStarted={onClose} />}
     </SectionedDialog>
   );
 }

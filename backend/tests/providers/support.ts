@@ -127,6 +127,22 @@ export function stl(seed = "a"): Buffer {
   );
 }
 
+/** What a site's zip holds beside a design, for the sites that keep a zip's other files: a README, a licence and a
+ *  guide in a folder of its own. */
+export const SITE_EXTRAS: Readonly<Record<string, Buffer>> = {
+  "README.md": Buffer.from("# Printing\nNo supports needed.\n"),
+  "LICENSE.txt": Buffer.from("CC BY 4.0\n"),
+  "docs/guide.pdf": Buffer.from("%PDF-1.4\n% assembly guide\n"),
+};
+
+/** The supporting files a model keeps of SITE_EXTRAS, each remembering where it was in the zip, in the order
+ *  keptSiteFiles (contract.ts) gives them. */
+export const SITE_EXTRAS_KEPT = [
+  { filename: "LICENSE (original).txt", folder: null, role: "SUPPORTING", importedFrom: "LICENSE.txt" },
+  { filename: "README.md", folder: null, role: "SUPPORTING", importedFrom: "README.md" },
+  { filename: "guide.pdf", folder: "docs", role: "SUPPORTING", importedFrom: "docs/guide.pdf" },
+];
+
 /** A zip of `entries` (archive name to bytes). */
 export function zip(key: string, entries: Record<string, Buffer>): Promise<Buffer> {
   return cached(`zip:${key}`, () =>

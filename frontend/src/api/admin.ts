@@ -1,5 +1,6 @@
 import { authHeaders } from "../utils/auth";
-import { apiBase, assertOk, readErrorMessage, UnauthorizedError } from "./client";
+import { apiBase, assertOk, readCodedError, readErrorMessage, UnauthorizedError } from "./client";
+import { saveResponseToDisk } from "../utils/downloadResponse";
 import type { ImportJob } from "./imports";
 import type { ProviderId } from "../providers/index.generated";
 
@@ -60,7 +61,9 @@ export type LogAction =
   | "license_files_changed"
   | "file_reuse_backfill_started"
   | "storage_cleanup_started"
+  | "storage_file_changed"
   | "photos_per_model_changed"
+  | "import_supporting_files_changed"
   | "custom_widgets_changed"
   | "tool_installed"
   | "tool_availability_changed"
@@ -160,8 +163,12 @@ export type StorageKind =
 export const PHOTO_KEEP_OPTIONS = [1, 3, 5, 10] as const;
 export type PhotoKeep = (typeof PHOTO_KEEP_OPTIONS)[number];
 
+/** How much of a site's other files an import keeps per model: Off, a size in MB, or Any (up to the import cap). */
+export const SITE_FILES_LIMIT_OPTIONS = ["off", 25, 100, 500, "any"] as const;
+export type SiteFilesLimit = (typeof SITE_FILES_LIMIT_OPTIONS)[number];
+
 /** In the order they run. */
-export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos"] as const;
+export const CLEANUP_TASKS = ["old", "compress", "slicer", "photos", "supporting"] as const;
 export type CleanupTaskKey = (typeof CLEANUP_TASKS)[number];
 
 export type StorageCleanupTask = {
@@ -179,8 +186,40 @@ export type StorageCleanup = {
   started_at: string;
   finished_at: string | null;
   keep_photos: PhotoKeep | null;
+  supporting: SupportingFilter | null;
   tasks: StorageCleanupTask[];
 };
+
+/** Which supporting files a clean-up deletes: those whose kind and format (extension, "" for none) are both listed;
+ *  with `imported_only`, only those an import kept. */
+export type SupportingFilter = { kinds: string[]; formats: string[]; imported_only: boolean };
+
+export type SupportingOverview = {
+  /** Every supporting file there is, whoever put it there. */
+  all: { files: number; bytes: number };
+  /** Every supporting file `imported_only` allows, by kind, each with its formats, most bytes first. */
+  kinds: {
+    kind: string;
+    /** The server's English name, for a kind this app has none for. */
+    label: string;
+    files: number;
+    bytes: number;
+    formats: { format: string; files: number; bytes: number }[];
+  }[];
+  /** What the filter would delete; `kept` are files it takes that stay, a plate-less model's last script or CAD file. */
+  run: {
+    files: number;
+    bytes: number;
+    models: number;
+    people: { user_id: string; name: string; files: number; bytes: number }[];
+    kept: number;
+    /** Of the files it would take: a start sends it back, and is refused when they changed meanwhile. */
+    fingerprint: string;
+  };
+};
+
+/** A start of the supporting files' clean-up: the filter, held to the dry run shown. */
+export type SupportingStart = SupportingFilter & { fingerprint: string };
 
 /** Freeing space refused; `code` is the server's reason (e.g. "storage_moving"), for the page to say in its language. */
 export class StorageCleanupError extends Error {
@@ -193,6 +232,11 @@ export class StorageCleanupError extends Error {
   }
 }
 
+/** What a file is, in the groups the Storage card's bar draws. */
+export const STORAGE_GROUPS = ["model", "supporting", "prepared", "pictures", "previews", "slicer"] as const;
+export type StorageGroup = (typeof STORAGE_GROUPS)[number];
+export type GroupBytes = Record<StorageGroup, number>;
+
 export type StorageFolder = {
   name: string;
   path: string;
@@ -200,24 +244,35 @@ export type StorageFolder = {
   label: string | null;
   files: number;
   bytes: number;
+  /** Of those bytes, how many are of each group. */
+  kinds: GroupBytes;
   /** A model's pictures folder, beside its files. */
   pictures: boolean;
   /** The error's code (e.g. "EIO") when the disk couldn't list it, so what's in it may not all be shown. */
   error_code: string | null;
 };
 
-/** "plate" is a model file, "file" a supporting or prepared one; the rest are the model's pictures. */
+/** "plate" is a model file, "file" a supporting one, "prepared" the prepared print; the rest are the model's pictures. */
 export type StorageFileKind =
-  "plate" | "file" | "license" | "image" | "description" | "thumb" | "render" | "preview" | "slicer";
+  "plate" | "file" | "prepared" | "license" | "image" | "description" | "thumb" | "render" | "preview" | "slicer";
 
 export type StorageFile = {
   name: string;
   path: string;
+  /** The folder it's in, "" at the top. */
+  folder: string;
   kind: StorageFileKind;
   plate_id: string | null;
+  /** A supporting file's, the prepared print's or the licence's own id. */
+  file_id: string | null;
   print_id: string;
   print_name: string;
   owner_id: string;
+  owner_name: string;
+  /** A supporting file's: "import" when an import kept it from the model's site, "added" otherwise. */
+  origin: "import" | "added" | null;
+  /** The model's site, with "import". */
+  site: string | null;
   size: number;
   /** "source": read where it was picked up from (a tool's file); "missing": not there; "unreadable": the disk couldn't
    *  say, so it may still be there. */
@@ -231,9 +286,44 @@ export type StorageListing = {
   crumbs: { name: string; path: string; label: string | null }[];
   folders: StorageFolder[];
   files: StorageFile[];
+  /** All that's below the folder, its own files included. */
+  total: { files: number; bytes: number; kinds: GroupBytes };
   /** The folder's own: the disk couldn't list all of it. */
   error_code?: string | null;
 };
+
+export type StorageSearch = {
+  /** Part of a file's name or its model's; "" for any. */
+  text: string;
+  /** Only files of these groups; none for any. */
+  groups: StorageGroup[];
+  /** Only model, supporting and prepared files that aren't there. */
+  missing: boolean;
+  /** Only what this clean-up of supporting files would delete now. */
+  supporting: SupportingFilter | null;
+};
+
+export type StorageSearchResult = {
+  /** The biggest first, 200 at most. */
+  files: StorageFile[];
+  total: { files: number; bytes: number };
+};
+
+/** A file action refused; `code` is the server's reason, for the page to say in its language. */
+export class StoredFileError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+  ) {
+    super(message);
+    this.name = "StoredFileError";
+  }
+}
+
+/** "delete": the file and its entry; "restore": a missing file fetched again from its site; "forget": a missing file's
+ *  entry. */
+export type StoredFileAction = "delete" | "restore" | "forget";
+export type StoredFileOutcome = { done: boolean; waiting: boolean; reason: string | null };
 
 /** Any user's batch import, as the admin import queue lists it. */
 export type AdminImportJob = ImportJob & {
@@ -258,6 +348,43 @@ export const adminApi = {
     return res.json();
   },
 
+  searchStorage: async (search: StorageSearch): Promise<StorageSearchResult> => {
+    const res = await fetch(`${apiBase()}/admin/storage/search`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(search),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to search the stored files"));
+    return res.json();
+  },
+
+  /** Saves one stored file, by its path in storage. */
+  downloadStoredFile: async (path: string, name: string): Promise<void> => {
+    const res = await fetch(`${apiBase()}/admin/storage/file?${new URLSearchParams({ path })}`, {
+      headers: authHeaders(),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) throw new Error(await readErrorMessage(res, "Failed to download the file"));
+    await saveResponseToDisk(res, name);
+  },
+
+  /** Deletes, restores or forgets one supporting file of anyone's model; the owner is told of what went. Refused, it
+   *  throws a StoredFileError with the server's code (e.g. "not_missing", "no_site_files_restore"). */
+  actOnStoredFile: async (printId: string, fileId: string, action: StoredFileAction): Promise<StoredFileOutcome> => {
+    const res = await fetch(`${apiBase()}/admin/storage/file-action`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ print_id: printId, file_id: fileId, action }),
+    });
+    if (res.status === 401) throw new UnauthorizedError();
+    if (!res.ok) {
+      const { message, code } = await readCodedError(res, "Failed to change the file");
+      throw new StoredFileError(message, code);
+    }
+    return res.json();
+  },
+
   getStorageUsage: async (): Promise<StorageUsage> => {
     const res = await fetch(`${apiBase()}/admin/storage`, { headers: authHeaders() });
     assertOk(res, "Failed to load storage usage");
@@ -271,12 +398,27 @@ export const adminApi = {
     return (await res.json()).cleanup;
   },
 
-  /** Refused with a StorageCleanupError while one is running, or files are being moved or checked. */
-  startStorageCleanup: async (tasks: CleanupTaskKey[], keepPhotos: PhotoKeep | null): Promise<StorageCleanup> => {
+  /** The supporting files there are to pick from, and what `filter` would delete. */
+  previewSupportingCleanup: async (filter: SupportingFilter): Promise<SupportingOverview> => {
+    const res = await fetch(`${apiBase()}/admin/storage/cleanup/supporting`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(filter),
+    });
+    assertOk(res, "Failed to read the supporting files");
+    return res.json();
+  },
+
+  /** Refused with a StorageCleanupError while one is running, or files are being moved or checked. Photos need how
+   *  many each model keeps, supporting files which go. */
+  startStorageCleanup: async (
+    tasks: CleanupTaskKey[],
+    choices: { keepPhotos: PhotoKeep | null; supporting: SupportingStart | null },
+  ): Promise<StorageCleanup> => {
     const res = await fetch(`${apiBase()}/admin/storage/cleanup`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ tasks, keep_photos: keepPhotos }),
+      body: JSON.stringify({ tasks, keep_photos: choices.keepPhotos, supporting: choices.supporting }),
     });
     if (res.status === 401) throw new UnauthorizedError();
     if (!res.ok) {

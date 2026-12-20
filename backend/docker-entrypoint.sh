@@ -33,7 +33,25 @@ if [ -d /app/consume ]; then
   chown "$PUID":"$PGID" /app/consume 2> /dev/null || true
 fi
 
-# Managed migrations: apply any pending Prisma migrations before the app starts.
-npx prisma migrate deploy
+if [ "${THINGPORT_SETUP:-}" = single ]; then
+  # The one-container image (docker/Dockerfile): thingport-run.sh starts its database as the runtime user and applies
+  # the migrations once it's up. Postgres only starts on a folder its user owns, and the secrets beside it are readable
+  # by their owner alone: a changed PUID leaves all of them to the last. Only changed when it isn't theirs, as root may
+  # not change owners at all on some mounts (NFS with root squashed).
+  if [ -d /app/data/postgres ] && [ "$(stat -c %u /app/data/postgres)" != "$PUID" ]; then
+    chown -R "$PUID":"$PGID" /app/data/postgres
+  fi
+  for secret in /app/data/postgres.password /app/data/auth-secret; do
+    if [ -e "$secret" ] && [ "$(stat -c %u "$secret")" != "$PUID" ]; then chown "$PUID":"$PGID" "$secret"; fi
+  done
+  # nginx opens its access log by name, /dev/stdout: Docker's pipe (or terminal), which is root's until handed over.
+  if [ "$(readlink /proc/self/fd/1)" != /dev/null ]; then
+    chown "$PUID" /proc/self/fd/1 2> /dev/null || true
+  fi
+  thingport-nginx-config.sh /etc/nginx/thingport/default.conf.template /etc/nginx/thingport/site.conf
+else
+  # Managed migrations: apply any pending Prisma migrations before the app starts.
+  npx prisma migrate deploy
+fi
 
 exec su-exec "$APP_USER" "$@"

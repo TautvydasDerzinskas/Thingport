@@ -21,6 +21,7 @@ import type {
   User,
 } from "@prisma/client";
 import type { AssetHome } from "./services/modelAssets";
+import type { SiteFilesRestore } from "./services/missingFilesService";
 import type { PrintProfileOut } from "./services/printProfileService";
 import type { SiteLinkOut } from "./services/siteLinkService";
 import { plateThumbPath } from "./services/printService";
@@ -45,6 +46,7 @@ import type { ImportOutcome } from "./services/modelNotifications";
 import { capsOf, kindOfStored, type Caps, type FileRole, type Kind } from "./files/kinds";
 import { withPlace } from "./modelFiles/pending";
 import { authorProfileUrl, storedProfilePage } from "./services/authorProfileUrl";
+import { primaryFile } from "./modelFiles/standAlone";
 
 export type UserOut = {
   id: string;
@@ -183,6 +185,33 @@ export type PrintFileOut = {
   /** As PlateOut's. */
   content_kind: Kind;
   caps: Caps;
+  /** A supporting file whose entry is there and its file isn't: it can't be opened or downloaded until it's restored
+   *  or its entry removed. Left out when it's there, and on lists that don't look. */
+  missing?: true;
+  /** For a missing file, how its site would give it again: "listed" fetches it alone, "zip" downloads the zip it was
+   *  in, which a site may count against the day's downloads, "grab" waits for Thingport Grab's next visit to the site.
+   *  Left out when it can't come back. */
+  restore?: SiteFilesRestore;
+};
+
+/** What a list of a model's supporting files knows of them beyond their rows: which are gone, how its site would give
+ *  those back (services/siteFilesRestore.ts), and which of them it can give back now, within the admin's limit
+ *  (missingFilesService's supportingStateOf). */
+export type SupportingState = {
+  missing: ReadonlySet<string>;
+  restore: SiteFilesRestore | null;
+  restorable: ReadonlySet<string>;
+};
+
+/** The file a model's main action is about (modelFiles/standAlone.ts). */
+export type PrimaryFileOut = {
+  id: string;
+  /** A plate, or for a model with no plates a script or CAD source kept beside them. */
+  role: "plate" | "supporting";
+  filename: string;
+  url: string;
+  content_kind: Kind;
+  caps: Caps;
 };
 
 export type PreviewImageOut = {
@@ -241,6 +270,9 @@ export type PrintOut = {
   /** Any plate carries colours of its own; see PlateOut.own_colors. */
   own_colors: boolean;
   supporting_file_count: number;
+  /** Its first plate; for a model with no plates its first script, else its first CAD source; null for a model of
+   *  pictures alone. What its card shows without a picture, and what its main action is about. */
+  primary_file: PrimaryFileOut | null;
   /** The files kept beside its plates, as GET /print/:id/files lists them, on the detail fetch only: a list of models
    *  carries supporting_file_count instead. */
   supporting_files?: PrintFileOut[];
@@ -430,10 +462,10 @@ export function toPreviewImageOut(image: PreviewImage, home: AssetHome): Preview
   return { id: image.id, position: image.position, url, generated: image.generated };
 }
 
-export function toPrintFileOut(printFile: PrintFile): PrintFileOut {
+export function toPrintFileOut(printFile: PrintFile, state?: SupportingState): PrintFileOut {
   const kind = kindOfStored(printFile.filename);
   const role: FileRole = printFile.role === "PREPARED" ? "prepared" : "supporting";
-  return {
+  const out: PrintFileOut = {
     id: printFile.id,
     filename: printFile.filename,
     folder: printFile.folder ?? null,
@@ -443,21 +475,26 @@ export function toPrintFileOut(printFile: PrintFile): PrintFileOut {
     content_kind: kind,
     caps: capsOf(kind, printFile.filename, role),
   };
+  if (!state?.missing.has(printFile.id)) return out;
+  // Only a file its site gave can be asked of it again, and only while the admin's limit has room for it.
+  const restore = state.restorable.has(printFile.id) ? state.restore : null;
+  return { ...out, missing: true, ...(restore ? { restore } : {}) };
 }
 
 /** The files kept beside a model's plates, as GET /print/:id/files lists them: by name, none still being saved. */
-export function supportingFilesOut(files: PrintFile[]): PrintFileOut[] {
+export function supportingFilesOut(files: PrintFile[], state?: SupportingState): PrintFileOut[] {
   const byName = (a: PrintFile, b: PrintFile) =>
     a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   return withPlace(files)
     .filter((file) => file.role === "SUPPORTING")
     .toSorted(byName)
-    .map(toPrintFileOut);
+    .map((file) => toPrintFileOut(file, state));
 }
 
-function storageParentDir(plates: Plate[]): string | null {
-  if (!plates.length) return null;
-  const parts = plates[0].storagePath.split("/");
+/** The folder of the model's first file that stands on its own. */
+function storageParentDir(file: { storagePath: string } | undefined): string | null {
+  if (!file) return null;
+  const parts = file.storagePath.split("/");
   parts.pop();
   return parts.join("/") || null;
 }
@@ -482,6 +519,12 @@ export function toPrintOut(
   const placed = withPlace(files);
   const supporting = placed.filter((f) => f.role === "SUPPORTING");
   const supportingCount = supporting.length;
+  const primary = primaryFile({ plates: sortedPlates, files: placed });
+  const primaryRow = primary
+    ? primary.role === "plate"
+      ? sortedPlates.find((plate) => plate.id === primary.id)
+      : supporting.find((file) => file.id === primary.id)
+    : undefined;
   // By the kind table, as the Generative filter counts them: a script named with a leading dot is junk, as macOS's "._"
   // copies are, so it isn't the model's script.
   const generatorScripts = supporting
@@ -562,7 +605,7 @@ export function toPrintOut(
     ai_description_pending: print.aiDescriptionSuggestion !== null,
     ai_description_original: aiDescription?.ai_description_original ?? null,
     created_at: print.createdAt.toISOString(),
-    storage_path: storageParentDir(sortedPlates),
+    storage_path: storageParentDir(primaryRow),
     plates: plateOuts,
     preview_images: previewImageOuts,
     thumb_url: coverThumb ?? plateOuts[0]?.thumb_url ?? null,
@@ -571,6 +614,19 @@ export function toPrintOut(
     render_url: plateOuts.find((plate) => plate.render_url)?.render_url ?? null,
     own_colors: plateOuts.some((plate) => plate.own_colors),
     supporting_file_count: supportingCount,
+    primary_file: primary
+      ? {
+          id: primary.id,
+          role: primary.role,
+          filename: primary.filename,
+          url:
+            primary.role === "plate"
+              ? (plateOuts.find((plate) => plate.id === primary.id)?.url ?? "")
+              : `/print/${print.id}/files/${primary.id}`,
+          content_kind: primary.kind,
+          caps: capsOf(primary.kind, primary.filename, primary.role),
+        }
+      : null,
     generator_scripts: generatorScripts,
     generator_script_withheld: print.generatorScriptWithheld,
     license: licenseOut(print),
@@ -890,6 +946,8 @@ type QueueJobOut = ImportJobOut & {
   grab_waiting: number;
   /** How a one-link job came out. */
   outcome: ImportOutcome | null;
+  /** The site files its models left out, listed by GET /import/jobs/:id/skipped. */
+  skipped_count: number;
   can_start: boolean;
   can_pause: boolean;
   can_retry: boolean;
@@ -926,6 +984,7 @@ export function toQueueJobOut(row: QueueJobView): QueueJobOut {
       payload.outcome === "created" || payload.outcome === "profile_added" || payload.outcome === "already_imported"
         ? payload.outcome
         : null,
+    skipped_count: row.skippedCount,
     can_start: row.actions.canStart,
     can_pause: row.actions.canPause,
     can_retry: row.actions.canRetry,

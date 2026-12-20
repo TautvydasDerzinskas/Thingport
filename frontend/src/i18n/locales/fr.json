@@ -1,5 +1,9 @@
 {
   "app": {
+    "settingRow": {
+      "saving": "Enregistrement…",
+      "saved": "Enregistré."
+    },
     "shell": {
       "apiUnreachable": "API injoignable. Vérifiez que le conteneur de l’API est en cours d’exécution et accessible.",
       "backToLibrary": "Retour à la bibliothèque",
@@ -110,8 +114,10 @@
       "linkPlaceholder": "Collez le lien du modèle (MakerWorld, Printables, Thingiverse, MyMiniFactory...)",
       "importFailed": "Échec de l’importation",
       "uploadFailed": "Échec du téléversement : {{files}}",
-      "multiplateImportFailedWithMessage": "Importation multi-fichiers ({{message}})",
-      "multiplateImportFailed": "Importation multi-fichiers",
+      "archiveUnchecked": "Impossible de savoir si {{files}} a été importé : vérifiez vos modèles avant de le téléverser à nouveau",
+      "notAdded_one": "{{files}} n’a pas été ajouté : il lui faut un modèle à accompagner",
+      "notAdded_many": "{{files}} n’ont pas été ajoutés : il leur faut un modèle à accompagner",
+      "notAdded_other": "{{files}} n’ont pas été ajoutés : il leur faut un modèle à accompagner",
       "imported": "Importé : « {{name}} »",
       "profileAdded": "Un profil d’impression a été ajouté à « {{name}} »",
       "alreadyInLibrary": "« {{name}} » est déjà dans votre bibliothèque",
@@ -122,23 +128,53 @@
       "makeronlineListWaiting_other": "{{count}} modèles attendent Thingport Grab : ouvrez makeronline.com avec l’extension, et ils seront importés",
       "makeronlineListWaiting_many": "{{count}} modèles attendent Thingport Grab : ouvrez makeronline.com avec l’extension, et ils seront importés"
     },
-    "zipImport": {
-      "title": "Importer une archive ZIP",
-      "chooseFilesTitle": "Choisir des fichiers",
-      "prompt": "Comment souhaitez-vous traiter cette archive ZIP ?",
-      "importAsZip": "Importer comme archive ZIP",
-      "importAndUnzip": "Importer et décompresser",
-      "reading": "Lecture de l’archive ZIP…",
+    "importAs": {
+      "title": "Importer {{name}}",
+      "files_one": "{{count}} fichier",
+      "files_many": "{{count}} fichiers",
+      "files_other": "{{count}} fichiers",
       "selectedCount": "{{selected}} sur {{total}} sélectionnés",
       "selectAll": "Tout sélectionner",
       "clear": "Tout désélectionner",
-      "noFiles": "Aucun fichier trouvé dans cette archive ZIP.",
-      "importSelected": "Importer la sélection",
+      "importAs": "Importer comme",
+      "importAsHelp": "Un modèle : tous les fichiers dans un seul modèle. Par dossier : chaque dossier contenant un fichier de modèle devient un modèle, avec les fichiers à côté. Par fichier : chaque fichier de modèle devient son propre modèle. Ce qu’aucun modèle ne prend est ignoré.",
+      "modes": {
+        "one": "Un modèle",
+        "folder": "Par dossier",
+        "files": "Par fichier"
+      },
+      "count": {
+        "models_one": "{{count}} modèle",
+        "models_many": "{{count}} modèles",
+        "models_other": "{{count}} modèles",
+        "archives_one": "{{count}} archive à ouvrir",
+        "archives_many": "{{count}} archives à ouvrir",
+        "archives_other": "{{count}} archives à ouvrir",
+        "plates_one": "{{count}} plateau",
+        "plates_many": "{{count}} plateaux",
+        "plates_other": "{{count}} plateaux",
+        "supporting_one": "{{count}} fichier annexe",
+        "supporting_many": "{{count}} fichiers annexes",
+        "supporting_other": "{{count}} fichiers annexes",
+        "pictures_one": "{{count}} image",
+        "pictures_many": "{{count}} images",
+        "pictures_other": "{{count}} images",
+        "skipped_one": "{{count}} ignoré",
+        "skipped_many": "{{count}} ignorés",
+        "skipped_other": "{{count}} ignorés"
+      },
+      "skippedTitle": "Ignorés : aucun modèle ne les prend",
+      "nothingTicked": "Cochez les fichiers à importer",
+      "planning": "Calcul…",
+      "planError": "Impossible de compter ce que donnent ces fichiers",
+      "import_one": "Importer {{count}} modèle",
+      "import_many": "Importer {{count}} modèles",
+      "import_other": "Importer {{count}} modèles",
+      "openArchives_one": "Ouvrir {{count}} archive",
+      "openArchives_many": "Ouvrir {{count}} archives",
+      "openArchives_other": "Ouvrir {{count}} archives",
       "cancel": "Annuler",
-      "close": "Fermer",
-      "readError": "Impossible de lire le contenu de l’archive ZIP",
-      "importError": "Échec de l’importation",
-      "selectAtLeastOne": "Sélectionnez au moins un fichier à importer."
+      "close": "Fermer"
     },
     "collectionImport": {
       "title": "Importer la collection",
@@ -157,25 +193,6 @@
       "importError": "Échec de l’importation",
       "selectAtLeastOne": "Sélectionnez au moins un modèle à importer.",
       "truncatedNotice": "Les {{loaded}} premiers modèles sur {{total}} de cette collection ont été chargés."
-    },
-    "importMode": {
-      "title": "Importer {{count}} fichiers",
-      "prompt": "Comment souhaitez-vous importer ces fichiers ?",
-      "separateTitle": "Importer comme impressions distinctes",
-      "separateDesc": "Chaque fichier devient une impression distincte avec un seul plateau.",
-      "multiplateTitle": "Importer comme un seul modèle avec plusieurs fichiers",
-      "multiplateDesc": "Tous les fichiers sont ajoutés à un seul nouveau modèle, dans l’ordre de sélection.",
-      "importing": "Importation…",
-      "close": "Fermer",
-      "importError": "Échec de l’importation",
-      "folders": {
-        "title": "Importer des dossiers ({{count}} fichiers)",
-        "prompt": "Comment souhaitez-vous importer les modèles de ces dossiers ?",
-        "separateTitle": "Chaque fichier de modèle correspond à un modèle distinct",
-        "separateDesc": "Chaque fichier STL, 3MF, STEP ou OBJ devient un modèle distinct. Chaque dossier est conservé en tant que dossier.",
-        "multiplateTitle": "Chaque dossier correspond à un seul modèle",
-        "multiplateDesc": "Un dossier contenant des fichiers de modèle devient un seul modèle portant le nom du dossier. Ses fichiers de modèle sont ajoutés comme plateaux, ses images deviennent des images d’aperçu et les autres fichiers sont joints."
-      }
     },
     "tagInput": {
       "removeTag": "Retirer {{tag}}"
@@ -513,7 +530,13 @@
       "profilesHelpMany": "Chaque profil devient un fichier distinct du modèle. Ils sont importés un par un en arrière-plan, ce qui peut prendre quelques minutes.",
       "linksPlaceholder": "Collez les liens des modèles, un par ligne. Plusieurs liens sont importés en file d’attente.",
       "linksDetected": "{{count}} liens seront importés un par un en tâche de fond. Les liens en échec pourront être relancés à la fin du traitement.",
-      "batchCollectionsBlocked": "Les liens de collections (« J’aime », collections) ne peuvent être importés qu’un par un. Collez plutôt ici des liens de modèles, ou importez une collection séparément."
+      "batchCollectionsBlocked": "Les liens de collections (« J’aime », collections) ne peuvent être importés qu’un par un. Collez plutôt ici des liens de modèles, ou importez une collection séparément.",
+      "supportingFiles": {
+        "label": "Inclure les fichiers annexes",
+        "help": "Conserve les autres fichiers du site à côté du modèle : instructions, documents, plans et images absentes de sa galerie, jusqu’à la limite par modèle fixée par votre administrateur. Désactivé, seuls les fichiers du modèle lui-même sont conservés.",
+        "off": "Votre administrateur ne conserve aucun fichier du site",
+        "makerworldCost": "Peut utiliser l’un des téléchargements MakerWorld du jour"
+      }
     },
     "userMenu": {
       "logOutFailed": "Impossible de se déconnecter. Vérifiez votre connexion et réessayez.",
@@ -580,7 +603,13 @@
         "achievementsCredited_one": "Vous avez obtenu {{count}} succès jusqu’ici",
         "achievementsCredited_many": "Vous avez obtenu {{count}} succès jusqu’ici",
         "achievementsCredited_other": "Vous avez obtenu {{count}} succès jusqu’ici",
-        "storageFreed": "{{size}} de stockage libérés"
+        "storageFreed": "{{size}} de stockage libérés",
+        "supportingFilesRemoved_one": "Un administrateur a supprimé {{count}} fichier annexe ({{size}}) de vos modèles",
+        "supportingFilesRemoved_other": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles",
+        "supportingFilesRemoved_many": "Un administrateur a supprimé {{count}} fichiers annexes ({{size}}) de vos modèles",
+        "storedFileDeleted": "Un administrateur a supprimé {{name}} de « {{model}} »",
+        "storedEntryRemoved": "Un administrateur a retiré l’entrée du fichier manquant {{name}} de « {{model}} »",
+        "storedFileRestored": "Un administrateur a restauré {{name}} dans « {{model}} »"
       },
       "minutesAgo_many": "il y a {{count}} minutes",
       "hoursAgo_many": "il y a {{count}} heures",
@@ -592,6 +621,9 @@
       "failed": "Échec de la recherche. Veuillez réessayer.",
       "noResults": "Aucun résultat pour « {{query}} ».",
       "sectionModels": "Modèles",
+      "sectionShared": "Partagé avec vous",
+      "sectionPartners": "Des partenaires",
+      "seeAllShared": "Voir tous les modèles partagés correspondant à « {{query}} » dans Explorer",
       "seeAllModels": "Voir tous les modèles correspondant à « {{query}} »",
       "resultsTitle": "« {{query}} »",
       "resultsSubtitle": "Résultats de la recherche",
@@ -822,6 +854,21 @@
         "remove": "Retirer le lien",
         "empty": "Aucun lien dans cette file d’attente.",
         "loadFailed": "Impossible de charger les liens."
+      },
+      "skipped": {
+        "count_one": "{{count}} fichier non gardé",
+        "count_many": "{{count}} fichiers non gardés",
+        "count_other": "{{count}} fichiers non gardés",
+        "help": "Fichiers que le site propose à côté de ceux du modèle et que cet import a laissés de côté, et pourquoi : au-delà de la limite fixée par un admin pour les fichiers d’un site, un type qui n’est pas gardé depuis les sites, ou un fichier que le site n’a pas envoyé. Le guide d’import indique quels sites gardent leurs autres fichiers.",
+        "loadFailed": "Impossible de charger les fichiers non gardés.",
+        "reason": {
+          "kind": "Un type qui n’est pas gardé depuis les sites",
+          "off": "Les fichiers du site sont désactivés",
+          "limit": "Au-delà de la limite par modèle",
+          "sameName": "Un fichier de ce nom est arrivé avant",
+          "gallery": "Copie d’une image de la galerie",
+          "fetch": "Le site ne l’a pas envoyé"
+        }
       },
       "itemStatus": {
         "PENDING": "en attente",
@@ -1564,6 +1611,15 @@
         "saveFailed": "Impossible d’enregistrer le nombre de photos à garder",
         "loadFailed": "Impossible de charger le nombre de photos à garder."
       },
+      "siteFilesLimit": {
+        "label": "Fichiers du site par modèle",
+        "help": "Quelle part des autres fichiers d’un site un import garde pour chaque modèle, à côté de ses fichiers de modèle : instructions, documents, plans et images absentes de sa galerie. « Désactivé » n’en garde aucun ; « Tout » les garde tous, dans la limite de taille des imports. Les modèles déjà enregistrés gardent les leurs.",
+        "off": "Désactivé",
+        "any": "Tout",
+        "megabytes": "{{size}} Mo",
+        "saveFailed": "Impossible d’enregistrer la part des fichiers du site à garder",
+        "loadFailed": "Impossible de charger la part des fichiers du site à garder."
+      },
       "freeSpace": {
         "open": "Libérer de l’espace",
         "freeing": "Libération de l’espace…",
@@ -1588,6 +1644,11 @@
             "title": "Photos en trop",
             "detail": "Ne garder que les premières photos de chaque modèle",
             "help": "Supprime les photos de chaque modèle au-delà des premières, la couverture toujours gardée. Les imports et nouvelles synchronisations en gardent ensuite autant (Photos par modèle)."
+          },
+          "supporting": {
+            "title": "Fichiers annexes",
+            "detail": "Guides, CAO, images et archives gardés à côté des modèles",
+            "help": "Fichiers gardés à côté des plateaux des modèles : guides, sources CAO, images, archives et autres. Choisissez les types et formats à supprimer. Les plateaux et les impressions préparées ne sont jamais touchés, un modèle sans plateau garde son dernier script ou fichier CAO, et chaque propriétaire est prévenu de ce qui a été supprimé."
           }
         },
         "cantUndo": "Irréversible",
@@ -1617,7 +1678,61 @@
         "refused": {
           "running": "Libération de l’espace déjà en cours",
           "moving": "Les fichiers des modèles sont en cours de déplacement ; réessayez une fois terminé",
-          "checking": "Les fichiers identiques sont en cours de vérification ; réessayez une fois terminé"
+          "checking": "Les fichiers identiques sont en cours de vérification ; réessayez une fois terminé",
+          "supportingChanged": "Les fichiers annexes ont changé ; vérifiez de nouveau ce qui sera supprimé"
+        },
+        "confirmSupportingTitle_one": "Supprimer {{files}} fichier annexe ?",
+        "confirmSupportingTitle_other": "Supprimer {{files}} fichiers annexes ?",
+        "confirmSupportingTitle_many": "Supprimer {{files}} fichiers annexes ?",
+        "confirmSupportingMessage_one": "{{size}} de {{models}} modèle, supprimés définitivement. Son propriétaire est prévenu de ce qui a été supprimé.",
+        "confirmSupportingMessage_other": "{{size}} de {{models}} modèles, supprimés définitivement. Leurs propriétaires sont prévenus de ce qui a été supprimé.",
+        "confirmSupportingMessage_many": "{{size}} de {{models}} modèles, supprimés définitivement. Leurs propriétaires sont prévenus de ce qui a été supprimé.",
+        "confirmSupportingAction": "Supprimer les fichiers",
+        "supporting": {
+          "kind": "Type",
+          "format": "Format",
+          "none": "Aucun fichier annexe",
+          "noExtension": "Sans extension",
+          "importedOnly": "Seulement ceux gardés à l’import",
+          "importedOnlyHelp": "Activé, seuls les fichiers qu’un import a gardés depuis le site d’un modèle sont supprimés. Désactivé, ceux ajoutés par quelqu’un le sont aussi.",
+          "addedStay": "Les fichiers ajoutés par quelqu’un restent",
+          "addedGo": "Les fichiers ajoutés par quelqu’un sont supprimés aussi",
+          "pick": "Choisissez les types à supprimer",
+          "loadFailed": "Impossible de lire les fichiers annexes",
+          "untouched": "Les plateaux, et les fichiers ajoutés par quelqu’un, ne sont jamais touchés.",
+          "untouchedAll": "Les plateaux et les impressions préparées ne sont jamais touchés.",
+          "dryRun_one": "Supprimerait {{files}} fichier, {{size}},",
+          "dryRun_other": "Supprimerait {{files}} fichiers, {{size}},",
+          "dryRun_many": "Supprimerait {{files}} fichiers, {{size}},",
+          "fromModels_one": "de {{models}} modèle.",
+          "fromModels_other": "de {{models}} modèles.",
+          "fromModels_many": "de {{models}} modèles.",
+          "kept_one": "{{files}} fichier reste : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "kept_other": "{{files}} fichiers restent : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "kept_many": "{{files}} fichiers restent : un modèle sans plateau garde son dernier script ou fichier CAO.",
+          "personFiles_one": "{{files}} fichier · {{size}}",
+          "personFiles_other": "{{files}} fichiers · {{size}}",
+          "personFiles_many": "{{files}} fichiers · {{size}}",
+          "morePeople_one": "{{count}} autre personne",
+          "morePeople_other": "{{count}} autres personnes",
+          "morePeople_many": "{{count}} autres personnes",
+          "kinds": {
+            "mesh": "Fichiers de modèle",
+            "laser": "Fichiers laser",
+            "sliced": "Fichiers tranchés",
+            "cad": "Sources CAO",
+            "script": "Scripts",
+            "picture": "Images",
+            "document": "Documents",
+            "licence": "Licences",
+            "archive": "Archives",
+            "scene-part": "Parties de scène",
+            "cg-scene": "Scènes d’animation et de CG",
+            "program": "Programmes",
+            "junk": "Fichiers système",
+            "other": "Autres fichiers"
+          },
+          "showFiles": "Afficher ces fichiers"
         }
       },
       "website": {
@@ -1648,6 +1763,8 @@
           "untested": "Non testé"
         },
         "facts": {
+          "databaseBundled": "intégrée au conteneur",
+          "databaseExternal": "depuis DATABASE_URL",
           "diskFree": "{{free}} libres sur {{total}}",
           "memory": "{{available}} disponibles sur {{total}}",
           "memoryContainer": "{{available}} disponibles sur les {{total}} du conteneur",
@@ -1760,8 +1877,11 @@
       },
       "updateCheck": {
         "heading": "Vérification des mises à jour",
-        "subtitle": "Vérifie si une version plus récente de Thingport est disponible pour ce backend et ce frontend.",
+        "subtitle": "Vérifie si une version plus récente de Thingport est disponible.",
         "running": "Backend en cours d’exécution {{backend}} · frontend {{frontend}}",
+        "runningVersion": "Thingport {{version}} en cours d’exécution",
+        "setupSingle": "un conteneur",
+        "setupSplit": "deux conteneurs",
         "checking": "Recherche de mises à jour…",
         "unknown": "Impossible de vérifier les mises à jour : cette version n’a pas été publiée sous forme d’image Docker (par exemple une version de développement locale).",
         "failed": "Impossible de vérifier les mises à jour. Réessayez plus tard.",
@@ -1769,7 +1889,19 @@
         "availableTitle": "Une mise à jour est disponible",
         "backendOutdated": "Une version plus récente du backend est disponible.",
         "frontendOutdated": "Une version plus récente du frontend est disponible.",
-        "howTo": "Mettez à jour en téléchargeant les dernières images Docker : exécutez « docker compose pull », puis « docker compose up -d » (ou l’équivalent pour votre déploiement)."
+        "appOutdated": "Une version plus récente de Thingport est disponible.",
+        "howTo": "Mettez à jour en téléchargeant les dernières images Docker : exécutez « docker compose pull », puis « docker compose up -d » (ou l’équivalent pour votre déploiement).",
+        "oneContainer": {
+          "availableTitle": "Thingport tourne désormais dans un seul conteneur",
+          "availableBody": "Cette instance en utilise deux. Un seul conteneur est plus simple à gérer, et le passage conserve vos données.",
+          "deprecatedTitle": "Passez à l’installation en un seul conteneur",
+          "deprecatedBody": "L’installation en deux conteneurs est obsolète et ne reçoit plus de mises à jour que pour une durée limitée.",
+          "endedTitle": "L’installation en deux conteneurs ne reçoit plus de mises à jour",
+          "endedBody": "Passez à un seul conteneur pour continuer à recevoir les mises à jour.",
+          "endedBodyVersion": "{{version}} était sa dernière version. Passez à un seul conteneur pour continuer à recevoir les mises à jour.",
+          "help": "Un seul conteneur réunit l’application, nginx et sa propre base de données : une seule image à mettre à jour, que les boutiques d’applications des NAS peuvent proposer. Le passage conserve vos modèles, fichiers, réglages et comptes.",
+          "howToMove": "Comment migrer"
+        }
       },
       "storage": {
         "heading": "Structure de stockage",
@@ -1895,8 +2027,8 @@
         "activeBody": "Surveillance de {{path}}. Les fichiers sont importés quelques secondes après avoir cessé de changer, puis déplacés vers le stockage, si bien que le dossier se vide tout seul. Les dossiers restent des dossiers, et les archives ZIP sont décompressées comme s’il s’agissait de dossiers. Tout élément qui ne peut pas être importé est déplacé vers « {{notImported}} » dans ce dossier.",
         "userLabel": "Importer dans la bibliothèque de",
         "modeLabel": "Mode d’importation",
-        "modeSeparateDesc": "Chaque fichier STL, 3MF, STEP ou OBJ devient son propre modèle.",
-        "modeFolderDesc": "Un dossier contenant des fichiers de modèle devient un seul modèle portant le nom du dossier. Ses fichiers de modèle sont ajoutés comme plateaux, ses images deviennent des images d’aperçu et les autres fichiers sont joints.",
+        "modeSeparateDesc": "Chaque fichier de modèle, tranché, script ou CAO devient son propre modèle.",
+        "modeFolderDesc": "Un dossier contenant un fichier de modèle, tranché, script ou CAO devient un modèle portant son nom ; les dossiers qu’il contient sans aucun de ces fichiers le rejoignent. Les images deviennent des images d’aperçu et les autres fichiers sont joints.",
         "save": "Enregistrer les paramètres d’importation automatique",
         "saving": "Enregistrement…",
         "saved": "Paramètres d’importation automatique enregistrés.",
@@ -2369,7 +2501,9 @@
           "migration_export_read": "Copiée par une autre instance",
           "achievement_settings_changed": "Succès modifiés",
           "storage_cleanup_started": "Libération d’espace lancée",
-          "photos_per_model_changed": "Nombre de photos par modèle modifié"
+          "photos_per_model_changed": "Nombre de photos par modèle modifié",
+          "import_supporting_files_changed": "Part des fichiers du site gardés par modèle modifiée",
+          "storage_file_changed": "Fichier stocké modifié"
         },
         "authorsLinked": "{{count}} modèle(s) relié(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} description(s) sur {{total}} modifiée(s)",
@@ -2411,7 +2545,15 @@
         "photosKept_one": "{{count}} photo par modèle",
         "photosKept_other": "{{count}} photos par modèle",
         "photosKept_many": "{{count}} photos par modèle",
-        "photosKeptAll": "Toutes les photos"
+        "photosKeptAll": "Toutes les photos",
+        "supportingFiles": "Fichiers annexes ({{kinds}})",
+        "storedFile": {
+          "delete": "{{name}} supprimé de « {{model}} »",
+          "restore": "{{name}} restauré dans « {{model}} »",
+          "forget": "Entrée de {{name}} retirée de « {{model}} »",
+          "restoreWaiting": "{{name}} de « {{model}} » attend la prochaine visite de Thingport Grab",
+          "restoreLeft": "{{name}} n’est pas revenu dans « {{model}} ». {{reason}}"
+        }
       },
       "rendering": {
         "heading": "Rendu",
@@ -2507,7 +2649,8 @@
           "thumb": "Miniature",
           "render": "Rendu",
           "preview": "Aperçu 3D",
-          "slicer": "Copie pour le trancheur"
+          "slicer": "Copie pour le trancheur",
+          "prepared": "Impression préparée"
         },
         "location": {
           "source": "À sa source",
@@ -2517,7 +2660,82 @@
           "source": "Conservé à l’endroit où il a été récupéré, en dehors du dossier de stockage",
           "missing": "Ni dans le stockage, ni à l’endroit où il a été récupéré"
         },
-        "folderSummary_many": "{{count}} fichiers · {{size}}"
+        "folderSummary_many": "{{count}} fichiers · {{size}}",
+        "search": "Rechercher dans tout le stockage",
+        "clearText": "Effacer le texte recherché",
+        "sortLabel": "Trier par",
+        "sort": {
+          "name": "Nom",
+          "size": "Taille"
+        },
+        "tree": "Dossiers",
+        "expand": "Afficher les dossiers de {{name}}",
+        "collapse": "Masquer les dossiers de {{name}}",
+        "groupsLabel": "Afficher seulement",
+        "groupSize": "{{group}} {{size}}",
+        "missing": "Manquants",
+        "missingCount": "Manquants : {{files}}",
+        "missingFromStorage": "Manquant dans le stockage",
+        "origin": {
+          "import": "de {{site}}",
+          "added": "ajouté"
+        },
+        "more": "Plus pour {{name}}",
+        "working": "En cours…",
+        "actions": {
+          "open": "Ouvrir le modèle",
+          "show": "Afficher dans le dossier",
+          "download": "Télécharger",
+          "restore": "Restaurer depuis {{site}}",
+          "forget": "Retirer l’entrée",
+          "delete": "Supprimer"
+        },
+        "confirm": {
+          "deleteTitle": "Supprimer {{name}} ?",
+          "deleteMessage": "Il est supprimé définitivement du modèle « {{model}} » de {{owner}}, qui en est averti.",
+          "forgetTitle": "Retirer l’entrée de {{name}} ?",
+          "forgetMessage": "Le fichier a disparu ; son entrée quitte le modèle « {{model}} » de {{owner}}, qui en est averti.",
+          "deleteMessageOwn": "Il est supprimé définitivement de votre modèle « {{model}} ».",
+          "forgetMessageOwn": "Le fichier a disparu ; son entrée quitte votre modèle « {{model}} »."
+        },
+        "done": {
+          "deleted": "{{name}} supprimé",
+          "forgotten": "Entrée de {{name}} retirée",
+          "restored": "{{name}} est de retour",
+          "restoreWaiting": "{{name}} revient lors de la prochaine visite de {{owner}} sur {{site}} avec Thingport Grab",
+          "restoreLeft": "{{name}} n’est pas revenu. {{reason}}"
+        },
+        "refused": {
+          "notMissing": "Le fichier est là, son entrée reste donc",
+          "noSiteRestore": "Le site de ce modèle ne peut pas rendre ses fichiers",
+          "restoring": "Les fichiers de ce modèle sont déjà en cours de restauration",
+          "lastFile": "C’est le dernier fichier du modèle, il reste donc"
+        },
+        "searching": "Recherche…",
+        "noMatches": "Aucun fichier ne correspond",
+        "backToFolders": "Revenir aux dossiers",
+        "wouldDelete": "Libérer de l’espace supprimerait",
+        "fromImports": "des imports",
+        "fromAnyone": "importés ou ajoutés",
+        "clear": "Effacer la recherche",
+        "clearShown": "Ne plus afficher ces fichiers",
+        "groups": {
+          "model": "Fichiers des modèles",
+          "supporting": "Fichiers annexes",
+          "prepared": "Impressions préparées",
+          "pictures": "Images",
+          "previews": "Aperçus 3D",
+          "slicer": "Copies pour le trancheur"
+        },
+        "fileCount_one": "{{count}} fichier",
+        "fileCount_other": "{{count}} fichiers",
+        "fileCount_many": "{{count}} de fichiers",
+        "resultsSummary_one": "{{files}} fichier · {{size}}",
+        "resultsSummary_other": "{{files}} fichiers · {{size}}",
+        "resultsSummary_many": "{{files}} de fichiers · {{size}}",
+        "biggestShown_one": "le plus gros affiché",
+        "biggestShown_other": "les {{count}} plus gros affichés",
+        "biggestShown_many": "les {{count}} plus gros affichés"
       },
       "signIn": {
         "heading": "Méthodes de connexion",
@@ -3154,7 +3372,7 @@
           "upload": "Le téléverser",
           "onServer": "Il est déjà sur ce serveur",
           "drop": "Déposez ici le dump de la base de données de l’ancienne instance, ou cliquez pour le choisir",
-          "dropHelp": "Fait avec pg_dump -Fc, une fois le backend de l’ancienne instance arrêté, pour que rien ne change ensuite. Jusqu’à 512 Mo passent par le serveur web ; déposez-en un plus gros sur le serveur.",
+          "dropHelp": "Fait avec pg_dump -Fc, une fois le backend de l’ancienne instance arrêté, pour que rien ne change ensuite. Par défaut, jusqu’à 512 Mo passent par le serveur web (UPLOAD_MAX_MB) ; déposez-en un plus gros sur le serveur.",
           "uploading": "Téléversement : {{percent}} %",
           "dumpPath": "Chemin du dump sur ce serveur",
           "folder": "Son dossier de stockage, tel que ce serveur le voit",
@@ -4018,6 +4236,12 @@
         "play": "Lire la vidéo : {{title}}",
         "openYoutube": "{{title}} sur YouTube (s’ouvre dans un nouvel onglet)",
         "watchOnYoutube": "Regarder sur YouTube"
+      },
+      "oneContainer": {
+        "available": "Thingport tourne désormais dans un seul conteneur.",
+        "deprecated": "L’installation en deux conteneurs est obsolète.",
+        "ended": "L’installation en deux conteneurs ne reçoit plus de mises à jour.",
+        "move": "Passer à un seul conteneur"
       }
     },
     "floatingPanel": {
@@ -4410,7 +4634,66 @@
       },
       "lead_many": "{{count}} modèles de votre bibliothèque n'ont plus aucun fichier sur le disque — ni les fichiers des modèles, ni les images. Ils ne peuvent pas être ouverts, imprimés ni téléchargés avant le retour des fichiers.",
       "allWellDetail_many": "{{count}} modèles vérifiés.",
-      "manyWarning_many": "{{count}} modèles d'un coup, c'est beaucoup : les sites peuvent demander à Thingport de ralentir ou d'attendre, cela peut donc prendre du temps. L'opération tourne en arrière-plan et vous pouvez l'arrêter à tout moment."
+      "manyWarning_many": "{{count}} modèles d'un coup, c'est beaucoup : les sites peuvent demander à Thingport de ralentir ou d'attendre, cela peut donc prendre du temps. L'opération tourne en arrière-plan et vous pouvez l'arrêter à tout moment.",
+      "tabs": {
+        "models": "Modèles ({{count}})",
+        "supporting": "Fichiers annexes ({{count}})"
+      },
+      "supporting": {
+        "title": "Des fichiers annexes manquent",
+        "lead_one": "1 fichier annexe a disparu du stockage, d'un modèle qui s'ouvre encore.",
+        "lead_other": "{{count}} fichiers annexes ont disparu du stockage, de modèles qui s'ouvrent encore.",
+        "lead_many": "{{count}} fichiers annexes ont disparu du stockage, de modèles qui s'ouvrent encore.",
+        "leadHelp": "Les fichiers annexes sont les guides, fichiers CAO et autres fichiers gardés à côté d'un modèle. Il s'ouvre et s'imprime encore sans eux. Un fichier fourni par un site peut être récupéré à nouveau sur ce site, dans la limite fixée par l'administrateur pour les fichiers des sites ; pour un fichier ajouté par quelqu'un, seule son entrée peut être supprimée.",
+        "allWell": "Tous les fichiers annexes sont là",
+        "stats": {
+          "missing": "Manquants",
+          "restorable": "Récupérables",
+          "lost": "Irrécupérables"
+        },
+        "fromZip_one": "1 est venu dans le ZIP d'un site : restaurez-le depuis la page de son modèle, car cela retélécharge le ZIP.",
+        "fromZip_other": "{{count}} sont venus dans le ZIP d'un site : restaurez-les depuis la page de chaque modèle, car cela retélécharge le ZIP.",
+        "fromZip_many": "{{count}} sont venus dans le ZIP d'un site : restaurez-les depuis la page de chaque modèle, car cela retélécharge le ZIP.",
+        "sites_one": "1 site",
+        "sites_other": "{{count}} sites",
+        "sites_many": "{{count}} sites",
+        "actions": {
+          "restore": {
+            "title": "Restaurer les fichiers manquants",
+            "detail_one": "Récupère à nouveau 1 fichier depuis {{sites}}, dans la limite.",
+            "detail_other": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
+            "detail_many": "Récupère à nouveau {{count}} fichiers depuis {{sites}}, dans la limite.",
+            "none": "Aucun ne peut être récupéré à nouveau depuis un site qui liste ses fichiers, dans la limite."
+          },
+          "remove": {
+            "title": "Supprimer les entrées manquantes",
+            "detail_one": "Supprime l'entrée d'1 fichier qui ne peut pas revenir.",
+            "detail_other": "Supprime les entrées de {{count}} fichiers qui ne peuvent pas revenir.",
+            "detail_many": "Supprime les entrées de {{count}} fichiers qui ne peuvent pas revenir.",
+            "none": "Tous les fichiers manquants peuvent revenir."
+          }
+        },
+        "confirm": {
+          "restore": {
+            "title_one": "Restaurer 1 fichier ?",
+            "title_other": "Restaurer {{count}} fichiers ?",
+            "title_many": "Restaurer {{count}} fichiers ?",
+            "message_one": "Thingport demande ce seul fichier au site et le remet à côté de son modèle. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "message_other": "Thingport demande à chaque site ces seuls fichiers et les remet à côté de leurs modèles. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "message_many": "Thingport demande à chaque site ces seuls fichiers et les remet à côté de leurs modèles. Cela s'exécute en arrière-plan, et vous pouvez l'arrêter à tout moment.",
+            "confirm": "Restaurer"
+          },
+          "remove": {
+            "title_one": "Supprimer 1 entrée ?",
+            "title_other": "Supprimer {{count}} entrées ?",
+            "title_many": "Supprimer {{count}} entrées ?",
+            "message_one": "Le modèle perd l'entrée d'un fichier déjà disparu. Les fichiers présents ne sont jamais touchés.",
+            "message_other": "Les modèles perdent les entrées de fichiers déjà disparus. Les fichiers présents ne sont jamais touchés.",
+            "message_many": "Les modèles perdent les entrées de fichiers déjà disparus. Les fichiers présents ne sont jamais touchés.",
+            "confirm": "Supprimer"
+          }
+        }
+      }
     },
     "modelRepairProgress": {
       "stop": "Arrêter la réparation",
@@ -4440,6 +4723,22 @@
           "On dépoussière l'étagère vide…",
           "On dit au revoir aux fantômes…"
         ]
+      },
+      "restore": {
+        "starting": "Préparation de la restauration des fichiers annexes…",
+        "label": "{{phrase}} {{done}} sur {{total}}",
+        "phrases": [
+          "Restauration des fichiers annexes…",
+          "On redemande ce guide au site…",
+          "Les fichiers retrouvent leurs modèles…",
+          "Nouvelle récupération des fichiers CAO…",
+          "À la recherche du README disparu…"
+        ]
+      },
+      "remove": {
+        "starting": "Préparation de la suppression des entrées manquantes…",
+        "label": "{{phrase}} {{done}} sur {{total}}",
+        "phrases": ["Suppression des entrées manquantes…", "On range ce qui a disparu…", "On vide les entrées vides…"]
       }
     },
     "studio": {
@@ -4784,14 +5083,38 @@
       },
       "panels": {
         "label": "Panneaux",
-        "features": "Objets / Plateaux",
         "properties": "Propriétés",
         "hide": "Masquer {{panel}}",
         "show": "Afficher {{panel}}",
         "resize": "Redimensionner {{panel}}",
         "resizeHint": "Faites glisser pour redimensionner. Double-cliquez pour la largeur par défaut.",
         "print": "Impression",
-        "rightPanel": "Propriétés / Impression"
+        "resizeHeight": "Redimensionner la hauteur de {{panel}}",
+        "resizeHeightHint": "Faites glisser pour redimensionner. Double-cliquez pour la hauteur par défaut.",
+        "split": "Redimensionner {{above}} et {{below}}",
+        "rails": {
+          "left": "Panneaux de gauche",
+          "right": "Panneaux de droite",
+          "bottom": "Panneaux du bas"
+        },
+        "dragHint": "Faites glisser vers une autre barre, ou sur la vue pour le faire flotter",
+        "windowHint": "Faites glisser pour déplacer, ou sur une barre pour l’ancrer",
+        "pin": "Épingler à côté de la barre",
+        "unpin": "Désépingler : ouvrir au-dessus de la vue",
+        "options": "Options de {{panel}}",
+        "modes": {
+          "docked": "Épinglé à côté de la barre",
+          "peek": "Ouvrir au-dessus de la vue",
+          "floating": "Flottant"
+        },
+        "moveTo": {
+          "left": "Barre de gauche",
+          "right": "Barre de droite",
+          "bottom": "Barre du bas"
+        },
+        "reset": "Réinitialiser la disposition",
+        "dropHere": "Déposer ici",
+        "dropFloat": "Déposer pour le faire flotter ici"
       },
       "viewCube": {
         "label": "Cube de vue : cliquez sur une face, une arête ou un coin pour regarder de là, faites-le glisser pour tourner la vue",
@@ -5142,8 +5465,6 @@
         "noUnit": "Aucune",
         "unit": "Unité",
         "unitOf": "Unité de {{name}}",
-        "pin": "Épingler à côté des Propriétés",
-        "unpin": "Faire flotter au-dessus de la vue",
         "more": "Plus pour {{name}}"
       },
       "check": {
@@ -6509,11 +6830,9 @@
     "sort": {
       "newest": "Plus récents",
       "popular": "Populaires",
-      "downloads": "Les plus imprimés",
       "relevance": "Pertinence",
       "oldest": "Plus anciens",
       "leastPopular": "Moins populaires",
-      "fewestDownloads": "Les moins imprimés",
       "leastRelevant": "Moins pertinents",
       "fewestModels": "Moins de modèles",
       "reverseAlphabetical": "{{label}} (Z–A)"
@@ -6523,7 +6842,9 @@
       "addedToFavorites": "« {{name}} » ajouté aux favoris",
       "removedFromFavorites": "« {{name}} » retiré des favoris",
       "importedFrom": "Importé depuis {{provider}}",
-      "uploadedDirectly": "Téléversé directement sur Thingport"
+      "uploadedDirectly": "Téléversé directement sur Thingport",
+      "kindScript": "Script",
+      "kindCad": "CAO"
     },
     "linkSource": {
       "action": "Lier à un fournisseur",
@@ -6602,7 +6923,7 @@
       "title": "Publier sur {{site}}",
       "help": "Envoie le modèle sur {{site}} : ses informations, images et profils d'impression, chaque 3MF tel que le site en a besoin. Le modèle ici ne change pas.",
       "loadFailed": "Impossible de charger ce dont la publication a besoin. Veuillez réessayer.",
-      "connect": "Connecter",
+      "connect": "Connecter {{site}}",
       "back": "Retour",
       "next": "Suivant",
       "publish": "Publier",
@@ -6649,6 +6970,7 @@
       },
       "pictures": {
         "count": "{{count}} choisies : de {{min}} à {{max}}, la première est la couverture",
+        "realPhotos": "Pour le publier en public, ajoutez de vraies photos d'une impression : la plupart des sites approuvent rarement un modèle montré uniquement en rendus.",
         "render": "Rendu Thingport",
         "photo": "Image",
         "picked": "{{label}}, choisie en {{n}}",
@@ -6663,11 +6985,13 @@
         "title": "Titre du profil",
         "checking": "Vérification…",
         "ready": "Prêt",
+        "readyNote": "Prêt, avec une remarque",
+        "cannotGo": "Impossible à publier",
         "fixed": "Corrigé dans la copie : {{fix}}",
         "slicer": "À corriger dans {{slicer}} : {{problem}}",
         "cannot": "Impossible à publier : {{problem}}",
         "printer": "Imprimante",
-        "pickPrinter": "Choisissez l'imprimante pour laquelle le publier",
+        "needsPrinter": "Il faut une imprimante",
         "printersFailed": "Impossible de charger les imprimantes",
         "printerNozzle": "{{model}} · buse de {{nozzle}} mm"
       },
@@ -6710,6 +7034,7 @@
         "privateHelp": "Publié pour vous seul, une fois vérifié par {{site}}. Rendez-le public là-bas quand vous voulez.",
         "publicHelp": "{{site}} examine les modèles publics avant que d'autres les voient : c'est plus long, et il faut de vraies photos de chaque impression.",
         "measuring": "Vérification de la description pour {{site}}…",
+        "before": "Avant l'envoi",
         "summary": "{{title}}: {{profiles}}, {{pictures}}",
         "profiles_one": "{{count}} profil d'impression",
         "profiles_other": "{{count}} profils d'impression",
@@ -6796,7 +7121,7 @@
         "description-long": "La description est trop longue pour {{site}} en texte brut, avec l'adresse de chaque lien écrite en entier : raccourcissez-la.",
         "other-account": "Vous êtes connecté à un autre compte {{site}} que celui sur lequel cela a commencé : publiez-le à nouveau pour l'y envoyer.",
         "link-failed": "Il est sur {{site}}, mais sa page n'a pas pu être ajoutée aux liens du modèle.",
-        "siteSaid": "{{site}} a répondu : {{message}}"
+        "siteSaid": "{{site}} a répondu"
       },
       "actionMany": "Publier sur…",
       "multi": {
@@ -7154,7 +7479,8 @@
         "remember": "Retenir pour {{slicer}}",
         "changeLater": "modifiable dans Configuration",
         "open": "Ouvrir"
-      }
+      },
+      "addPictures": "Ajouter des images"
     },
     "supporting": {
       "title": "Fichiers annexes",
@@ -7195,7 +7521,28 @@
       "madePlate": "{{name}} est désormais un fichier du modèle",
       "madeSupporting": "{{name}} est désormais un fichier annexe",
       "printChip": "Impression",
-      "stopPrint": "Ne plus utiliser comme l’impression"
+      "stopPrint": "Ne plus utiliser comme l’impression",
+      "missing": "Absent du stockage",
+      "missingCount": "Fichiers manquants : {{count}}",
+      "missingRestorable": "récupérables : {{count}}",
+      "missingHelp": "Leurs entrées sont conservées, mais les fichiers ne sont plus dans le stockage : un dossier a été supprimé, ou le stockage a été restauré sans eux. Restaurer récupère à nouveau ceux que le site du modèle a fournis ; Retirer les entrées retire les entrées. Tout télécharger les laisse de côté.",
+      "missingHelpOthers": "Leurs entrées sont conservées, mais les fichiers ne sont plus dans le stockage : un dossier a été supprimé, ou le stockage a été restauré sans eux. Tout télécharger les laisse de côté.",
+      "restoreZipHelp": "{{site}} les fournit dans le ZIP du modèle : une restauration le télécharge donc à nouveau, ce que le site peut décompter de vos téléchargements du jour.",
+      "restoreGrabHelp": "{{site}} ne donne ses fichiers qu'à Thingport Grab : une restauration attend donc la prochaine visite de Grab sur {{site}}.",
+      "restore": "Restaurer",
+      "restoreFrom": "Restaurer depuis {{site}}",
+      "restoring": "Restauration…",
+      "removeMissing": "Retirer les entrées",
+      "removeMissingTitle": "Retirer les entrées manquantes ?",
+      "removeMissingOne": "L'entrée de {{name}} est retirée du modèle. Son fichier a déjà disparu.",
+      "removeMissingConfirm": "Entrées sans fichier : {{count}}. Elles sont retirées du modèle.",
+      "removedMissing": "Entrées retirées : {{count}}",
+      "removeMissingKeeps": "Si cela retire tous les fichiers sur lesquels repose le modèle, leurs entrées restent, pour que la réparation de la bibliothèque puisse les récupérer.",
+      "keptMissing": "Gardées pour la réparation de la bibliothèque : {{count}}",
+      "restored": "Fichiers restaurés : {{count}}",
+      "notRestored": "Non restaurés ({{reason}}) : {{names}}",
+      "nothingToRestore": "Plus rien à restaurer",
+      "restoreWaiting": "En attente de Thingport Grab : ouvrez {{site}} dans un navigateur avec Grab et les fichiers reviendront"
     },
     "customizer": {
       "title": "Personnalisation de {{model}}",
@@ -8098,7 +8445,12 @@
       "allowsRemix": "Remix",
       "allowsRemixHint": "Uniquement les modèles dont la licence permet de les modifier.",
       "licensed": "Uniquement avec une licence",
-      "licensedHint": "Exclure les modèles dont la source n'indique pas la licence."
+      "licensedHint": "Exclure les modèles dont la source n'indique pas la licence.",
+      "printed": "État d’impression",
+      "printedHint": "Imprimé signifie qu’au moins une impression est enregistrée. Marquez un modèle comme imprimé depuis sa page.",
+      "printedAll": "Tous",
+      "printedYes": "Imprimés",
+      "printedNo": "Non imprimés"
     },
     "license": {
       "title": "Licence",
@@ -8253,6 +8605,18 @@
         "label": "Afficher",
         "all": "Partout",
         "here": "Cette instance"
+      },
+      "search": {
+        "placeholder": "Rechercher des modèles et collections partagés",
+        "label": "Rechercher dans Explorer",
+        "clear": "Effacer la recherche",
+        "kind": "Afficher",
+        "models": "Modèles",
+        "collections": "Collections",
+        "noModels": "Aucun modèle partagé ne correspond à « {{query}} »",
+        "noCollections": "Aucune collection partagée ne correspond à « {{query}} »",
+        "failed": "La recherche a échoué. Réessayez.",
+        "moreFailed": "Impossible de charger plus de résultats. Réessayez."
       },
       "sharedWithYou": "Partagées avec vous",
       "sharedWithYouHelp": "Les collections que leurs propriétaires ont partagées avec vous et quelques autres. Personne d'autre ne les voit dans Explorer.",

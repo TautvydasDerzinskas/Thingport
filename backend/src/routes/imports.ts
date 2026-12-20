@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type Request, type Response, Router } from "express";
 import { z, type ZodType, type ZodTypeDef } from "zod";
+import { PLAN_MODES } from "../intake/plan";
 import { requireAuth } from "../auth";
 import { HttpError } from "../utils/fileUtils";
 import { isJunk } from "../files/names";
@@ -35,7 +36,9 @@ import { notifyImportRun } from "../services/modelNotifications";
 import { maskQueued, toImportJobItemOut, toImportJobOut } from "../dto";
 import type { Prisma } from "@prisma/client";
 import { importAndDescribe, prepareSingleImport } from "../services/singleImport";
+import { listSkippedFiles } from "../services/importSkipped";
 import { previewSourceLink } from "../services/modelLinkService";
+import { getSiteFilesLimit } from "../services/settingsService";
 import {
   isProviderId,
   type LegacyIdsField,
@@ -49,6 +52,7 @@ import {
 } from "../providers/index.generated";
 import { PROVIDERS, withLinkAuth } from "../providers/registry";
 import type { ProviderLists } from "../providers/types";
+import { ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_PATH } from "../utils/archiveReader";
 
 const router = Router();
 router.use(requireAuth);
@@ -123,6 +127,15 @@ router.post(
       stopped: body.stopped ?? null,
     });
     res.json({ ok: true });
+  }),
+);
+
+// What an import's "Include supporting files" switch starts from: the admin's limit on a site's other files, which
+// caps them whatever the switch says, so "off" keeps it off (Q11).
+router.get(
+  "/import/supporting-files",
+  asyncHandler(async (_req, res) => {
+    res.json({ limit: await getSiteFilesLimit() });
   }),
 );
 
@@ -365,10 +378,14 @@ async function assertNoActiveJob(userId: string): Promise<void> {
   if (active) throw new HttpError(409, "An import is already in progress");
 }
 
-// What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for.
-// What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for.
+// What the zip's system left in it is dropped first, so it's never imported, counted or the only thing asked for. A
+// request that doesn't say how its entries become models makes one model of them (D4-F).
 const zipExtractRequestSchema = importRequestSchema.extend({
-  entries: z.array(z.string()).transform((entries) => entries.filter((entry) => !isJunk(entry))),
+  entries: z
+    .array(z.string().max(ARCHIVE_MAX_PATH))
+    .max(ARCHIVE_MAX_ENTRIES)
+    .transform((entries) => entries.filter((entry) => !isJunk(entry))),
+  mode: z.enum(PLAN_MODES).default("one"),
 });
 
 router.post(
@@ -417,6 +434,9 @@ function linksJobPayload(body: z.infer<typeof linksImportRequestSchema>): Prisma
     tags: body.tags,
     category_id: body.category_id ?? null,
     scope: body.scope,
+    ...(typeof body.include_supporting_files === "boolean"
+      ? { include_supporting_files: body.include_supporting_files }
+      : {}),
   };
 }
 
@@ -471,6 +491,8 @@ const queueLinkRequestSchema = z.object({
   collection_id: z.string().nullable().optional(),
   scope: z.enum(["url", "designer", "all"]).optional(),
   title: z.string().max(500).nullable().optional(),
+  // The import's "Include supporting files" switch (Q11), for the link when it runs.
+  include_supporting_files: z.boolean().optional(),
 });
 
 /** The extension's "Add to the queue": the link waits, paused, in the user's queue until they start it from the import
@@ -487,6 +509,7 @@ router.post(
       collection_id: body.collection_id ?? null,
       scope: body.scope,
       title: body.title?.trim() || null,
+      include_supporting_files: body.include_supporting_files,
     });
     res.status(result.duplicate ? 200 : 201).json({
       job_id: result.job.id,
@@ -505,6 +528,16 @@ router.get(
     const job = await getJob(req.params.id, req.userId!);
     if (!job) throw new HttpError(404, "Import job not found");
     res.json((await listJobItems(job.id)).map(toImportJobItemOut));
+  }),
+);
+
+// The site files a job's models left out, and why, which its card lists when opened.
+router.get(
+  "/import/jobs/:id/skipped",
+  asyncHandler(async (req, res) => {
+    const job = await getJob(req.params.id, req.userId!);
+    if (!job) throw new HttpError(404, "Import job not found");
+    res.json(await listSkippedFiles(job.id));
   }),
 );
 

@@ -11,7 +11,17 @@ import { prisma } from "../db";
 import { createLogger } from "../logger";
 import { isMissingError } from "../modelFiles/storageFs";
 import { assertLane, withModel, type Lane } from "../modelFiles/lane";
-import { abort, beginOp, bytesAfter, commit, move, place, removeWithRows, type Moved } from "../modelFiles/journal";
+import {
+  abandon,
+  abort,
+  beginOp,
+  bytesAfter,
+  commit,
+  move,
+  place,
+  removeWithRows,
+  type Moved,
+} from "../modelFiles/journal";
 import { stagingPath } from "../modelFiles/staging";
 import { STORAGE } from "../config";
 import { buildImportSourceUrl } from "../sources/sourceUrls";
@@ -170,8 +180,7 @@ async function backToCanonical(lane: Lane, file: PrintFile): Promise<PrintFile> 
     }
     moved = found;
   } catch (err) {
-    await abort(op);
-    throw err;
+    throw await abandon(op, err);
   }
   // Written to as it moved: what was known of its old bytes isn't kept.
   const bytes = moved.rewritten ? { ...bytesAfter(moved, file), reuseIno: null, reuseCtimeNs: null } : {};
@@ -194,8 +203,7 @@ async function create(lane: Lane, print: Print, body: Buffer): Promise<void> {
     try {
       placed = await place(op, staged, [path.join(STORAGE, storagePath)]);
     } catch (err) {
-      await abort(op);
-      throw err;
+      throw await abandon(op, err);
     }
     const at = path.relative(STORAGE, placed);
     await commit(

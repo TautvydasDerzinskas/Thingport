@@ -1,5 +1,5 @@
 {
-  "extends": "semantic-release-monorepo",
+  "extends": "../.github/scripts/release-lockstep.mjs",
   "branches": ["main"],
   "repositoryUrl": "https://github.com/TautvydasDerzinskas/Thingport.git",
   "plugins": [

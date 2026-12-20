@@ -21,7 +21,10 @@ page with Grab. A model is one print:
 - **With print files** (eufyMake's print profiles), an import brings one of them: the first, unless the link names
   another with Thingport's `#profileId-<id>`. The designer's or all of them can be picked as for other sites' print
   profiles, and come to the same, as every print file there is its designer's own. Those left out can be added later.
-- **Without**, it brings the model files; where the model only offers them as a zip, the zip is unpacked.
+- **Without**, it brings the model files; where the model only offers them as a zip, the zip is unpacked, and what
+  else it holds (a README, instructions) is kept as [supporting files](../features/supporting-files.md), up to the
+  [limit on a site's files](../features/storage.md#site-files-kept-per-model). A lost one comes back from the model's
+  page, which downloads the zip again. Print files bring nothing more, as each repeats the model.
 
 Your likes are on your own page, `https://makeitreal.eufymake.com/user/me/`. That page opens on your own models, and
 its **Liked** tab doesn't change the address, so Thingport takes the address as your likes: import or sync it from

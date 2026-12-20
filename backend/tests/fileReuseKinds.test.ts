@@ -93,6 +93,9 @@ describe("supporting files", () => {
     expect(secondPath).not.toBe(firstPath);
     expect(fs.statSync(secondPath).ino).not.toBe(fs.statSync(firstPath).ino);
     expect(fs.readFileSync(secondPath).equals(bytes)).toBe(true);
+    // Checked once its turn ended, and recorded before the save answered.
+    const { ino, ctimeNs } = fs.statSync(secondPath, { bigint: true });
+    expect([second.reuseIno, second.reuseCtimeNs]).toEqual([ino, ctimeNs]);
     // Rows stay each user's own.
     expect(first.printId).toBe(a.print.id);
     expect(second.printId).toBe(b.print.id);

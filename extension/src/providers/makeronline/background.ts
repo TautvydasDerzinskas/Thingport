@@ -6,7 +6,7 @@
 import { CREDENTIAL_HOSTS } from "../_lib/credentialHosts.generated";
 import type { Print } from "../../shared/api";
 import type { MakeronlineSignedFile } from "../../shared/messages";
-import { apiCall } from "../../background/api";
+import { apiCall, supportingFilesField } from "../../background/api";
 import { importSingle } from "../../background/importJobs";
 import { recordRecentImport } from "../../background/recentImports";
 import type { SessionSource } from "../../background/sessionSync";
@@ -23,6 +23,10 @@ const TASK_POLL_INTERVAL_MS = 1000;
 const SIGN_GAP_MS = 1500;
 // How long the user has to solve the puzzle MakerOnline shows before it hands over a file.
 const PUZZLE_MS = 3 * 60_000;
+// The model's extras are signed within these, one file and all of them: an import never waits long for what it can do
+// without.
+const EXTRA_ASK_MS = 15_000;
+const EXTRAS_MS = 60_000;
 
 function tokenUserId(token: string): string | null {
   try {
@@ -69,18 +73,21 @@ class SigningBlockedError extends Error {}
 
 /** The files a link needs, signed in `tabId`, a makeronline.com tab. Throws with a reason the user can act on.
  *  `puzzles` where the user just asked for them on that page: then a puzzle MakerOnline wants solved first is shown
- *  there, as its own Download shows it, rather than turning the import down. */
+ *  there, as its own Download shows it, rather than turning the import down. `include`, the import's "Include
+ *  supporting files" switch, for an instance that takes it: on, the plan may ask for the model's extras too, which are
+ *  signed after the rest within EXTRA_ASK_MS each and EXTRAS_MS in all, and left out where they aren't. */
 export async function resolveMakeronlineFiles(
   tabId: number,
   url: string,
   scope: "url" | "designer" | "all",
-  { puzzles = false } = {},
+  { puzzles = false, include }: { puzzles?: boolean; include?: boolean } = {},
 ): Promise<MakeronlineSignedFile[]> {
   let plan: { requests: DownloadRequest[] };
   try {
     plan = await apiCall<{ requests: DownloadRequest[] }>("POST", `/import/${MANIFESTS.makeronline.id}/plan`, {
       url,
       scope,
+      ...(include === undefined ? {} : { include_supporting_files: include }),
     });
   } catch (err) {
     // fetch rejects with a TypeError when the instance can't be reached; an answer it gave is about the model.
@@ -90,7 +97,51 @@ export async function resolveMakeronlineFiles(
       });
     throw err;
   }
-  return signRequests(tabId, plan.requests, puzzles);
+  const files = await signRequests(
+    tabId,
+    plan.requests.filter((request) => !request.extra),
+    puzzles,
+  );
+  return [
+    ...files,
+    ...(await signExtras(
+      tabId,
+      plan.requests.filter((request) => request.extra),
+    )),
+  ];
+}
+
+/** The model's extras, signed in the page within the time limits, with no puzzle shown: those it hands over before the
+ *  first it doesn't, or the time runs out. Never throws: the import goes on without the rest, which the instance lists
+ *  as not come. */
+async function signExtras(tabId: number, requests: DownloadRequest[]): Promise<MakeronlineSignedFile[]> {
+  if (!requests.length) return [];
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: signInPage,
+      args: [
+        requests,
+        SIGN_GAP_MS,
+        ACCESS_COOKIE,
+        CREDENTIAL_HOSTS["makeronline-site"].exact,
+        0,
+        { notOnSite: "", requestFailed: "" },
+        { askMs: EXTRA_ASK_MS, untilMs: Date.now() + EXTRAS_MS },
+      ],
+    });
+    const answers = (result?.result as SignAnswer[] | undefined) ?? [];
+    const files: MakeronlineSignedFile[] = [];
+    for (const [index, answer] of answers.entries()) {
+      const link = answer.code === CODE_OK ? signedUrl(answer.data) : null;
+      if (!link) break;
+      files.push({ url: link, name: requests[index].name, profile_id: null, extra: true });
+    }
+    return files;
+  } catch {
+    return [];
+  }
 }
 
 async function signRequests(
@@ -205,7 +256,15 @@ export async function watchMakeronlinePick(tabId: number): Promise<boolean> {
   return result?.result === true;
 }
 
-type WaitingImport = { id: string; url: string; scope: string; collection_id: string | null };
+/** `include_supporting_files`: the switch the import was queued with, null where it was left to Grab; absent from an
+ *  older instance. */
+type WaitingImport = {
+  id: string;
+  url: string;
+  scope: string;
+  collection_id: string | null;
+  include_supporting_files?: boolean | null;
+};
 type TaskState = { status: "running" } | { status: "done"; result: Print } | { status: "error"; detail: string };
 
 async function pollTask(taskId: string): Promise<Print> {
@@ -248,11 +307,13 @@ async function runWaiting(tabId: number): Promise<number> {
   const waiting = await apiCall<WaitingImport[]>("GET", `/import/${MANIFESTS.makeronline.id}/waiting`).catch(() => []);
   if (!waiting.length) return 0;
   const printIds: string[] = [];
+  const supporting = await supportingFilesField();
   for (const item of waiting) {
     const scope = item.scope === "designer" || item.scope === "all" ? item.scope : "url";
+    const include = item.include_supporting_files ?? supporting.include_supporting_files;
     let files: MakeronlineSignedFile[];
     try {
-      files = await resolveMakeronlineFiles(tabId, item.url, scope);
+      files = await resolveMakeronlineFiles(tabId, item.url, scope, { include });
     } catch (err) {
       // Not the model's fault: it waits for the next run as it is.
       if (err instanceof RunStoppedError) break;
@@ -267,7 +328,7 @@ async function runWaiting(tabId: number): Promise<number> {
       const started = await apiCall<Print | { task_id: string }>(
         "POST",
         `/import/${MANIFESTS.makeronline.id}/waiting/${item.id}?async=1`,
-        { files },
+        { files, ...supporting },
       );
       const print = "task_id" in started ? await pollTask(started.task_id) : started;
       if (print?.id) {
@@ -294,7 +355,8 @@ export async function importMakeronlineModel(
   tabId: number,
   payload: { url: string; scope: "url" | "designer" | "all"; collectionId: string | null; title: string | null },
 ): Promise<Print | null> {
-  const files = await resolveMakeronlineFiles(tabId, payload.url, payload.scope, { puzzles: true });
+  const { include_supporting_files: include } = await supportingFilesField();
+  const files = await resolveMakeronlineFiles(tabId, payload.url, payload.scope, { puzzles: true, include });
   return importSingle({ url: payload.url, collectionId: payload.collectionId, title: payload.title, files });
 }
 

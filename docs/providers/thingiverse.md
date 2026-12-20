@@ -13,8 +13,14 @@ it through an App Token an admin sets once for the whole instance, or through ea
 
 ## What comes in
 
-- Every file of the thing, its photos, description, tags, category and author.
+- Every model file of the thing, its photos, description, tags, category and author.
+- The thing's other files (instructions, documents, drawings, pictures not in its gallery), up to
+  [Site files kept per model](../features/storage.md#site-files-kept-per-model). A thing whose design is only in an
+  archive (`.zip`, `.tar`, `.tar.gz` or `.tgz`) has it opened. A thing with no mesh or laser file takes its G-code, CAD
+  and script files as its own: a G-code becomes a plate, the CAD files kept beside it, and with no G-code either, a
+  script or CAD file makes it a model with no plates, standing on it.
 - Collections, and anyone's **Likes** page, to import or keep in sync.
+- Things marked NSFW, with [Grab or your own account](#nsfw-things).
 
 ## Setup
 
@@ -60,6 +66,21 @@ If Thingiverse later turns the sign-in down (say you deleted the app), Thingiver
 **Configuration → Providers** from the next time Thingport reads Thingiverse with it: connect again from the same menu
 item. **Disconnect** there makes Thingport forget the sign-in; to revoke it on Thingiverse too, delete the app from your
 apps page.
+
+## NSFW things
+
+Thingiverse shows a thing marked NSFW (not safe for work) only to a signed-in account that has NSFW content turned on
+in its settings. The App Token isn't an account, so Thingport can't read those things with it. It imports them one of
+two ways:
+
+- **With [Thingport Grab](../../extension/README.md):** open the thing on thingiverse.com while signed in and click
+  **Import** in Grab's panel. Grab reads the thing in your tab and hands it to your Thingport instance, which downloads
+  its files as usual.
+- **With [your own account](#your-own-thingiverse-account):** once it's connected and allows NSFW content, imports
+  from the app, collections and synced collections read NSFW things with it.
+
+Otherwise the import fails with a message saying so. In a collection, those things count as unavailable, and the rest
+come in.
 
 ## FlareSolverr
 

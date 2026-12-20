@@ -4,6 +4,8 @@ import { create as createDisposition, decodeExtended, parse as parseDisposition 
 import mimeTypes from "mime-types";
 import { IMPORT_ALLOWED_EXTS } from "../config";
 import { NAME_MAX_BYTES, normalizeFileName, splitName } from "../files/names";
+import { kindOfStored, standAloneOf } from "../files/kinds";
+import { nothingStandsAlone } from "../modelFiles/standAlone";
 
 /**
  * Header values are ISO-8859-1, so a server putting raw UTF-8 in `filename=` (MakerWorld's CDN
@@ -133,6 +135,8 @@ export function buildImportFilename(url: string, headers: Headers, override?: st
     throw new HttpError(415, "Unable to determine file extension");
   }
   if (!IMPORT_ALLOWED_EXTS.has(ext)) {
+    // A document or picture has nothing to go with (D4-B); a .gltf needs the files beside it.
+    if (!standAloneOf(kindOfStored(name))) throw nothingStandsAlone([normalizeFileName(name)]);
     throw new HttpError(415, `Unsupported file type: ${ext}`);
   }
   // Again, as an extension added from the link or its type can take the name past the limit.

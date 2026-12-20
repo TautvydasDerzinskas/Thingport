@@ -19,6 +19,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import { UnauthorizedError } from "../../api/client";
 import { adminApi, type AdminUser, type LogAction, type LogEntry } from "../../api/admin";
+import { skipReasonKey } from "../../components/importQueue/skipReason";
 import { TableRowSkeletons } from "../../components/ListSkeleton";
 import { isProviderId, MANIFESTS } from "../../providers/index.generated";
 
@@ -44,7 +45,9 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   file_reuse_backfill_started: "info",
   // Can delete photos for good.
   storage_cleanup_started: "warning",
+  storage_file_changed: "warning",
   photos_per_model_changed: "info",
+  import_supporting_files_changed: "info",
   custom_widgets_changed: "warning",
   tool_installed: "info",
   tool_availability_changed: "warning",
@@ -109,6 +112,12 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   migration_export_revoked: "default",
   migration_export_read: "warning",
 };
+
+/** The kinds a "Supporting files" clean-up was given, from its log entry's details. */
+function supportingKinds(details: unknown): string[] {
+  const kinds = (details as { kinds?: unknown } | null)?.kinds;
+  return Array.isArray(kinds) ? kinds.filter((kind): kind is string => typeof kind === "string") : [];
+}
 
 function isoDateOnly(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -210,14 +219,39 @@ export default function LogsPage({ onUnauthorized }: Props) {
               .map((task) =>
                 task === "photos" && typeof d.keep_photos === "number"
                   ? t("adminSettings.logs.photosTrimmed", { count: d.keep_photos })
-                  : t(`adminSettings.freeSpace.tasks.${task}.title`),
+                  : task === "supporting" && supportingKinds(d.supporting).length
+                    ? t("adminSettings.logs.supportingFiles", {
+                        kinds: supportingKinds(d.supporting)
+                          .map((kind) => t(`adminSettings.freeSpace.supporting.kinds.${kind}`, { defaultValue: kind }))
+                          .join(", "),
+                      })
+                    : t(`adminSettings.freeSpace.tasks.${task}.title`),
               )
               .join(" · ")
           : "";
+      case "storage_file_changed": {
+        if (typeof d.action !== "string" || typeof d.file !== "string") return "";
+        // A restore that didn't bring the file says what came of it instead.
+        const said =
+          d.action === "restore" && d.done === false
+            ? d.waiting === true
+              ? "restoreWaiting"
+              : "restoreLeft"
+            : d.action;
+        return t(`adminSettings.logs.storedFile.${said}`, {
+          name: d.file,
+          model: typeof d.model === "string" ? d.model : "",
+          reason: typeof d.reason === "string" ? t(skipReasonKey(d.reason)) : "",
+          defaultValue: d.file,
+        });
+      }
       case "photos_per_model_changed":
         return typeof d.keep === "number"
           ? t("adminSettings.logs.photosKept", { count: d.keep })
           : t("adminSettings.logs.photosKeptAll");
+      case "import_supporting_files_changed":
+        if (d.limit === "off" || d.limit === "any") return t(`adminSettings.siteFilesLimit.${d.limit}`);
+        return typeof d.limit === "number" ? t("adminSettings.siteFilesLimit.megabytes", { size: d.limit }) : "";
       case "license_files_changed":
         return typeof d.enabled === "boolean"
           ? t(d.enabled ? "adminSettings.logs.licenseFilesOn" : "adminSettings.logs.licenseFilesOff")
@@ -265,6 +299,8 @@ export default function LogsPage({ onUnauthorized }: Props) {
         const repairActions: Record<string, string> = {
           reimport: t("missingFiles.actions.reimport.title"),
           delete: t("missingFiles.actions.delete.title"),
+          restore: t("missingFiles.supporting.actions.restore.title"),
+          remove: t("missingFiles.supporting.actions.remove.title"),
         };
         return t("adminSettings.logs.repairSummary", {
           action: typeof d.action === "string" ? (repairActions[d.action] ?? "") : "",
