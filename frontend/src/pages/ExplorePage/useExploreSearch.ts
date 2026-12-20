@@ -51,12 +51,32 @@ const firstPage = <K extends ExploreSearchKind>(result: ExploreSearchResult<K>):
   thereNext: result.elsewhere.items.length,
 });
 
-/** How many of a page's partner matches were already loaded: partners' are newest first, so each one shared since the
- *  last page pushed one loaded match into this page, and that many new ones now head the list. */
+/** How many of a page's partner matches were already loaded: partners' are newest first, so a match shared since the
+ *  last page pushed a loaded one into this page. Any at all means new ones now head the list. */
 export const shiftedBy = <K extends ExploreSearchKind>(list: SearchList<K>, result: ExploreSearchResult<K>): number => {
   const known = new Set(list.there.map((item) => item.id));
   return result.elsewhere.items.filter((item) => known.has(item.id)).length;
 };
+
+/** Partners' matches shared since `list` was loaded: read from the top with `fetchPage`, a page at a time, until the
+ *  first match already loaded (or the end). More may have been shared than a page holds, so the overlap of one page
+ *  can't say how many there are. */
+export async function newHead<K extends ExploreSearchKind>(
+  list: SearchList<K>,
+  fetchPage: (offset: number, limit: number) => Promise<ExploreSearchItems[K]["elsewhere"][]>,
+  limit = SEARCH_PAGE,
+): Promise<ExploreSearchItems[K]["elsewhere"][]> {
+  const known = new Set(list.there.map((item) => item.id));
+  const head: ExploreSearchItems[K]["elsewhere"][] = [];
+  for (let offset = 0; ; offset += limit) {
+    const items = await fetchPage(offset, limit);
+    for (const item of items) {
+      if (known.has(item.id)) return head;
+      head.push(item);
+    }
+    if (items.length < limit) return head;
+  }
+}
 
 /** `list` with the next page `result` appended, and `head` (partners' matches shared since the search began, asked
  *  for from the top) put in front of partners', each match once. */
@@ -73,17 +93,32 @@ export function appendPage<K extends ExploreSearchKind>(
       return true;
     });
   const here = [...list.here, ...fresh(result.items)];
-  const newHead = fresh(head);
-  const there = [...newHead, ...list.there, ...fresh(result.elsewhere.items)];
+  const freshHead = fresh(head);
+  const there = [...freshHead, ...list.there, ...fresh(result.elsewhere.items)];
   return {
     here,
     hereTotal: result.total,
     there,
     thereTotal: result.elsewhere.total,
     hereNext: list.hereNext + result.items.length,
-    thereNext: list.thereNext + result.elsewhere.items.length,
+    // The head pushed what was loaded down by its length: past a page's worth, the next page starts below it.
+    thereNext: list.thereNext + Math.max(result.elsewhere.items.length, head.length),
   };
 }
+
+/** `state` with the page `result` (and `head`) of `kind` appended to its list as it is now, not as it was when the page
+ *  was asked for, so a card changed meanwhile (copied to the library) keeps its change. */
+export const withPage = <K extends ExploreSearchKind>(
+  state: ExploreSearchState,
+  kind: K,
+  result: ExploreSearchResult<K>,
+  head: ExploreSearchItems[K]["elsewhere"][] = [],
+): ExploreSearchState =>
+  ({
+    ...state,
+    loadingMore: false,
+    [kind]: appendPage(state[kind] as SearchList<K>, result, head),
+  }) as ExploreSearchState;
 
 /** How many matches of a kind there are, here and on partners. */
 export const searchCount = (list: SearchList<ExploreSearchKind>): number => list.hereTotal + list.thereTotal;
@@ -136,14 +171,15 @@ export function useExploreSearch(query: string, scope: ExploreScope, onUnauthori
         const ask = { q: query, kind, scope, limit: SEARCH_PAGE };
         const result = await socialApi.search({ ...ask, offset: list.hereNext, elsewhereOffset: list.thereNext });
         if (mine !== asked.current) return;
-        // Partners shared new matches since the last page: they now head the list, so ask for them from the top.
-        const shifted = shiftedBy(list, result);
-        const head = shifted
-          ? (await socialApi.search({ ...ask, limit: shifted, offset: 0, elsewhereOffset: 0 })).elsewhere.items
+        // Partners shared new matches since the last page: they now head the list, so read them from the top.
+        const head = shiftedBy(list, result)
+          ? await newHead(list, async (offset, limit) => {
+              const top = await socialApi.search({ ...ask, limit, offset: 0, elsewhereOffset: offset });
+              return top.elsewhere.items;
+            })
           : [];
         if (mine !== asked.current) return;
-        const next = appendPage(list, result, head);
-        setState((prev) => ({ ...prev, loadingMore: false, [kind]: next }) as ExploreSearchState);
+        setState((prev) => withPage(prev, kind, result, head));
       } catch (err) {
         if (mine !== asked.current) return;
         setState((prev) => ({ ...prev, loadingMore: false }));
