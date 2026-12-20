@@ -14,8 +14,8 @@ const phraseIn = keyframes`from { opacity: 0; transform: translateY(4px); } to {
 
 const visuallyHidden = {
   position: "absolute",
-  width: 1,
-  height: 1,
+  width: "1px",
+  height: "1px",
   overflow: "hidden",
   clip: "rect(0 0 0 0)",
   whiteSpace: "nowrap",
