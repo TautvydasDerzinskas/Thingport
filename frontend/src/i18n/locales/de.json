@@ -599,6 +599,8 @@
       "failed": "Suche fehlgeschlagen. Bitte versuche es erneut.",
       "noResults": "Keine Ergebnisse für „{{query}}“.",
       "sectionModels": "Modelle",
+      "sectionShared": "Mit dir geteilt",
+      "seeAllShared": "Alle geteilten Modelle zu „{{query}}“ in Entdecken ansehen",
       "seeAllModels": "Alle Modelle zu „{{query}}“ anzeigen",
       "resultsTitle": "„{{query}}“",
       "resultsSubtitle": "Suchergebnisse",
@@ -8212,6 +8214,18 @@
         "label": "Anzeigen",
         "all": "Überall",
         "here": "Diese Instanz"
+      },
+      "search": {
+        "placeholder": "Geteilte Modelle und Sammlungen suchen",
+        "label": "In Entdecken suchen",
+        "clear": "Suche löschen",
+        "kind": "Anzeigen",
+        "models": "Modelle",
+        "collections": "Sammlungen",
+        "noModels": "Keine geteilten Modelle zu „{{query}}“",
+        "noCollections": "Keine geteilten Sammlungen zu „{{query}}“",
+        "failed": "Die Suche ist fehlgeschlagen. Versuche es erneut.",
+        "moreFailed": "Weitere Ergebnisse konnten nicht geladen werden. Versuche es erneut."
       },
       "sharedWithYou": "Mit dir geteilt",
       "sharedWithYouHelp": "Sammlungen, die ihre Eigentümer mit dir und ein paar anderen geteilt haben. Sonst sieht sie niemand unter „Entdecken“.",

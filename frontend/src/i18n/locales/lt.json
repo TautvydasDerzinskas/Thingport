@@ -628,6 +628,8 @@
       "failed": "Paieška nepavyko. Bandykite dar kartą.",
       "noResults": "Nerasta rezultatų pagal „{{query}}“.",
       "sectionModels": "Modeliai",
+      "sectionShared": "Bendrinama su jumis",
+      "seeAllShared": "Peržiūrėti visus bendrinamus modelius pagal „{{query}}“ per Naršyti",
       "seeAllModels": "Visi modeliai pagal „{{query}}“",
       "resultsTitle": "„{{query}}“",
       "resultsSubtitle": "Paieškos rezultatai",
@@ -8755,6 +8757,18 @@
         "label": "Rodyti",
         "all": "Visur",
         "here": "Šiame serveryje"
+      },
+      "search": {
+        "placeholder": "Ieškoti bendrinamų modelių ir kolekcijų",
+        "label": "Ieškoti per Naršyti",
+        "clear": "Išvalyti paiešką",
+        "kind": "Rodyti",
+        "models": "Modeliai",
+        "collections": "Kolekcijos",
+        "noModels": "Nėra bendrinamų modelių pagal „{{query}}“",
+        "noCollections": "Nėra bendrinamų kolekcijų pagal „{{query}}“",
+        "failed": "Nepavyko ieškoti. Bandykite dar kartą.",
+        "moreFailed": "Nepavyko įkelti daugiau rezultatų. Bandykite dar kartą."
       },
       "sharedWithYou": "Bendrinama su jumis",
       "sharedWithYouHelp": "Kolekcijos, kuriomis savininkai pasidalino su jumis ir keliais kitais. Kiti jų skiltyje Naršyti nemato.",

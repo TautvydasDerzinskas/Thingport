@@ -577,6 +577,8 @@
       "failed": "搜索失败。请重试。",
       "noResults": "没有找到与“{{query}}”相关的结果。",
       "sectionModels": "模型",
+      "sectionShared": "与你共享",
+      "seeAllShared": "在“探索”中查看所有匹配“{{query}}”的共享模型",
       "seeAllModels": "查看所有匹配“{{query}}”的模型",
       "resultsTitle": "“{{query}}”",
       "resultsSubtitle": "搜索结果",
@@ -7841,6 +7843,18 @@
         "label": "显示",
         "all": "全部",
         "here": "本实例"
+      },
+      "search": {
+        "placeholder": "搜索共享的模型和收藏夹",
+        "label": "搜索探索",
+        "clear": "清除搜索",
+        "kind": "显示",
+        "models": "模型",
+        "collections": "收藏夹",
+        "noModels": "没有与“{{query}}”匹配的共享模型",
+        "noCollections": "没有与“{{query}}”匹配的共享收藏夹",
+        "failed": "无法搜索，请重试。",
+        "moreFailed": "无法加载更多结果，请重试。"
       },
       "sharedWithYou": "分享给你的",
       "sharedWithYouHelp": "所有者分享给你和少数其他人的合集。其他人在探索中看不到它们。",

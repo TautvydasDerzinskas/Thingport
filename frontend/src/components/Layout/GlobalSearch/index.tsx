@@ -55,7 +55,8 @@ import QueueIcon from "@mui/icons-material/Queue";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import { UnauthorizedError } from "../../../api/client";
 import { type SearchResult, searchApi } from "../../../api/search";
-import { printsApi } from "../../../api/prints";
+import { printsApi, type Print } from "../../../api/prints";
+import { socialApi } from "../../../api/social";
 import { IMPORT_PROVIDER_INFO } from "../../../constants/importProviders";
 import { SUPPORTED_LANGUAGES } from "../../../constants/languages";
 import LanguageFlag from "../../LanguageFlag";
@@ -80,6 +81,8 @@ import { PROVIDER_IDS } from "../../../providers/index.generated";
 
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 250;
+// Other people's shared models listed in the search box; the rest are one click away on Explore.
+const SHARED_RESULT_LIMIT = 4;
 const MAX_MATCHED_COMMANDS = 3;
 const LIST_ID = "global-search-list";
 const BAR_RADIUS = 18;
@@ -203,6 +206,8 @@ export default function GlobalSearch({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Other people's shared models matching the query, from Explore: null until found, or when Explore says no.
+  const [shared, setShared] = useState<{ models: Print[]; total: number } | null>(null);
   // A page that no longer exists is dropped.
   const [recents, setRecents] = useState<RecentEntry[]>(() =>
     readRecents().filter((entry) => entry.kind !== "page" || pageFor(entry)),
@@ -330,6 +335,26 @@ export default function GlobalSearch({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery]);
+
+  // What others share, beside the library's results: only while Explore is on, and quietly nothing if it can't say.
+  useEffect(() => {
+    if (!explore || debouncedQuery.length < MIN_QUERY_LENGTH || isBangQuery(debouncedQuery)) {
+      setShared(null);
+      return;
+    }
+    let cancelled = false;
+    socialApi.search({ q: debouncedQuery, kind: "models", scope: "here", limit: SHARED_RESULT_LIMIT, offset: 0 }).then(
+      (data) => {
+        if (!cancelled) setShared({ models: data.items, total: data.total });
+      },
+      () => {
+        if (!cancelled) setShared(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery, explore]);
 
   const finish = () => {
     setQuery("");
@@ -546,6 +571,7 @@ export default function GlobalSearch({
             ),
           )
         : [];
+    let sharedSection: Section | null = null;
     // Kept from the previous query while the next one loads, so the list doesn't flicker as you type.
     if (result && trimmedQuery.length >= MIN_QUERY_LENGTH) {
       const models = result.models.map((print) =>
@@ -604,11 +630,44 @@ export default function GlobalSearch({
           path,
         });
       }
+      if (shared?.models.length) {
+        const openShared = (path: string) => () => {
+          finish();
+          navigate(path);
+        };
+        const sharedItems: Item[] = shared.models.map((print) => ({
+          key: `shared:${print.id}`,
+          title: print.title || print.name,
+          subtitle: print.owner?.display_name,
+          accessory: kindLabel("model"),
+          icon: KIND_ICONS.model,
+          thumbUrl: print.thumb_url ? printsApi.fileUrl(print.thumb_url) : null,
+          actionLabel: t("app:search.open"),
+          run: openShared(`/models/${print.id}`),
+          path: `/models/${print.id}`,
+        }));
+        if (shared.total > shared.models.length) {
+          // Kept out of recents: it's the query, not a place.
+          const path = `/explore?${new URLSearchParams({ find: trimmedQuery })}`;
+          sharedItems.push({
+            key: "more:shared",
+            title: t("app:search.seeAllShared", { query: trimmedQuery }),
+            accessory: "",
+            icon: <ArrowForwardIcon />,
+            actionLabel: t("app:search.open"),
+            run: openShared(path),
+            path,
+          });
+        }
+        sharedSection = { id: "shared", label: t("app:search.sectionShared"), items: sharedItems };
+      }
       if (models.length) sections.push({ id: "models", label: t("app:search.sectionModels"), items: models });
       if (collections.length) {
         sections.push({ id: "collections", label: t("app:search.sectionCollections"), items: collections });
       }
       if (tags.length) sections.push({ id: "tags", label: t("app:search.sectionTags"), items: tags });
+      // After the library's own results: those come first.
+      if (sharedSection) sections.push(sharedSection);
     } else if (systemCollections.length) {
       sections.push({ id: "collections", label: t("app:search.sectionCollections"), items: systemCollections });
     }

@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import InputAdornment from "@mui/material/InputAdornment";
+import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import ClearIcon from "@mui/icons-material/Clear";
 import CollectionsIcon from "@mui/icons-material/Collections";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 import FolderSharedOutlinedIcon from "@mui/icons-material/FolderSharedOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import LibraryAddCheckOutlinedIcon from "@mui/icons-material/LibraryAddCheckOutlined";
+import SearchIcon from "@mui/icons-material/Search";
 import NewReleasesOutlinedIcon from "@mui/icons-material/NewReleasesOutlined";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import type { AuthUser } from "../../api/auth";
@@ -31,9 +37,11 @@ import { useToast } from "../../components/ToastProvider";
 import { type ResolvedTheme } from "../../constants/settingsOptions";
 import { CardSkeletons } from "../../components/media/CardSkeleton";
 import { cardGridSx } from "../../components/media/cardGrid";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useSocialStatus } from "../../hooks/useSocialStatus";
 import ModelCard from "../ModelsPage/ModelCard";
 import CollectionCard from "../CollectionsPage/CollectionCard";
+import ExploreSearch from "./ExploreSearch";
 import ExploreSection from "./ExploreSection";
 import PersonCard from "./PersonCard";
 import { RemoteCollectionCardView, RemoteModelCardView } from "./RemoteCards";
@@ -51,6 +59,11 @@ const peopleGridSx = {
   gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
   gap: "12px",
 } as const;
+
+// How long typing waits before searching.
+const SEARCH_DEBOUNCE_MS = 250;
+// What's searched for is kept in the address as ?find=, not ?q=: the search palette takes ?q= from every page.
+const FIND_PARAM = "find";
 
 const PEOPLE = 48;
 const RECENT_MODELS = 12;
@@ -97,6 +110,31 @@ export default function ExplorePage({ theme, previewMode, onUnauthorized, viewer
   // Explore being loaded (a scope picked, or pages started again): what comes of it is what's shown next.
   const loadingOverview = useRef(false);
   const showToast = useToast();
+  // The search: what's typed, and what was waited out (searched for, and kept in the address).
+  const [params, setParams] = useSearchParams();
+  const findParam = params.get(FIND_PARAM) ?? "";
+  const [text, setText] = useState(findParam);
+  const find = useDebouncedValue(text.trim(), SEARCH_DEBOUNCE_MS);
+  const written = useRef(findParam);
+  // The address changed from outside (the search palette's "See all on Explore"): what's typed follows.
+  useEffect(() => {
+    if (findParam === written.current) return;
+    written.current = findParam;
+    setText(findParam);
+  }, [findParam]);
+  useEffect(() => {
+    if (find === written.current) return;
+    written.current = find;
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (find) next.set(FIND_PARAM, find);
+        else next.delete(FIND_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [find, setParams]);
   // With connected instances on, someone on another instance can be asked for, here.
   const federation = useSocialStatus()?.federation === true;
 
@@ -174,21 +212,84 @@ export default function ExplorePage({ theme, previewMode, onUnauthorized, viewer
     />
   );
 
-  const filter = instances.length > 0 && (
-    // Many partners: it scrolls sideways rather than squeezing.
-    <Box sx={{ display: "flex", justifyContent: "flex-end", overflowX: "auto", pb: 0.5 }}>
-      <Segmented
-        label={t("models:explore.scope.label")}
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: "all", label: t("models:explore.scope.all") },
-          { value: "here", label: t("models:explore.scope.here") },
-          ...instances.map((instance) => ({ value: instance.id, label: instance.name })),
-        ]}
-      />
+  const searchField = (
+    <TextField
+      size="small"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        // Escape brings the normal Explore back.
+        if (event.key === "Escape" && text) {
+          event.stopPropagation();
+          setText("");
+        }
+      }}
+      placeholder={t("models:explore.search.placeholder")}
+      slotProps={{
+        htmlInput: { "aria-label": t("models:explore.search.label") },
+        input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon fontSize="small" />
+            </InputAdornment>
+          ),
+          endAdornment: text ? (
+            <InputAdornment position="end">
+              <Tooltip title={t("models:explore.search.clear")}>
+                <IconButton
+                  size="small"
+                  edge="end"
+                  aria-label={t("models:explore.search.clear")}
+                  onClick={() => setText("")}
+                >
+                  <ClearIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </InputAdornment>
+          ) : undefined,
+        },
+      }}
+      sx={{ flex: "1 1 260px", maxWidth: 420 }}
+    />
+  );
+
+  const filter = (
+    // Many partners: the filter scrolls sideways rather than squeezing.
+    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5, justifyContent: "space-between" }}>
+      {searchField}
+      {instances.length > 0 && (
+        <Box sx={{ display: "flex", justifyContent: "flex-end", overflowX: "auto", pb: 0.5, maxWidth: "100%" }}>
+          <Segmented
+            label={t("models:explore.scope.label")}
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "all", label: t("models:explore.scope.all") },
+              { value: "here", label: t("models:explore.scope.here") },
+              ...instances.map((instance) => ({ value: instance.id, label: instance.name })),
+            ]}
+          />
+        </Box>
+      )}
     </Box>
   );
+
+  // Something searched for: its results, in place of the rows.
+  if (find) {
+    return (
+      <Stack spacing={2} sx={{ maxWidth: "1920px", mx: "auto" }}>
+        {filter}
+        <ExploreSearch
+          query={find}
+          scope={scope}
+          theme={theme}
+          previewMode={previewMode}
+          viewer={viewer}
+          onUnauthorized={onUnauthorized}
+        />
+      </Stack>
+    );
+  }
 
   if (failed) {
     // The filter stays, to pick another instance or this one again.

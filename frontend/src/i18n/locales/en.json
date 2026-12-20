@@ -599,6 +599,8 @@
       "failed": "Search failed. Please try again.",
       "noResults": "No results for “{{query}}”.",
       "sectionModels": "Models",
+      "sectionShared": "Shared with you",
+      "seeAllShared": "See all shared models matching “{{query}}” on Explore",
       "seeAllModels": "See all models matching “{{query}}”",
       "resultsTitle": "“{{query}}”",
       "resultsSubtitle": "Search results",
@@ -8202,6 +8204,18 @@
         "label": "Show",
         "all": "Everywhere",
         "here": "This instance"
+      },
+      "search": {
+        "placeholder": "Search shared models and collections",
+        "label": "Search Explore",
+        "clear": "Clear search",
+        "kind": "Show",
+        "models": "Models",
+        "collections": "Collections",
+        "noModels": "No shared models match “{{query}}”",
+        "noCollections": "No shared collections match “{{query}}”",
+        "failed": "Couldn't search Explore. Try again.",
+        "moreFailed": "Couldn't load more results. Try again."
       },
       "sharedWithYou": "Shared with you",
       "sharedWithYouHelp": "Collections their owners shared with you and a few others. Nobody else sees them on Explore.",

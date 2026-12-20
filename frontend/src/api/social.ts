@@ -42,6 +42,21 @@ export type SocialStatus = {
 /** Administration > Users' social features card and its settings. `chats` counts only while `enabled` is on. */
 export type SocialSettings = { enabled: boolean; chats: boolean };
 
+export type ExploreSearchKind = "models" | "collections";
+
+/** What a search of each kind finds, here and on partners. */
+export type ExploreSearchItems = {
+  models: { here: Print; elsewhere: RemoteModelCard };
+  collections: { here: Collection; elsewhere: RemoteCollectionCard };
+};
+
+/** A page of search results: this instance's models or collections, and partners' beside them. */
+export type ExploreSearchResult<K extends ExploreSearchKind> = {
+  items: ExploreSearchItems[K]["here"][];
+  total: number;
+  elsewhere: { items: ExploreSearchItems[K]["elsewhere"][]; total: number };
+};
+
 export type ExplorePerson = UserCard & { collection_count: number; model_count: number };
 
 /** A partner instance there's something of to show: Explore's filter. */
@@ -279,6 +294,36 @@ export const socialApi = {
           },
         }
       : overview;
+  },
+
+  /** Search what Explore shows. This instance's matches come in `items`, partners' in `elsewhere`; each has its own
+   *  total, to page by. A blank `q` matches nothing. */
+  search: async <K extends ExploreSearchKind>(params: {
+    q: string;
+    kind: K;
+    scope?: ExploreScope;
+    limit: number;
+    /** Into this instance's matches, and into partners' (`elsewhereOffset`): each pages on its own. */
+    offset: number;
+    elsewhereOffset?: number;
+  }): Promise<ExploreSearchResult<K>> => {
+    const qs = new URLSearchParams({
+      q: params.q,
+      kind: params.kind,
+      limit: String(params.limit),
+      offset: String(params.offset),
+    });
+    if (params.scope && params.scope !== "all") qs.set("scope", params.scope);
+    if (params.elsewhereOffset !== undefined) qs.set("elsewhere_offset", String(params.elsewhereOffset));
+    const result = await getJson<ExploreSearchResult<K>>(`/explore/search?${qs}`, "Failed to search Explore");
+    const pictures = params.kind === "models" ? modelPictures : collectionPictures;
+    return {
+      ...result,
+      elsewhere: {
+        total: result.elsewhere.total,
+        items: result.elsewhere.items.map((item) => (pictures as (value: typeof item) => typeof item)(item)),
+      },
+    };
   },
 
   /** What partners' people share, read-only: null for something no longer there (or connected instances off). */
