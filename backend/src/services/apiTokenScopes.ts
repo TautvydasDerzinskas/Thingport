@@ -79,6 +79,7 @@ export const API_TOKEN_SCOPES: readonly ApiTokenScope[] = [
       "/bookmarks",
       "/social",
       "/explore",
+      "/explore/search",
       "/explore/user/:id",
       "/explore/user/:id/collections",
       "/explore/user/:id/models",

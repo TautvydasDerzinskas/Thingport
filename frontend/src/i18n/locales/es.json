@@ -621,6 +621,8 @@
       "failed": "La búsqueda ha fallado. Inténtalo de nuevo.",
       "noResults": "No hay resultados para “{{query}}”.",
       "sectionModels": "Modelos",
+      "sectionShared": "Compartido contigo",
+      "seeAllShared": "Ver todos los modelos compartidos que coinciden con «{{query}}» en Explorar",
       "seeAllModels": "Ver todos los modelos que coinciden con “{{query}}”",
       "resultsTitle": "“{{query}}”",
       "resultsSubtitle": "Resultados de la búsqueda",
@@ -8566,6 +8568,18 @@
         "label": "Mostrar",
         "all": "Todo",
         "here": "Esta instancia"
+      },
+      "search": {
+        "placeholder": "Buscar modelos y colecciones compartidos",
+        "label": "Buscar en Explorar",
+        "clear": "Borrar búsqueda",
+        "kind": "Mostrar",
+        "models": "Modelos",
+        "collections": "Colecciones",
+        "noModels": "Ningún modelo compartido coincide con «{{query}}»",
+        "noCollections": "Ninguna colección compartida coincide con «{{query}}»",
+        "failed": "No se pudo buscar. Inténtalo de nuevo.",
+        "moreFailed": "No se pudieron cargar más resultados. Inténtalo de nuevo."
       },
       "sharedWithYou": "Compartidas contigo",
       "sharedWithYouHelp": "Colecciones que sus dueños compartieron contigo y con unas pocas personas más. Nadie más las ve en Explorar.",

@@ -27,6 +27,7 @@ import {
   remoteModel,
   remoteOverview,
   remotePerson,
+  remoteSearch,
   remotePersonCollections,
   remotePersonModels,
   REMOTE_SHARED_PAGE,
@@ -40,6 +41,7 @@ import { licenseAllowsFromQuery, parseSortMode, splitList } from "../services/pr
 import { parseSortDirection } from "../utils/sortDirection";
 import { MAX_SHARES, remoteShareOut, sharingOf, updateSharing } from "../services/collectionSharing";
 import { personByHandle } from "../federation/sharedCollections";
+import { searchExploreCollections, searchExploreModels } from "../services/exploreSearch";
 import { searchPeople } from "../services/chatService";
 
 const router = Router();
@@ -134,6 +136,42 @@ router.get(
       instancesOut(),
     ]);
     res.json({ ...local, elsewhere, instances });
+  }),
+);
+
+// Search what Explore shows: ?q=, ?kind=models|collections, ?scope=all|here|a partner's id, paged with limit and
+// offset (and elsewhere_offset for partners', as each list pages on its own). This instance's matches in `items`,
+// partners' in `elsewhere`, each with its own total to page by.
+router.get(
+  "/explore/search",
+  asyncHandler(async (req, res) => {
+    await assertSocialOn();
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 200) : "";
+    const kind = req.query.kind === "collections" ? "collections" : "models";
+    const scope = typeof req.query.scope === "string" ? req.query.scope : "all";
+    const { limit, offset } = pageQuery(req.query, 24);
+    const elsewhereOffset =
+      req.query.elsewhere_offset === undefined ? offset : pageQuery({ offset: req.query.elsewhere_offset }, 24).offset;
+    const none = { items: [], total: 0 };
+    if (!q) {
+      res.json({ ...none, elsewhere: none });
+      return;
+    }
+    const live = await isFederationLive();
+    const [local, remote] = await Promise.all([
+      !live || scope === "all" || scope === "here"
+        ? kind === "models"
+          ? searchExploreModels(req.userId!, q, limit, offset)
+          : searchExploreCollections(req.userId!, q, limit, offset)
+        : Promise.resolve(none),
+      live && scope !== "here"
+        ? remoteSearch(kind, scope === "all" ? null : scope, req.userId!, q, limit, elsewhereOffset)
+        : Promise.resolve(null),
+    ]);
+    res.json({
+      ...local,
+      elsewhere: remote ? { items: kind === "models" ? remote.models : remote.collections, total: remote.total } : none,
+    });
   }),
 );
 

@@ -621,6 +621,8 @@
       "failed": "Échec de la recherche. Veuillez réessayer.",
       "noResults": "Aucun résultat pour « {{query}} ».",
       "sectionModels": "Modèles",
+      "sectionShared": "Partagé avec vous",
+      "seeAllShared": "Voir tous les modèles partagés correspondant à « {{query}} » dans Explorer",
       "seeAllModels": "Voir tous les modèles correspondant à « {{query}} »",
       "resultsTitle": "« {{query}} »",
       "resultsSubtitle": "Résultats de la recherche",
@@ -8579,6 +8581,18 @@
         "label": "Afficher",
         "all": "Partout",
         "here": "Cette instance"
+      },
+      "search": {
+        "placeholder": "Rechercher des modèles et collections partagés",
+        "label": "Rechercher dans Explorer",
+        "clear": "Effacer la recherche",
+        "kind": "Afficher",
+        "models": "Modèles",
+        "collections": "Collections",
+        "noModels": "Aucun modèle partagé ne correspond à « {{query}} »",
+        "noCollections": "Aucune collection partagée ne correspond à « {{query}} »",
+        "failed": "La recherche a échoué. Réessayez.",
+        "moreFailed": "Impossible de charger plus de résultats. Réessayez."
       },
       "sharedWithYou": "Partagées avec vous",
       "sharedWithYouHelp": "Les collections que leurs propriétaires ont partagées avec vous et quelques autres. Personne d'autre ne les voit dans Explorer.",
