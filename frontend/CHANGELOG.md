@@ -1,5 +1,12 @@
 # Thingport frontend changelog
 
+# [thingport-frontend-v1.10.1](https://github.com/Thingport/Thingport/compare/thingport-frontend-v1.10.0...thingport-frontend-v1.10.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* point repository links at the Thingport organization ([#578](https://github.com/Thingport/Thingport/issues/578)) ([dd94808](https://github.com/Thingport/Thingport/commit/dd94808cd97004c8b05b631cd2f7e4804c9f9d92))
+
 # [thingport-frontend-v1.10.0](https://github.com/TautvydasDerzinskas/Thingport/compare/thingport-frontend-v1.9.1...thingport-frontend-v1.10.0) (2026-12-20)
 
 
