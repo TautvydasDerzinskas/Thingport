@@ -148,7 +148,7 @@ Thanks to everyone whose reports and requests made it into 1.10.0:
 - [WantPinkHair](https://github.com/WantPinkHair) asked to set the upload size limit in one place.
 - [IaMs12](https://github.com/IaMs12) asked for a search across the models and collections people share.
 
-Keep them coming: the [issues](https://github.com/TautvydasDerzinskas/Thingport/issues) are where the next release
+Keep them coming: the [issues](https://github.com/Thingport/Thingport/issues) are where the next release
 starts.
 
 ## Get it

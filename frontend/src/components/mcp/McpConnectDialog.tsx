@@ -18,7 +18,7 @@ import Segmented from "../controls/Segmented";
 type Client = "claudeCode" | "claude" | "chatgpt" | "codex" | "editors";
 const CLIENTS: Client[] = ["claudeCode", "claude", "chatgpt", "codex", "editors"];
 const TOKEN = "tp_your_token";
-const GUIDE_URL = "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/mcp.md";
+const GUIDE_URL = "https://github.com/Thingport/Thingport/blob/main/docs/guides/mcp.md";
 
 const fadeIn = keyframes`
   from { opacity: 0; transform: translateY(4px); }

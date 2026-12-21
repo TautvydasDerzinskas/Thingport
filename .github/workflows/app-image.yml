@@ -95,13 +95,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # By digest, so the build and its smoke test use the same images whatever is tagged meanwhile.
+      # By digest, so the build and its smoke test use the same images whatever is tagged meanwhile. The two images stay
+      # under the owner's own account; this one goes under the repository's owner.
       - name: The images to build from
         id: images
         env:
           OWNER: ${{ github.repository_owner }}
         run: |
-          registry="ghcr.io/${OWNER,,}"
+          registry="ghcr.io/tautvydasderzinskas"
           for project in backend frontend; do
             digest=$(docker buildx imagetools inspect "$registry/thingport-$project:$CHANNEL_TAG" \
               --format '{{json .Manifest}}' | jq -r .digest)
@@ -111,7 +112,7 @@ jobs:
             fi
             echo "$project=$registry/thingport-$project@$digest" >> "$GITHUB_OUTPUT"
           done
-          echo "name=$registry/thingport" >> "$GITHUB_OUTPUT"
+          echo "name=ghcr.io/${OWNER,,}/thingport" >> "$GITHUB_OUTPUT"
 
       # The version both projects were last released as (they share one), from their tags on this branch. A release
       # made by this push is tagged on a commit after it, and gets this image its version tags.

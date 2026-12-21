@@ -168,7 +168,7 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
           TAG: ${{ needs.release.outputs.tag }}
         run: |
-          jq -n --arg notes "Automated update to version $VERSION. Changes: https://github.com/TautvydasDerzinskas/Thingport/releases/tag/$TAG -- the bundles aren't minified; to rebuild them from the attached source (Node 24+): npm ci && npm run build:firefox, output in dist/firefox. Documentation: https://thingport.net/docs/grab/" \
+          jq -n --arg notes "Automated update to version $VERSION. Changes: https://github.com/Thingport/Thingport/releases/tag/$TAG -- the bundles aren't minified; to rebuild them from the attached source (Node 24+): npm ci && npm run build:firefox, output in dist/firefox. Documentation: https://thingport.net/docs/grab/" \
             '{version: {approval_notes: $notes}}' > dist/amo-metadata.json
       # Mozilla may hold a listed version for manual review, so don't wait for the signed file.
       - name: Submit to addons.mozilla.org

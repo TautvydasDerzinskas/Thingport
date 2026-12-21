@@ -22,7 +22,7 @@ instance, follow the Docker Compose instructions in the [README](../README.md) i
 ## 1. Install dependencies
 
 ```bash
-git clone https://github.com/TautvydasDerzinskas/Thingport.git
+git clone https://github.com/Thingport/Thingport.git
 cd Thingport
 
 npm install # root -- installs the husky pre-commit hook
@@ -351,7 +351,7 @@ ordinary notification (the System tab). To post one, add an entry to `entries` a
       "id": "2026-10-imports-fail-on-printables",
       "title": "Printables imports fail since Oct 10",
       "body": "Printables changed its API. A fix is on the way; update when it lands.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/issues/123",
+      "url": "https://github.com/Thingport/Thingport/issues/123",
       "published_at": "2026-10-11T12:00:00Z",
       "audience": "admins",
       "version": "<1.2.0"
@@ -446,7 +446,7 @@ version inside it: one that names another is never shown. Then replace the file'
       "description": "Optional detail.",
       "code": "claude mcp add ...",
       "images": [{ "src": "screenshots/1.2.0-accent.webp", "caption": "Optional caption" }],
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/pull/123"
+      "url": "https://github.com/Thingport/Thingport/pull/123"
     }
   ]
 }

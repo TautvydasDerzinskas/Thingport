@@ -3,7 +3,7 @@
   "description": "A print queue the household shares: add models with a note, see who has what queued or printing, let someone else print your requests, drag each print to Printing, Printed or Failed, and keep the history.",
   "version": "1.3.0",
   "author": "Thingport contributors",
-  "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
+  "authorUrl": "https://github.com/Thingport/Thingport",
   "symbol": "symbols/board.svg",
   "window": {
     "width": 1100,

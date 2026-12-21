@@ -4,7 +4,7 @@
       "id": "2026-10-welcome-system-notifications",
       "title": "Thank you for using Thingport",
       "body": "Thanks for using Thingport! From now on, major updates and new features will be announced here, in the System tab of your notifications.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport",
+      "url": "https://github.com/Thingport/Thingport",
       "published_at": "2026-10-11T12:00:00Z",
       "audience": "all"
     },
@@ -12,7 +12,7 @@
       "id": "2026-10-update-to-1.0.0",
       "title": "Thingport 1.0.0 is out",
       "body": "The first stable release brings a remade administration panel, single sign-on providers, and many bug fixes and UI improvements. Update to get them.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/releases",
+      "url": "https://github.com/Thingport/Thingport/releases",
       "published_at": "2026-10-17T12:00:00Z",
       "audience": "admins",
       "version": "<1.0.0"
@@ -32,7 +32,7 @@
       "id": "2026-10-welcome-to-1.1.0",
       "title": "Welcome to Thingport 1.1.0",
       "body": "Thanks for updating! This release fixes a lot of bugs and adds seven new providers: MyMiniFactory, Thangs, Cults3D, Creality Cloud, Snapmaker Space, MakerOnline and NexPrint. You can now act on many models at once with bulk actions, import with a bookmarklet, and add more panels to your dashboard.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/releases",
+      "url": "https://github.com/Thingport/Thingport/releases",
       "published_at": "2026-10-20T12:00:00Z",
       "audience": "all",
       "version": "1.1.0"
@@ -41,7 +41,7 @@
       "id": "2026-10-update-to-1.4.0",
       "title": "Thingport 1.4.0 is out, just in time for Halloween 🎃",
       "body": "Happy Halloween! This release conjures up Tools — small apps that work with your library, with nine to install and an editor to write your own. Models that came with their script can be customized and generated again in your browser, multicolour models reach your slicer in their own colours, Thingport Grab pairs instead of saving a password, and CGTrader, GrabCAD, OwlCAD, Toymakr3D and Makerables join the sites you can import from.",
-      "url": "https://github.com/TautvydasDerzinskas/Thingport/releases",
+      "url": "https://github.com/Thingport/Thingport/releases",
       "published_at": "2026-10-29T12:00:00Z",
       "audience": "admins",
       "version": "<1.4.0"

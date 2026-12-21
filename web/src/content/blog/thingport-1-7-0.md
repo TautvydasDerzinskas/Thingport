@@ -143,6 +143,6 @@ git pull && docker compose up -d --build
 Update the frontend and backend together, then pick your slicers and printers in the Configuration dialog to get the
 most out of Open adapted. The Thingport Grab extension updates itself through your browser's extension store. The
 Thingport Bridge desktop helper doesn't: if you use it, install the new one from the
-[`bridge-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/bridge-latest) over the old one.
+[`bridge-latest` release](https://github.com/Thingport/Thingport/releases/tag/bridge-latest) over the old one.
 
 Happy printing, on the printer you actually have.

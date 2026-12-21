@@ -3,7 +3,7 @@
   "description": "An FDM printing reference for materials, slicers, CAD and printer makers. Diagnose defects from illustrated examples, search the glossary and practice with a randomized 30-question quiz.",
   "version": "1.3.0",
   "author": "Thingport contributors",
-  "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
+  "authorUrl": "https://github.com/Thingport/Thingport",
   "window": { "width": 1160, "height": 800 },
   "hosts": [],
   "category": "other",

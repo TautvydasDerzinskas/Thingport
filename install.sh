@@ -8,7 +8,7 @@
 # with a random AUTH_SECRET and database password, and starts the stack with Docker Compose.
 set -eu
 
-RAW_URL="https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main"
+RAW_URL="https://raw.githubusercontent.com/Thingport/Thingport/main"
 
 fail() {
   printf '%s\n' "$*" >&2

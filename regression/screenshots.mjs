@@ -558,7 +558,7 @@ const SHOTS = [
         const response = await route.fetch();
         const json = await response.json();
         if (json.user && !json.user.links?.length) {
-          json.user.links = ["https://github.com/TautvydasDerzinskas/Thingport", "https://thingport.net"];
+          json.user.links = ["https://github.com/Thingport/Thingport", "https://thingport.net"];
         }
         await route.fulfill({ response, json });
       });

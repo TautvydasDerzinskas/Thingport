@@ -168,7 +168,7 @@ And thanks to everyone whose reports and requests made it into 1.8.0: [CandidB](
 [pleasantone](https://github.com/pleasantone), [roadkingvrod](https://github.com/roadkingvrod),
 [SeoliteQ](https://github.com/SeoliteQ), [slewantoski](https://github.com/slewantoski) and
 [tecbeat](https://github.com/tecbeat)! Keep them coming: the
-[issues](https://github.com/TautvydasDerzinskas/Thingport/issues) are where the next release starts.
+[issues](https://github.com/Thingport/Thingport/issues) are where the next release starts.
 
 ## Get it
 
@@ -187,7 +187,7 @@ git pull && docker compose up -d --build
 Update the frontend and backend together. The new tools wait on the Administration → Tools page for an admin to
 install them, and the tools you have show an **Update** there. The Thingport Grab extension updates itself through your
 browser's extension store. The Thingport Bridge desktop helper doesn't: install the new one from the
-[`bridge-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/bridge-latest) over the old one
+[`bridge-latest` release](https://github.com/Thingport/Thingport/releases/tag/bridge-latest) over the old one
 to get its new error messages.
 
 Happy printing, and keep the requests coming.

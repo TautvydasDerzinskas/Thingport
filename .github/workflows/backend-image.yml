@@ -104,7 +104,7 @@ jobs:
       ref: ${{ needs.release.outputs.ref }}
       version: ${{ needs.release.outputs.version }}
       project_dir: backend
-      image_name: ghcr.io/${{ github.repository_owner }}/thingport-backend
+      image_name: ghcr.io/tautvydasderzinskas/thingport-backend
       context: ./backend
       dockerfile: backend/Dockerfile
       cache_scope: backend

@@ -21,7 +21,7 @@ const FORECAST_TTL_MS = 30 * 60 * 1000;
 const SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 // Nominatim's usage policy: at most one request a second, with an identifying User-Agent.
 const NOMINATIM_INTERVAL_MS = 1100;
-const USER_AGENT = "Thingport/1.0 (self-hosted; +https://github.com/TautvydasDerzinskas/Thingport)";
+const USER_AGENT = "Thingport/1.0 (self-hosted; +https://github.com/Thingport/Thingport)";
 
 let fetchImpl: typeof fetch = (...args) => fetch(...args);
 

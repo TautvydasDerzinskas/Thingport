@@ -14,7 +14,7 @@ import { remarkGithubAlerts } from "./src/lib/remarkGithubAlerts.mjs";
 import { DOCS, DOCS_SIDEBAR, SITE_DESCRIPTION, SITE_NAME } from "./src/lib/site.mjs";
 
 // SITE_URL and BASE_PATH override the custom domain, e.g.
-// SITE_URL=https://tautvydasderzinskas.github.io BASE_PATH=/Thingport for a project-path build.
+// SITE_URL=https://thingport.github.io BASE_PATH=/Thingport for a project-path build.
 const site = process.env.SITE_URL || "https://thingport.net";
 const base = process.env.BASE_PATH || "/";
 const home = new URL(base.replace(/\/?$/, "/"), site).href;

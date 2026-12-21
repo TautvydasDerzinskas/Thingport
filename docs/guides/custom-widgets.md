@@ -138,7 +138,7 @@ the script rather than watched. At most 128 KB a language and 1 MB in all.
 1. Under **Mine**, open your widget's ⋮ menu and choose **Download for publishing**. You get a zip with its
    `widget.json`, `widget.js`, `widget.html` (if it has one), its `locales/<code>.json` files and a `README.md` to
    fill in.
-2. Fork the [Thingport repository](https://github.com/TautvydasDerzinskas/Thingport) and unzip it into
+2. Fork the [Thingport repository](https://github.com/Thingport/Thingport) and unzip it into
    `community-widgets/<slug>/`.
 3. Add a `screenshots/` folder with a picture or two of it on a dashboard, and list them under `screenshots` in
    `widget.json` as `{ "file", "caption" }`: they're what someone looks through under **Community** before

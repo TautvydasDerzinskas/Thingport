@@ -46,8 +46,8 @@ import WidgetEditorDialog from "./WidgetEditorDialog";
 
 type Tab = "mine" | "community" | "share";
 
-const GUIDE_URL = "https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/custom-widgets.md";
-const REPO_FOLDER_URL = "https://github.com/TautvydasDerzinskas/Thingport/tree/main/community-widgets";
+const GUIDE_URL = "https://github.com/Thingport/Thingport/blob/main/docs/guides/custom-widgets.md";
+const REPO_FOLDER_URL = "https://github.com/Thingport/Thingport/tree/main/community-widgets";
 
 /** The files a pull request adds under community-widgets/, as a zip to unpack there. */
 async function downloadForPublishing(widget: CustomWidget) {

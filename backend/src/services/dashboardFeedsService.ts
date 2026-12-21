@@ -7,7 +7,7 @@ import * as cheerio from "cheerio";
 import { readCapped } from "../utils/readCapped";
 import { TtlCache } from "../utils/ttlCache";
 
-const USER_AGENT = "Thingport/1.0 (self-hosted dashboard; +https://github.com/TautvydasDerzinskas/Thingport)";
+const USER_AGENT = "Thingport/1.0 (self-hosted dashboard; +https://github.com/Thingport/Thingport)";
 const FEED_TIMEOUT_MS = 10_000;
 const FEED_MAX_BYTES = 2 * 1024 * 1024;
 const FEED_TTL_MS = 10 * 60 * 1000;

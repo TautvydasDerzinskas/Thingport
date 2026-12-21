@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const GITHUB_REPO = "TautvydasDerzinskas/Thingport";
+export const GITHUB_REPO = "Thingport/Thingport";
 
 /** "single" in the one-container image (docker/Dockerfile); "split" for the backend's own image, and in dev. */
 export type Setup = "single" | "split";

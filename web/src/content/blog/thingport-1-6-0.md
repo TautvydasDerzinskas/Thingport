@@ -190,7 +190,7 @@ collections beside them.
 ## Русский, Українська and Беларуская
 
 Thingport, its nine built-in tools and the weather widget now speak Russian, Ukrainian and Belarusian, each with its
-own plural forms, thanks to krolbot ([#280](https://github.com/TautvydasDerzinskas/Thingport/pull/280)).
+own plural forms, thanks to krolbot ([#280](https://github.com/Thingport/Thingport/pull/280)).
 **Configuration → Appearance → Language** is now a list to search, with each language's flag, its own name and how
 much of the app it covers.
 
@@ -213,7 +213,7 @@ much of the app it covers.
   certificate it doesn't trust for one, right-click it under **Configuration → Slicer** and turn on **Through
   Thingport Bridge**. It works for OrcaSlicer, Creality Print, Elegoo Slicer, Snapmaker Orca and eufyMake Studio. The
   new Bridge fetches only model files, keeps session tokens out of its log and finds those slicers where they're
-  installed. Thanks to pike338 ([#287](https://github.com/TautvydasDerzinskas/Thingport/pull/287)).
+  installed. Thanks to pike338 ([#287](https://github.com/Thingport/Thingport/pull/287)).
 - **Administration → Social**: social features, chats and connected instances, on a page of their own after Users.
 - **Administration → Providers, as cards**, with what each site imports, who signs in and what it needs. Sort them,
   filter them, and turn several on or off at once.
@@ -229,7 +229,7 @@ much of the app it covers.
 
 - Loading more models at the foot of a list no longer stalls.
 - Grab's note on a part-finished print profile import ends with the last error, so you can see why the rest failed.
-  Thanks to truri83 ([#265](https://github.com/TautvydasDerzinskas/Thingport/issues/265)).
+  Thanks to truri83 ([#265](https://github.com/Thingport/Thingport/issues/265)).
 - A tool's models and collections can no longer be changed through an address written another way.
 
 ## Get it
@@ -252,6 +252,6 @@ Connected instances, shared collections and public profiles wait for an admin to
 
 Everyone on your instance then gets a notification that opens the release notes in the app. Thingport Grab updates
 itself through your browser's extension store. Thingport Bridge doesn't: if you use it, download the new one from the
-[`bridge-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/bridge-latest) and run it once.
+[`bridge-latest` release](https://github.com/Thingport/Thingport/releases/tag/bridge-latest) and run it once.
 
 Happy printing, and happy connecting.

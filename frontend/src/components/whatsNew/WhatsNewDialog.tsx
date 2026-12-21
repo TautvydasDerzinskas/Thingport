@@ -501,7 +501,7 @@ export default function WhatsNewDialog({ request, onClose }: Props) {
   // Screenshots and a video need the room; a plain list of changes reads better narrow.
   const wide = Boolean(notes?.video) || (notes?.items.some((item) => item.images.length > 0) ?? false);
   const winter = notes?.decor === "winter";
-  const releasesUrl = notes?.releases_url ?? "https://github.com/TautvydasDerzinskas/Thingport/releases";
+  const releasesUrl = notes?.releases_url ?? "https://github.com/Thingport/Thingport/releases";
 
   return (
     <>
