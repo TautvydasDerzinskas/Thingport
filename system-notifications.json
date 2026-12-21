@@ -45,6 +45,16 @@
       "published_at": "2026-10-29T12:00:00Z",
       "audience": "admins",
       "version": "<1.4.0"
+    },
+    {
+      "id": "2026-12-image-moved-to-thingport-org",
+      "title": "Action needed: Thingport's image has moved",
+      "body": "Sorry for the inconvenience! Thingport now lives in its own GitHub organisation, and the one-container image moved with it: ghcr.io/tautvydasderzinskas/thingport no longer gets new versions. In your docker-compose.yml (or THINGPORT_IMAGE in .env), change the image to ghcr.io/thingport/thingport:latest, then run docker compose pull && docker compose up -d. On TrueNAS, Unraid or CasaOS, change the image in the app's settings. Your models, accounts and settings stay as they are.",
+      "url": "https://github.com/Thingport/Thingport/blob/main/docs/guides/one-container.md",
+      "published_at": "2026-12-21T10:00:00Z",
+      "audience": "admins",
+      "version": "1.10.0",
+      "setup": "single"
     }
   ]
 }
