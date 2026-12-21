@@ -56,7 +56,7 @@ claude mcp add --transport http thingport https://thingport.example.com/api/mcp 
 
 You decide what each token can do. A new token can only read. The tools that change your library stay off until you
 turn them on, and none of them deletes or overwrites anything. Admins choose whether MCP is off, read-only, or read and
-change for the whole instance. The [MCP guide](https://github.com/TautvydasDerzinskas/Thingport/blob/main/docs/guides/mcp.md)
+change for the whole instance. The [MCP guide](https://github.com/Thingport/Thingport/blob/main/docs/guides/mcp.md)
 lists every tool.
 
 The same dialog now sets what a token can read over the REST API, so a dashboard such as Homarr gets only the parts of

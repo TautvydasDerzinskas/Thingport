@@ -2,7 +2,7 @@
 
 import { PROVIDER_DOCS } from "./providers.generated.mjs";
 
-export const REPO = "TautvydasDerzinskas/Thingport";
+export const REPO = "Thingport/Thingport";
 export const REPO_URL = `https://github.com/${REPO}`;
 export const BRANCH = "main";
 

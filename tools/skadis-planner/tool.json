@@ -3,7 +3,7 @@
   "description": "Plans a wall of 3D-printed IKEA Skadis boards: the fewest boards that fill it, sized to your bed, with the mounts, the print order and the plan saved as a model.",
   "version": "1.0.2",
   "author": "Thingport contributors",
-  "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
+  "authorUrl": "https://github.com/Thingport/Thingport",
   "window": {
     "width": 1240,
     "height": 800

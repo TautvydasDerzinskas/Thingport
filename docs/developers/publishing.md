@@ -1,7 +1,7 @@
 # Publishing
 
 A widget or a tool you make is yours alone. To offer one to every Thingport instance, it goes into the
-[Thingport repository](https://github.com/TautvydasDerzinskas/Thingport) by pull request, as a folder in the same
+[Thingport repository](https://github.com/Thingport/Thingport) by pull request, as a folder in the same
 layout as the [examples](examples): the metadata, the script, the HTML, a labels file per language, a README and a
 few screenshots. A maintainer reads the code before merging it, because it will run in other people's Thingport
 instances with their access.

@@ -496,7 +496,7 @@ const BLOG = { feeds: ["https://www.thingport.net/rss.xml"], title: "Thingport B
 const LAUNCHER = {
   items: [
     { url: "https://thingport.net", icon: "/icon-192.png", name: "Thingport" },
-    { url: "https://github.com/TautvydasDerzinskas/Thingport", icon: "https://github.com/favicon.ico", name: "GitHub" },
+    { url: "https://github.com/Thingport/Thingport", icon: "https://github.com/favicon.ico", name: "GitHub" },
     ...PROVIDER_IDS.map((id) => ({
       url: MANIFESTS[id].site,
       icon: `builtin:providers/${id}`,

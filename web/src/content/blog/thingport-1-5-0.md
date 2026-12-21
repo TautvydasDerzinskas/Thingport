@@ -127,7 +127,7 @@ switch from **Mine** to **Everyone** to see every import by person and act on it
 and a badge when one needs you. Synced collections run in a lane of their own, so they never hold the line up. Thingport
 Grab's **Add to the queue** now works for everyone; its links stay on hold until you start them, or until you set them
 to start by themselves. The idea of a persistent line came from kreativmonkey's work in
-[#169](https://github.com/TautvydasDerzinskas/Thingport/pull/169). More in
+[#169](https://github.com/Thingport/Thingport/pull/169). More in
 [The import queue](/docs/features/importing/#the-import-queue).
 
 ## Share collections with your household
@@ -174,7 +174,7 @@ their own, which new tokens leave out.
   same host from http to https.
 
 An instance on plain HTTP is still supported, as before. Thanks to kreativmonkey for this work
-([#151](https://github.com/TautvydasDerzinskas/Thingport/pull/151)).
+([#151](https://github.com/Thingport/Thingport/pull/151)).
 
 ## Also new
 
@@ -201,7 +201,7 @@ An instance on plain HTTP is still supported, as before. Thanks to kreativmonkey
 - MakerWorld imports bring a print profile's 3MF again, rather than a zip of its STLs, now that MakerWorld no longer
   answers the download Thingport used to ask for. Grab's panel offers the profiles again too.
 - A Cults3D model you bought imports, and Grab no longer calls it unbought
-  ([#232](https://github.com/TautvydasDerzinskas/Thingport/issues/232)).
+  ([#232](https://github.com/Thingport/Thingport/issues/232)).
 - A MakerWorld link that names no print profile is filed under the profile the page shows, not the design's default.
 - Grab's MakerWorld panel stays open while it picks a print profile, rather than closing mid-import.
 - Grab lists a linked zip's files by name.

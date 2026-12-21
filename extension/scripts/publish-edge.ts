@@ -23,7 +23,7 @@ const API_BASE = process.env.EDGE_API_BASE || "https://api.addons.microsoftedge.
 const POLL_INTERVAL_MS = 5000;
 const POLL_TIMEOUT_MS = 10 * 60 * 1000;
 const NOTES_MAX_CHARS = 2000;
-const REPO_URL = "https://github.com/TautvydasDerzinskas/Thingport";
+const REPO_URL = "https://github.com/Thingport/Thingport";
 // Without a reviewer account, the reviewer runs a server of their own.
 const SELF_HOSTED_TEST_SERVER =
   "No shared test server is provided. Start one with Docker in about two minutes (Linux or macOS) by " +

@@ -64,7 +64,7 @@ approve them.
 
 The first one, **Weather scene**, draws the weather as an animated sky. To share a widget you made, download it for
 publishing from **Mine** and open a pull request against
-[community-widgets](https://github.com/TautvydasDerzinskas/Thingport/tree/main/community-widgets); once it's merged,
+[community-widgets](https://github.com/Thingport/Thingport/tree/main/community-widgets); once it's merged,
 every Thingport instance can install it. Admins can turn users' own and community widgets on or off under
 **Administration → Dashboard**, and see who uses which.
 
