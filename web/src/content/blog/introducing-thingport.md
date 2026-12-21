@@ -39,4 +39,4 @@ Thingport runs from pre-built Docker images, so it works on almost anything, fro
 guides for [Unraid](/docs/install/unraid/), [TrueNAS SCALE](/docs/install/truenas/) and [CasaOS](/docs/install/casaos/).
 
 Thingport is free and open source under the GNU AGPL-3.0 license. If you run into a problem or have an idea,
-[open an issue on GitHub](https://github.com/TautvydasDerzinskas/Thingport/issues). Pull requests are welcome too.
+[open an issue on GitHub](https://github.com/Thingport/Thingport/issues). Pull requests are welcome too.

@@ -3,7 +3,7 @@
   "description": "Plans a Multiboard wall: the layout, and every tile and mount to print it, from your own library.",
   "version": "1.0.2",
   "author": "Thingport contributors",
-  "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
+  "authorUrl": "https://github.com/Thingport/Thingport",
   "window": {
     "width": 1280,
     "height": 780

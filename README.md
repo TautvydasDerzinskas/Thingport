@@ -17,12 +17,12 @@ A self-hosted library that imports, organises, designs, and never loses your fav
   <a href="https://thingport.net/features/"><img src="https://img.shields.io/badge/Features-1e2746" alt="Features"></a>
   <a href="https://thingport.net/blog/"><img src="https://img.shields.io/badge/Blog-1e2746" alt="Blog"></a>
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/chip-divider-dark.svg"><img src="docs/assets/readme/chip-divider-light.svg" width="13" height="20" alt=""></picture>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/web-pages.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fweb-pages.json" alt="Website: latest build"></a>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/frontend-image.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Ffrontend-image.json" alt="Frontend: latest build"></a>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/backend-image.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fbackend-image.json" alt="Backend: latest build"></a>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/bridge-release.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fbridge-release.json" alt="Bridge: latest build"></a>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/extension-release.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fextension-release.json" alt="Extension: latest build"></a>
-  <a href="https://github.com/TautvydasDerzinskas/Thingport/actions/workflows/regression.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTautvydasDerzinskas%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fregression.json" alt="Regression: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/web-pages.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fweb-pages.json" alt="Website: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/frontend-image.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Ffrontend-image.json" alt="Frontend: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/backend-image.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fbackend-image.json" alt="Backend: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/bridge-release.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fbridge-release.json" alt="Bridge: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/extension-release.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fextension-release.json" alt="Extension: latest build"></a>
+  <a href="https://github.com/Thingport/Thingport/actions/workflows/regression.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FThingport%2FThingport%2Frefs%2Fheads%2Fci%2Fstatus-badges%2Fregression.json" alt="Regression: latest build"></a>
 </p>
 
 <p>
@@ -229,7 +229,7 @@ it's fixed, and each problem says how. It's also the first place to look wheneve
 <summary>Building from source instead</summary>
 
 ```bash
-git clone https://github.com/TautvydasDerzinskas/Thingport.git
+git clone https://github.com/Thingport/Thingport.git
 cd Thingport
 cp .env.example .env
 docker compose up -d

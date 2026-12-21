@@ -488,7 +488,7 @@ export const DASHBOARD_WIDGETS: DashboardWidget[] = [
           { name: "Thingport", url: "https://thingport.net", icon: "/icon-192.png" },
           {
             name: "GitHub",
-            url: "https://github.com/TautvydasDerzinskas/Thingport",
+            url: "https://github.com/Thingport/Thingport",
             icon: "https://github.com/favicon.ico",
           },
         ],

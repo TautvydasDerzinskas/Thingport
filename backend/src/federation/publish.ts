@@ -33,6 +33,7 @@ import { byFolderAndName, standAloneFiles } from "../modelFiles/standAlone";
 
 export const CONTEXT = [
   "https://www.w3.org/ns/activitystreams",
+  // A name, not a link: partners match on it, so it stays when the repository moves.
   { thingport: "https://github.com/TautvydasDerzinskas/Thingport#" },
 ];
 // A page a partner reads has to fit the 1 MB its fetch takes, whatever is in it.

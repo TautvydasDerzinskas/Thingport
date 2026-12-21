@@ -239,7 +239,7 @@ folder with your `docker-compose.yml` and `.env`:
 ```bash
 docker compose down
 mv docker-compose.yml docker-compose.split.yml
-curl -fsSL https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docker-compose.deploy.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/Thingport/Thingport/main/docker-compose.deploy.yml -o docker-compose.yml
 ```
 
 `docker compose down` stops and removes the old containers and keeps the volumes. Your old file stays next to the new
@@ -318,7 +318,7 @@ In the Docker tab's **Compose** section:
 
 1. On the Thingport stack, click **Compose Down**.
 2. Open the stack's compose file, replace it with the
-   [Unraid compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/unraid/docker-compose.yml)
+   [Unraid compose file](https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/unraid/docker-compose.yml)
    and save. Leave the stack's `.env` as it is.
 3. Click **Compose Up**.
 
@@ -328,7 +328,7 @@ file's default is 8580, not 80: add `WEB_PORT=80` to keep the old address.
 ### TrueNAS SCALE
 
 - **Custom App:** **Apps** → Thingport → **Edit**, replace the YAML with the
-  [TrueNAS compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/truenas/docker-compose.yml),
+  [TrueNAS compose file](https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/truenas/docker-compose.yml),
   keep the environment variables as they are, and save.
 - **Over SSH:** follow the [standard switch](#3-switch) in your dataset folder, with the TrueNAS file's address in the
   `curl` line.
@@ -339,7 +339,7 @@ Your data stays on the `APPDATA_PATH` dataset. If `WEB_PORT` isn't set, the new 
 ### CasaOS
 
 - **Customized app:** open the app's settings, replace its compose source with the
-  [CasaOS compose file](https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/casaos/docker-compose.yml),
+  [CasaOS compose file](https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/casaos/docker-compose.yml),
   keep the environment variables, and save.
 - **Over SSH:** follow the [standard switch](#3-switch) in your stack folder, with the CasaOS file's address in the
   `curl` line.

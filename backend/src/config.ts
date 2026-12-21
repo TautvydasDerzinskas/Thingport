@@ -174,13 +174,13 @@ export const FLARESOLVERR_TIMEOUT_MS = envInt("FLARESOLVERR_TIMEOUT_MS", 60000);
 export const FLARESOLVERR_SESSION_TTL_MS = envInt("FLARESOLVERR_SESSION_TTL_MS", 15 * 60 * 1000);
 
 export const DEFAULT_SYSTEM_NOTIFICATIONS_URL =
-  "https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/system-notifications.json";
+  "https://raw.githubusercontent.com/Thingport/Thingport/main/system-notifications.json";
 // Announcements for admins, e.g. known bugs. Set to an empty value to stop fetching them.
 export const SYSTEM_NOTIFICATIONS_URL = (
   process.env.SYSTEM_NOTIFICATIONS_URL ?? DEFAULT_SYSTEM_NOTIFICATIONS_URL
 ).trim();
 
-export const DEFAULT_RELEASE_NOTES_URL = "https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main";
+export const DEFAULT_RELEASE_NOTES_URL = "https://raw.githubusercontent.com/Thingport/Thingport/main";
 // The repo files "What's new" reads: the CHANGELOG.md files and release-notes/latest-release-notes.json, and
 // bridge/package.json for the Bridge update notification. Set to an empty value to stop fetching them, or to a
 // file:// URL to read a checkout. `npm run dev` reads the one it runs from, so notes can be previewed before they're

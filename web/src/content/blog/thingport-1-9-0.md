@@ -213,7 +213,7 @@ And thanks to everyone whose reports and requests made it into 1.9.0:
 - [DarkCeltic](https://github.com/DarkCeltic) asked for several sites per author, a first part of which **Edit
   author** brings.
 
-Keep them coming: the [issues](https://github.com/TautvydasDerzinskas/Thingport/issues) are where the next release
+Keep them coming: the [issues](https://github.com/Thingport/Thingport/issues) are where the next release
 starts.
 
 ## Get it
@@ -233,7 +233,7 @@ git pull && docker compose up -d --build
 Update the frontend and backend together. The Print queue tool shows an **Update** on the Administration → Tools page
 for print requests. The Thingport Grab extension updates itself through your browser's extension store. The Thingport
 Bridge desktop helper doesn't: on a Mac, install the new one from the
-[`bridge-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/bridge-latest) over the old one
+[`bridge-latest` release](https://github.com/Thingport/Thingport/releases/tag/bridge-latest) over the old one
 so it can reach your server again.
 
 Happy printing, and happy publishing.

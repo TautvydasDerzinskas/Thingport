@@ -3,7 +3,7 @@
   "description": "Makes Bambu Studio and MakerWorld 3MF files open in Cura, PrusaSlicer and other slicers, keeping painted colours, filaments, plates and the designer's print settings.",
   "version": "1.0.4",
   "author": "Thingport contributors",
-  "authorUrl": "https://github.com/TautvydasDerzinskas/Thingport",
+  "authorUrl": "https://github.com/Thingport/Thingport",
   "window": {
     "width": 1180,
     "height": 760

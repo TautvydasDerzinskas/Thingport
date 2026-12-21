@@ -88,7 +88,7 @@ services:
     networks:
       - app-net
     labels:
-      - net.unraid.docker.icon=https://raw.githubusercontent.com/TautvydasDerzinskas/Thingport/main/docs/install/unraid/icon.png
+      - net.unraid.docker.icon=https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/unraid/icon.png
       - net.unraid.docker.webui=http://[IP]:[PORT:8080]/
 
 networks:

@@ -40,7 +40,7 @@ import Segmented from "../../components/controls/Segmented";
 import RollingNumber from "../../components/RollingNumber";
 import { WidgetIcon } from "../DashboardPage/CustomWidgetCard";
 
-const SOURCE_URL = "https://github.com/TautvydasDerzinskas/Thingport/tree/main/community-widgets";
+const SOURCE_URL = "https://github.com/Thingport/Thingport/tree/main/community-widgets";
 
 type Tab = "inUse" | "community";
 
