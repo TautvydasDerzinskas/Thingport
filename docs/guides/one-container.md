@@ -142,7 +142,7 @@ services:
       - app-net
 
   thingport:
-    image: ${THINGPORT_IMAGE:-ghcr.io/tautvydasderzinskas/thingport:latest}
+    image: ${THINGPORT_IMAGE:-ghcr.io/thingport/thingport:latest}
     restart: unless-stopped
     stop_grace_period: 30s # new: time for saves under way to finish
     environment:
@@ -249,7 +249,7 @@ Compose reads it with the new file in the next commands, and refuses one that st
 
 Pinned a version in `.env` with `BACKEND_IMAGE` and `FRONTEND_IMAGE`? The new file reads neither, and would run
 `:latest`. Replace the two with one `THINGPORT_IMAGE` at the same tag, such as
-`THINGPORT_IMAGE=ghcr.io/tautvydasderzinskas/thingport:1.10.0`. Then:
+`THINGPORT_IMAGE=ghcr.io/thingport/thingport:1.10.1`. Then:
 
 ```bash
 docker compose pull
@@ -275,7 +275,7 @@ and volumes, your own lines included (the whole file is in [What changes](#what-
 -  backend:
 -    image: ghcr.io/tautvydasderzinskas/thingport-backend:latest
 +  thingport:
-+    image: ghcr.io/tautvydasderzinskas/thingport:latest
++    image: ghcr.io/thingport/thingport:latest
      restart: unless-stopped
 +    stop_grace_period: 30s
      environment:
@@ -303,7 +303,8 @@ and volumes, your own lines included (the whole file is in [What changes](#what-
 - Have a `docker-compose.override.yml` too? Keep a copy as `docker-compose.override.split.yml` and make the same change
   in it, before the commands below: Compose refuses an override that still names `backend`.
 - Pinned images (`BACKEND_IMAGE`, `FRONTEND_IMAGE`, in the file or in `.env`) become one: `THINGPORT_IMAGE`, with the
-  same version tag, such as `ghcr.io/tautvydasderzinskas/thingport:1.10.0`.
+  same version tag, such as `ghcr.io/thingport/thingport:1.10.1`. Versions up to 1.10.0 are at
+  `ghcr.io/tautvydasderzinskas/thingport`.
 
 Then start it with your edited file:
 

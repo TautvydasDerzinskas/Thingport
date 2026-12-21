@@ -42,8 +42,8 @@ services:
   # Thingport: the web app and the backend in one container. It uses the db service above through DATABASE_URL.
   thingport:
     # Pin to a release instead of :latest by adding THINGPORT_IMAGE to .env, e.g. :1.10.0, or :1 for every 1.x:
-    #   THINGPORT_IMAGE=ghcr.io/tautvydasderzinskas/thingport:1.10.0
-    image: ${THINGPORT_IMAGE:-ghcr.io/tautvydasderzinskas/thingport:latest}
+    #   THINGPORT_IMAGE=ghcr.io/thingport/thingport:1.10.1
+    image: ${THINGPORT_IMAGE:-ghcr.io/thingport/thingport:latest}
     restart: unless-stopped
     # Time for saves under way to finish when it's stopped (SHUTDOWN_GRACE_MS), and for the parts to close in turn.
     stop_grace_period: 30s

@@ -52,4 +52,4 @@ Recommended should be green; anything that isn't means part of Thingport won't w
 - Provider setup (the sign-in, key or token each site needs) works the same as any other install
   -- see [`docs/PROVIDER_SETUP.md`](../../PROVIDER_SETUP.md) in the main repo.
 - To pin a specific build instead of `:latest`, add `THINGPORT_IMAGE` to the stack's `.env`, e.g.
-  `THINGPORT_IMAGE=ghcr.io/tautvydasderzinskas/thingport:1.10.0` (or `:1` for every 1.x).
+  `THINGPORT_IMAGE=ghcr.io/thingport/thingport:1.10.1` (or `:1` for every 1.x).
