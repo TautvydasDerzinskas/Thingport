@@ -65,7 +65,7 @@ export const DOCS = [
     group: "Getting started",
     title: "Install on TrueNAS SCALE",
     nav: "TrueNAS SCALE",
-    description: "Run Thingport on TrueNAS SCALE as a Custom App or over SSH, with dataset-backed storage.",
+    description: "Install Thingport from the TrueNAS community app catalog, or run it as a Custom App or over SSH.",
   },
   {
     slug: "install/casaos",
