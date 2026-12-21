@@ -81,7 +81,7 @@ jobs:
       ref: ${{ needs.release.outputs.ref }}
       version: ${{ needs.release.outputs.version }}
       project_dir: frontend
-      image_name: ghcr.io/${{ github.repository_owner }}/thingport-frontend
+      image_name: ghcr.io/tautvydasderzinskas/thingport-frontend
       context: ./frontend
       dockerfile: frontend/Dockerfile
       cache_scope: frontend

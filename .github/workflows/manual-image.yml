@@ -31,7 +31,7 @@ jobs:
       ref: ${{ inputs.version && format('thingport-backend-v{0}', inputs.version) || '' }}
       version: ${{ inputs.version }}
       project_dir: backend
-      image_name: ghcr.io/${{ github.repository_owner }}/thingport-backend
+      image_name: ghcr.io/tautvydasderzinskas/thingport-backend
       context: ./backend
       dockerfile: backend/Dockerfile
       cache_scope: backend
@@ -49,7 +49,7 @@ jobs:
       ref: ${{ inputs.version && format('thingport-frontend-v{0}', inputs.version) || '' }}
       version: ${{ inputs.version }}
       project_dir: frontend
-      image_name: ghcr.io/${{ github.repository_owner }}/thingport-frontend
+      image_name: ghcr.io/tautvydasderzinskas/thingport-frontend
       context: ./frontend
       dockerfile: frontend/Dockerfile
       cache_scope: frontend
