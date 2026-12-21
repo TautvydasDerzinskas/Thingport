@@ -63,6 +63,10 @@ The catalog app doesn't bundle it, so install the **FlareSolverr** app from the 
 default WebUI port there). System Health warns that this address is plain HTTP. The requests never leave the NAS, so
 you can leave it.
 
+The FlareSolverr app needs SCALE 24.10.2.2 or later, though Thingport itself installs on any 24.10. On an earlier
+24.10, update TrueNAS first, or use the [Custom App](#option-a-custom-app-via-yaml-scale-2410-electric-eel-and-later)
+instead, which brings FlareSolverr along.
+
 ### Already on a Custom App install?
 
 The catalog app keeps its data in other places and runs a newer Postgres than the Custom App's compose file. Moving
