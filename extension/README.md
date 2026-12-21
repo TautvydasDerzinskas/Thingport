@@ -79,7 +79,7 @@ keeps it up to date from then on. Other Chromium browsers that install from the 
 Only needed if you can't use the store, e.g. to get a release before the store's review lets it through:
 
 1. Download `thingport-grab-chrome.zip` from the
-   [`extension-latest` release](https://github.com/Thingport/Thingport/releases/tag/extension-latest)
+   [`extension-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/extension-latest)
    and unzip it somewhere permanent (the browser loads the extension from that folder every time it
    starts, so don't delete it).
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
@@ -105,7 +105,7 @@ channel) with every release (see [Releases](CONTRIBUTING.md#releases-ci) in the 
 guide):
 
 1. Download `thingport-grab-firefox.xpi` from the
-   [`extension-latest` release](https://github.com/Thingport/Thingport/releases/tag/extension-latest).
+   [`extension-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/extension-latest).
 2. Open it directly (double-click, or `File > Open File` in Firefox) -- or drag it onto a Firefox
    window -- and confirm the install prompt.
 
@@ -124,7 +124,7 @@ keeps it up to date from then on.
 Only needed if you can't use the store, e.g. to get a release before the store's review lets it through:
 
 1. Download `thingport-grab-edge.zip` from the
-   [`extension-latest` release](https://github.com/Thingport/Thingport/releases/tag/extension-latest)
+   [`extension-latest` release](https://github.com/TautvydasDerzinskas/Thingport/releases/tag/extension-latest)
    and unzip it somewhere permanent (Edge loads the extension from that folder every time it
    starts, so don't delete it).
 2. Open `edge://extensions` and turn on **Developer mode** (in the left sidebar).

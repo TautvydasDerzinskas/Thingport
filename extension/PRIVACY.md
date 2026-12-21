@@ -420,9 +420,9 @@ websites.
 
 If this policy changes, the updated version is published here with a new effective date. Every
 past version is in the project's
-[git history](https://github.com/Thingport/Thingport/commits/main/extension/PRIVACY.md).
+[git history](https://github.com/TautvydasDerzinskas/Thingport/commits/main/extension/PRIVACY.md).
 
 ## Contact
 
 Questions about this policy or the extension:
-[open an issue on GitHub](https://github.com/Thingport/Thingport/issues).
+[open an issue on GitHub](https://github.com/TautvydasDerzinskas/Thingport/issues).
