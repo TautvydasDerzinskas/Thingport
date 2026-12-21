@@ -108,7 +108,7 @@ services:
 
   # Thingport: the web app and the backend in one container. It uses the db service above through DATABASE_URL.
   thingport:
-    image: ghcr.io/tautvydasderzinskas/thingport:latest
+    image: ghcr.io/thingport/thingport:latest
     restart: unless-stopped
     # Time for saves under way to finish when it's stopped (SHUTDOWN_GRACE_MS), and for the parts to close in turn.
     stop_grace_period: 30s
