@@ -411,7 +411,7 @@ describe("Explore with partners", () => {
         personId,
         apId: `${PARTNER}/api/ap/collections/limited`,
         name: "Tool secret",
-        modelApIds: [],
+        modelApIds: [`${PARTNER}/api/ap/models/limited`],
         limited: true,
       },
     });
@@ -423,9 +423,67 @@ describe("Explore with partners", () => {
       await prisma.remoteCollectionViewer.create({ data: { collectionId: limited.id, userId: viewer.id } });
       const after = await request(app).get("/api/explore/search?q=tool&kind=collections").set(auth(viewer));
       expect(after.body.elsewhere.items.map((item: { id: string }) => item.id)).toContain(limited.id);
+      // The models in a collection shared with the viewer are theirs to find too, with the total counting them.
+      const sharedModels = await request(app).get("/api/explore/search?q=gridfinity&kind=models").set(auth(viewer));
+      expect(sharedModels.body.elsewhere.items.map((item: { id: string }) => item.id)).toContain(limitedModel.id);
+      expect(sharedModels.body.elsewhere.total).toBe(2);
     } finally {
       await prisma.remoteModel.delete({ where: { id: limitedModel.id } });
       await prisma.remoteCollection.delete({ where: { id: limited.id } });
+    }
+  });
+
+  it("lets a shared collection reveal only its own partner's models", async () => {
+    const limitedModel = await prisma.remoteModel.create({
+      data: {
+        peerId,
+        personId,
+        apId: `${PARTNER}/api/ap/models/elsewhere-limited`,
+        title: "Gridfinity elsewhere",
+        images: [],
+        limited: true,
+      },
+    });
+    const OTHER = "http://203.0.113.71";
+    const other = await prisma.peer.create({
+      data: {
+        origin: OTHER,
+        name: "Other makerspace",
+        status: "ACTIVE",
+        actorUrl: `${OTHER}/api/ap/actors/instance`,
+        connectedAt: new Date(),
+        syncedAt: new Date(),
+      },
+    });
+    invalidateAllowlist();
+    try {
+      const otherPerson = await prisma.remotePerson.create({
+        data: {
+          peerId: other.id,
+          apId: `${OTHER}/api/ap/actors/jonas`,
+          username: "jonas",
+          displayName: "Jonas",
+          links: [],
+        },
+      });
+      // Another partner lists the first one's limited model in a collection it shares with the viewer.
+      await prisma.remoteCollection.create({
+        data: {
+          peerId: other.id,
+          personId: otherPerson.id,
+          apId: `${OTHER}/api/ap/collections/claims`,
+          name: "Claims",
+          modelApIds: [limitedModel.apId],
+          limited: true,
+          viewers: { create: { userId: viewer.id } },
+        },
+      });
+      const found = await request(app).get("/api/explore/search?q=elsewhere&kind=models").set(auth(viewer));
+      expect(found.body.elsewhere.items.map((item: { id: string }) => item.id)).not.toContain(limitedModel.id);
+    } finally {
+      await prisma.peer.delete({ where: { id: other.id } });
+      invalidateAllowlist();
+      await prisma.remoteModel.delete({ where: { id: limitedModel.id } });
     }
   });
 

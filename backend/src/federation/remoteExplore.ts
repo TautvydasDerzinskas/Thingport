@@ -231,7 +231,8 @@ export async function remoteOverview(peerId: string | null, viewerId: string): P
 }
 
 /** A page of what partners (`peerId`'s, or every connected partner's) share that `rawQuery` is in the title or name or
- *  the description of, newest first: models shared openly, or collections shared openly or with `viewerId`. */
+ *  the description of, newest first: models shared openly or in a collection shared with `viewerId`, and collections
+ *  shared openly or with `viewerId`. */
 export async function remoteSearch(
   kind: "models" | "collections",
   peerId: string | null,
@@ -244,12 +245,32 @@ export async function remoteSearch(
   // Prisma passes `contains` to ILIKE unescaped, so `_` and `%` in what was typed would act as wildcards.
   const needle = rawQuery.trim().replace(/[\\%_]/g, "\\$&");
   if (kind === "models") {
+    // Models only in a collection shared with the viewer are limited, but the viewer may open them: a collection counts
+    // only for its own partner's models, as in canSeeRemoteModel.
+    const shared = await prisma.remoteCollection.findMany({
+      where: { peer, limited: true, viewers: { some: { userId: viewerId } } },
+      select: { peerId: true, modelApIds: true },
+    });
+    const sharedByPeer = new Map<string, Set<string>>();
+    for (const collection of shared) {
+      const apIds = sharedByPeer.get(collection.peerId) ?? new Set<string>();
+      for (const apId of collection.modelApIds) apIds.add(apId);
+      sharedByPeer.set(collection.peerId, apIds);
+    }
+    const visible: Prisma.RemoteModelWhereInput[] = [
+      { limited: false },
+      ...[...sharedByPeer].map(([ownPeerId, apIds]) => ({ peerId: ownPeerId, apId: { in: [...apIds] } })),
+    ];
     const where: Prisma.RemoteModelWhereInput = {
       peer,
-      limited: false,
-      OR: [
-        { title: { contains: needle, mode: "insensitive" } },
-        { description: { contains: needle, mode: "insensitive" } },
+      AND: [
+        { OR: visible },
+        {
+          OR: [
+            { title: { contains: needle, mode: "insensitive" } },
+            { description: { contains: needle, mode: "insensitive" } },
+          ],
+        },
       ],
     };
     const [rows, total] = await Promise.all([
