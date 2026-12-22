@@ -133,21 +133,21 @@ export default function BackupsPage({ onUnauthorized }: Props) {
 
   const running = overview?.running ?? null;
   const busy = running !== null;
-  const ended = overview?.ended ?? null;
+  const changes = overview?.changes ?? null;
   React.useEffect(
     () =>
       repeat(
         async (stopped) => {
-          const { running: next, ended: now } = await backupsApi.progress();
+          const { running: next, changes: now } = await backupsApi.progress();
           if (stopped()) return;
           // Started or ended, even both since the last look: the list, the folder and the last error changed with it. Or
-          // they couldn't be read before.
-          if (Boolean(next) !== busy || now !== ended) await load();
+          // the settings changed, or none of it could be read before.
+          if (Boolean(next) !== busy || now !== changes) await load();
           else if (next) setOverview((previous) => previous && { ...previous, running: next });
         },
         busy ? POLL_MS : IDLE_POLL_MS,
       ),
-    [busy, ended, load],
+    [busy, changes, load],
   );
 
   React.useEffect(() => {

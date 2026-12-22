@@ -33,7 +33,11 @@ const hold = vi.hoisted(() => {
 });
 vi.mock("../src/modelFiles/lane", async (original) => {
   const lane = await original<typeof import("../src/modelFiles/lane")>();
-  return { ...lane, pauseTurns: async (ms: number) => (hold.instead ? hold.instead() : lane.pauseTurns(ms)) };
+  return {
+    ...lane,
+    pauseTurns: async (ms: number, signal?: AbortSignal) =>
+      hold.instead ? hold.instead() : lane.pauseTurns(ms, signal),
+  };
 });
 
 // Backups (src/services/backup): what one holds, that the next takes only what changed, and that the database and the
@@ -417,6 +421,22 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     await request(app).post("/api/admin/backups/cancel").set(as(admin)).expect(409);
   });
 
+  it("lets models change again at once when it's cancelled while it waits for a long turn", async () => {
+    let end!: () => void;
+    const slow = withModel("cancel-1", "slow", () => new Promise<void>((resolve) => (end = resolve)));
+    try {
+      const { finished } = startBackup(admin.id);
+      await vi.waitFor(() => expect(backupProgress()?.step).toBe("database"), 10_000);
+      stopBackup();
+      expect(await finished).toBeNull();
+      await withModel("cancel-2", "after", async () => undefined);
+      expect((await readBackupState()).error).toBeNull();
+    } finally {
+      end();
+      await slow;
+    }
+  }, 15_000);
+
   it("isn't a failure when it's cancelled as the wait for the models runs out", async () => {
     hold.instead = () => {
       stopBackup();
@@ -557,12 +577,15 @@ describe.skipIf(!hasPgTools)("making backups", () => {
 
   it("tells the page when one came and went between two looks", async () => {
     const look = async () => (await request(app).get("/api/admin/backups/progress").set(as(admin)).expect(200)).body;
-    const { ended } = (await request(app).get("/api/admin/backups").set(as(admin)).expect(200)).body;
-    expect(await look()).toMatchObject({ running: null, ended });
+    const { changes } = (await request(app).get("/api/admin/backups").set(as(admin)).expect(200)).body;
+    expect(await look()).toMatchObject({ running: null, changes });
     await backUp();
     const after = await look();
     expect(after.running).toBeNull();
-    expect(after.ended).not.toBe(ended);
+    expect(after.changes).not.toBe(changes);
+    const off = { schedule: "off", time: "03:00", weekday: 1, time_zone: "UTC", keep: 7 };
+    await request(app).put("/api/admin/backups/settings").set(as(admin)).send(off).expect(200);
+    expect((await look()).changes).not.toBe(after.changes);
   });
 
   it("downloads as one tar holding the storage folder and a dump that restores", async () => {

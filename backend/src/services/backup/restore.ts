@@ -132,8 +132,11 @@ async function restore(id: string, signal: AbortSignal, adminId: string): Promis
     open = closeGate();
     holdImportWorker();
     setRestoreProgress({ step: "placing", bytes: 0, total_bytes: 0 });
-    resume = await pauseTurns(PAUSE_MS);
-    if (!resume) throw new BackupError("models_busy", "Models' files were being saved the whole time.");
+    resume = await pauseTurns(PAUSE_MS, signal);
+    if (!resume) {
+      signal.throwIfAborted();
+      throw new BackupError("models_busy", "Models' files were being saved the whole time.");
+    }
     if (migrationBusy()) throw new BackupError("migrating", "A migration is under way.");
     await staging.prepare(signal);
     const marker = crypto.randomUUID();
