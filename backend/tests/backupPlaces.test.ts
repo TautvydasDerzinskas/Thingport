@@ -141,6 +141,19 @@ describe("a bucket", () => {
     expect(s3.asked.at(-1)!.range).toBe("bytes=150000-");
   });
 
+  it("reads a big file slower than a server that then closes the connection sends it", async () => {
+    // Read with Node's fetch, this ends the process.
+    const data = crypto.randomBytes(16 * MB);
+    await open().put("file", data.length, bytes(data), never);
+    s3.closing = true;
+    const parts: Buffer[] = [];
+    for await (const part of open().read("file", never)) {
+      parts.push(part);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(Buffer.concat(parts).equals(data)).toBe(true);
+  });
+
   it("lists all its files, page after page, and deletes one", async () => {
     for (const name of ["x/1", "x/2", "x/3", "x/4", "x/5", "y/1"])
       await open().put(name, 1, bytes(Buffer.from("1")), never);

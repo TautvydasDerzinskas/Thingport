@@ -48,6 +48,8 @@ export class FakeS3 {
   /** What's answered instead: a status and code, or "cut" for a connection broken half-way through the body. */
   before: ((asked: Asked) => { status: number; code: string } | "cut" | "hang" | void) | null = null;
   region = REGION;
+  /** Whether it closes the connection after each answer. */
+  closing = false;
   private readonly server = http.createServer((req, res) => void this.answer(req, res));
 
   async start(): Promise<this> {
@@ -66,12 +68,14 @@ export class FakeS3 {
     this.uploads.clear();
     this.asked.length = 0;
     this.before = null;
+    this.closing = false;
   }
   names(prefix = ""): string[] {
     return [...this.files.keys()].filter((name) => name.startsWith(prefix)).toSorted();
   }
 
   private async answer(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (this.closing) res.setHeader("Connection", "close");
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part as Buffer);
     const body = Buffer.concat(parts);

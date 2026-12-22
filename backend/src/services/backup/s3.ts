@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { load } from "cheerio";
 import { BackupError, type PlaceErrorCode } from "./errors";
+import { type Answer, send, textOf } from "./http";
 import { type Place, type PlaceEntry, PlaceFileMissing } from "./place";
 
 // A folder of a bucket, on Amazon S3 or anything that speaks its API: Cloudflare R2, Backblaze B2, MinIO, Garage.
@@ -93,7 +94,7 @@ export class S3Place implements Place {
   }
 
   /** One request, tried again when the connection or the service fails. Its answer is 2xx, or 404 for a file. */
-  private async ask(name: string | null, signal: AbortSignal, asked: Asked = {}): Promise<Response> {
+  private async ask(name: string | null, signal: AbortSignal, asked: Asked = {}): Promise<Answer> {
     const url = new URL(name === null ? this.base : `${this.base}/${this.folder}${name}`);
     for (const [key, value] of Object.entries(asked.query ?? {})) url.searchParams.set(key, value);
     const sha256 = crypto
@@ -103,19 +104,20 @@ export class S3Place implements Place {
     for (let attempt = 1; ; attempt++) {
       let failure: BackupError;
       try {
-        const request = await this.client.sign(url, {
-          method: asked.method ?? "GET",
+        const method = asked.method ?? "GET";
+        const signed = await this.client.sign(url, {
+          method,
           // Signed with the body's own hash, so the service refuses one that was changed or cut on its way.
           headers: { ...asked.headers, "X-Amz-Content-Sha256": sha256 },
           body: asked.body as RequestInit["body"],
         });
-        const res = await fetch(request, {
-          // Its answer to a wrong region; following it would drop the signature.
-          redirect: "manual",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
-        });
-        if (res.ok) return res;
-        const text = await res.text();
+        const res = await send(
+          new URL(signed.url),
+          { method, headers: Object.fromEntries(signed.headers), body: asked.body },
+          AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+        );
+        if (res.status >= 200 && res.status < 300) return res;
+        const text = await textOf(res);
         if (res.status === 404 && name !== null && !text.includes("NoSuchBucket")) throw new PlaceFileMissing(name);
         failure = refusal(res.status, text);
         if (res.status < 500 && res.status !== 429 && res.status !== 408) throw failure;
@@ -130,7 +132,7 @@ export class S3Place implements Place {
     }
   }
 
-  private async write(name: string, signal: AbortSignal, asked: Asked): Promise<Response> {
+  private async write(name: string, signal: AbortSignal, asked: Asked): Promise<Answer> {
     try {
       return await this.ask(name, signal, asked);
     } catch (err) {
@@ -151,8 +153,8 @@ export class S3Place implements Place {
       length = 0;
       const query = { partNumber: String(tags.length + 1), uploadId: upload! };
       const res = await this.write(name, signal, { method: "PUT", query, body: part });
-      await res.arrayBuffer();
-      const tag = res.headers.get("etag");
+      await textOf(res);
+      const tag = res.headers.etag;
       if (!tag) throw new BackupError("place_failed", "The service didn't say what it stored.");
       tags.push(tag);
     };
@@ -172,7 +174,7 @@ export class S3Place implements Place {
       }
       if (!upload) {
         const res = await this.write(name, signal, { method: "PUT", body: Buffer.concat(held) });
-        await res.arrayBuffer();
+        await textOf(res);
         return;
       }
       if (length) await sendPart();
@@ -186,7 +188,7 @@ export class S3Place implements Place {
         body: Buffer.from(`<CompleteMultipartUpload>${parts.join("")}</CompleteMultipartUpload>`),
       });
       // It may start answering 200 and then fail.
-      const text = await res.text();
+      const text = await textOf(res);
       if (load(text, { xml: true })("Error").length) throw refusal(500, text);
     } catch (err) {
       if (upload) await this.drop(name, upload).catch(() => undefined);
@@ -196,7 +198,7 @@ export class S3Place implements Place {
 
   private async begin(name: string, signal: AbortSignal): Promise<string> {
     const res = await this.write(name, signal, { method: "POST", query: { uploads: "" } });
-    const id = load(await res.text(), { xml: true })("UploadId")
+    const id = load(await textOf(res), { xml: true })("UploadId")
       .first()
       .text();
     if (!id) throw new BackupError("place_failed", "The service didn't start the upload.");
@@ -205,7 +207,7 @@ export class S3Place implements Place {
 
   /** On its own signal: it's done after the copy was stopped. */
   private async drop(name: string, uploadId: string): Promise<void> {
-    await this.ask(name, AbortSignal.timeout(10_000), { method: "DELETE", query: { uploadId } });
+    await textOf(await this.ask(name, AbortSignal.timeout(10_000), { method: "DELETE", query: { uploadId } }));
   }
 
   async *read(name: string, signal: AbortSignal, range?: { start: number; end: number }): AsyncGenerator<Buffer> {
@@ -216,17 +218,17 @@ export class S3Place implements Place {
       const headers: Record<string, string> = whole ? {} : { Range: `bytes=${at}-${range ? range.end - 1 : ""}` };
       const res = await this.ask(name, signal, { headers });
       if (!whole && res.status !== 206) {
-        await res.body?.cancel();
+        res.body.destroy();
         throw new BackupError("place_failed", "The service can't send part of a file.");
       }
-      const length = Number(res.headers.get("content-length") ?? Number.NaN);
+      const length = Number(res.headers["content-length"] ?? Number.NaN);
       let came = 0;
       try {
-        for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+        for await (const chunk of res.body as AsyncIterable<Buffer>) {
           came += chunk.length;
           at += chunk.length;
           failures = 0;
-          yield Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+          yield chunk;
         }
         if (!Number.isNaN(length) && came < length) throw new Error("The connection closed early.");
         return;
@@ -244,7 +246,7 @@ export class S3Place implements Place {
       const query: Record<string, string> = { "list-type": "2", prefix: `${this.folder}${prefix}` };
       if (token) query["continuation-token"] = token;
       const res = await this.ask(null, signal, { query });
-      const xml = load(await res.text(), { xml: true });
+      const xml = load(await textOf(res), { xml: true });
       for (const one of xml("Contents").toArray()) {
         const key = xml(one).children("Key").text();
         if (key.startsWith(this.folder)) {
@@ -257,7 +259,7 @@ export class S3Place implements Place {
 
   async remove(name: string, signal: AbortSignal): Promise<void> {
     try {
-      await (await this.ask(name, signal, { method: "DELETE" })).arrayBuffer();
+      await textOf(await this.ask(name, signal, { method: "DELETE" }));
     } catch (err) {
       if (!(err instanceof PlaceFileMissing)) throw err;
     }
@@ -266,7 +268,7 @@ export class S3Place implements Place {
   /** The parts of uploads never finished: they're paid for, and no listing of files shows them. */
   async tidy(signal: AbortSignal): Promise<void> {
     const res = await this.ask(null, signal, { query: { uploads: "", prefix: this.folder } });
-    const xml = load(await res.text(), { xml: true });
+    const xml = load(await textOf(res), { xml: true });
     for (const one of xml("Upload").toArray()) {
       const key = xml(one).children("Key").text();
       if (!key.startsWith(this.folder)) continue;
