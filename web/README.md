@@ -47,9 +47,9 @@ file that moves or is renamed can't quietly drop off the site.
   screenshots are served from `/repo/` like the docs' images, and a `builtin:` icon is the file the app's icon
   catalog draws. A widget or tool added to its `index.json` is on the site at the next deploy.
 - **The home page's "Featured on" strip** is `FEATURED_ON` in [`src/lib/featured.ts`](src/lib/featured.ts). To add a
-  site, add an entry with the link and image address from its own snippet, unchanged, as some check for them, and the
-  image's width and height. Badges can be any size: they're scaled to about the same area, and start moving once they
-  don't fit on one line.
+  site, add an entry with the link, `rel`, alt text and image address from its own snippet, unchanged, as some check for
+  them, and the image's width and height. Badges can be any size: they're scaled to one height, and start moving once
+  they don't fit on one line. The HTML has the light badge; a dark one, if the site has it, is swapped in by script.
 - **Logos, fonts, favicons and screenshots** come from `frontend/`, so the site always matches the app.
 - **Colours** mirror `THEME_DEFS` in `frontend/src/theme.ts`, as CSS variables in
   [`src/styles/tokens.css`](src/styles/tokens.css), used by the site's pages (`global.css`) and the docs

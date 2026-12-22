@@ -9,27 +9,17 @@ import { FEATURED_ON, badgeSize } from "../lib/featured";
       <div class="track">
         <ul data-list>
           {
-            FEATURED_ON.map(({ name, href, badge, badgeDark }) => (
+            FEATURED_ON.map(({ href, rel, alt, badge, darkSrc }) => (
               <li>
-                <a href={href} target="_blank" rel="noopener noreferrer">
+                <a href={href} target="_blank" rel={rel}>
                   <img
-                    class:list={{ "only-light": badgeDark }}
                     src={badge.src}
                     {...badgeSize(badge)}
-                    alt={`Featured on ${name}`}
+                    alt={alt}
                     loading="lazy"
                     decoding="async"
+                    data-dark-src={darkSrc}
                   />
-                  {badgeDark && (
-                    <img
-                      class="only-dark"
-                      src={badgeDark.src}
-                      {...badgeSize(badgeDark)}
-                      alt={`Featured on ${name}`}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  )}
                 </a>
               </li>
             ))
@@ -87,7 +77,7 @@ import { FEATURED_ON, badgeSize } from "../lib/featured";
   li {
     flex: none;
   }
-  /* Flex, so the image isn't on a line of text, whichever theme's is shown. */
+  /* Flex, so the image isn't on a line of text. */
   a {
     display: flex;
   }
@@ -185,10 +175,29 @@ import { FEATURED_ON, badgeSize } from "../lib/featured";
         copy = null;
       }
     };
-    // The items too: a badge's dark version can be another size.
-    const resized = new ResizeObserver(update);
-    [view, ...items].forEach((element) => resized.observe(element));
+    new ResizeObserver(update).observe(view);
     reduced.addEventListener("change", update);
+
+    // The HTML has the light badges, for the sites that check for theirs; in dark mode the dark ones take their place.
+    const badges = [...list.querySelectorAll<HTMLImageElement>("img[data-dark-src]")].map((img) => ({
+      index: items.indexOf(img.closest("li")!),
+      light: img.src,
+      dark: img.dataset.darkSrc!,
+    }));
+    const showTheme = () => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      for (const ul of [list, copy]) {
+        for (const badge of badges) {
+          const img = ul?.children[badge.index].querySelector("img");
+          if (img) img.src = dark ? badge.dark : badge.light;
+        }
+      }
+    };
+    showTheme();
+    new MutationObserver(showTheme).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
 
     // Tabbing to a badge out of view scrolls the strip to it; put that back once focus leaves.
     view.addEventListener("focusout", () => (view.scrollLeft = 0));
