@@ -90,12 +90,19 @@ People, models and collections come over. Chats, API tokens and the audit log do
 These commands **replace the instance's database**. Run them from the folder with your `docker-compose.yml`, with
 `BACKUP` set to the unpacked folder. On the two-container setup, write `backend` in place of `thingport`.
 
+First check the backup. Go on only if this prints both `The dump is whole` and a list of tables:
+
 ```bash
 BACKUP=./thingport-backup-20261222-030000-ab12
 
-# Can the dump be read? If this prints no list of tables, stop here: nothing has been changed yet.
+# The dump's checksum is in manifest.json. On a Mac without sha256sum, write shasum -a 256.
+grep -q "\"$(sha256sum < "$BACKUP/database.dump" | cut -c1-64)\"" "$BACKUP/manifest.json" && echo "The dump is whole"
 docker compose run --rm --no-deps -T --entrypoint pg_restore thingport --list < "$BACKUP/database.dump" | grep "TABLE DATA"
+```
 
+Then put it back, in the same terminal:
+
+```bash
 docker compose stop thingport
 
 # The database: emptied, then filled from the backup. pg_restore is Thingport's own, as the db container's may be older.

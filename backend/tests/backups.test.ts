@@ -390,11 +390,16 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     }
   });
 
-  it("keeps a migration from starting while it runs", async () => {
+  it("keeps a migration from starting or being discarded while it runs", async () => {
     const mine = beginBackup()!;
     try {
       const given = { file: "old.dump", name: "old.dump", uploaded: false, folder: "old" };
       await expect(prepareFromDump(admin.id, given)).rejects.toMatchObject({ status: 409, code: "backing_up" });
+      // An upload is turned away before it's received, so with no file sent it isn't the missing file that's told.
+      const early = await request(app).post("/api/admin/migrate/thingport").set(as(admin)).expect(409);
+      expect(early.body.code).toBe("backing_up");
+      const discard = await request(app).delete("/api/admin/migrate/any").set(as(admin)).expect(409);
+      expect(discard.body.code).toBe("backing_up");
     } finally {
       mine.done();
     }
