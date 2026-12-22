@@ -4,7 +4,7 @@ import { setActiveClient } from "../db";
 import { createLogger } from "../logger";
 import { hasActiveCollectionSync } from "./collectionSyncRunner";
 import { liveRunnerIds } from "./importJobRunner";
-import { backupBusy } from "./backup/busy";
+import { backupBusy, haltCopies } from "./backup/busy";
 import { migrationBusy } from "./migrate/busy";
 import { hasRunningImportTasks } from "./importTaskService";
 import {
@@ -167,6 +167,8 @@ export async function testAndSwitchDatabase(actorId: string, creds: PostgresCred
         await candidate.$disconnect().catch(() => undefined);
         throw new Error("Models' files are being saved. Try again in a moment.");
       }
+      // Copying a backup to a place may take hours, and goes on from where it was: the new database says whether it does.
+      haltCopies();
       setActiveClient(candidate, url);
       active = creds;
       forgetJobsOfLastDatabase();

@@ -2,6 +2,7 @@ import { createLogger } from "../../logger";
 import { startDetached } from "../../modelFiles/lane";
 import { migrationBusy } from "../migrate/busy";
 import { backupBusy } from "./busy";
+import { startCopies } from "./copies";
 import { startBackup } from "./runs";
 import {
   type BackupSettings,
@@ -66,6 +67,8 @@ export function startBackupScheduler(): void {
     if (ticking) return;
     ticking = true;
     startDetached("backup schedule", async () => {
+      // Ones a stop cut off, or that failed a while ago.
+      startCopies();
       try {
         await backupTick();
       } catch (err) {

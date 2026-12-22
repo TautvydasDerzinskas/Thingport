@@ -9,7 +9,8 @@ import { createLog } from "../auditLog";
 import { migrationBusy } from "../migrate/busy";
 import { createNotification } from "../notificationService";
 import { getBackendVersion } from "../versionService";
-import { beginBackup, stopBackup } from "./busy";
+import { beginBackup, isHeld, stopBackup } from "./busy";
+import { copyNow, leaveCopy, removeFromPlaces, startCopies } from "./copies";
 import { dumpDatabase } from "./dump";
 import { asBackupError, BackupError } from "./errors";
 import { readBackupSettings, saveBackupError } from "./settings";
@@ -46,22 +47,6 @@ export type BackupProgress = {
 
 let progress: BackupProgress | null = null;
 export const backupProgress = (): BackupProgress | null => progress;
-
-// Backups being downloaded, each with how many times: those stay until sent.
-const inUse = new Map<string, number>();
-
-/** Keeps a backup from being deleted until the returned call. */
-export function holdBackup(id: string): () => void {
-  inUse.set(id, (inUse.get(id) ?? 0) + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const left = (inUse.get(id) ?? 1) - 1;
-    if (left > 0) inUse.set(id, left);
-    else inUse.delete(id);
-  };
-}
 
 export async function openStore(): Promise<BackupStore> {
   return new BackupStore((await backupRoot()).path);
@@ -150,16 +135,16 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
     if (migrationBusy()) throw new BackupError("migrating", "A migration is under way.");
     info.createdAt = new Date().toISOString();
     models = await prisma.print.count();
-    const copyNow = async () =>
+    const copyPass = async () =>
       copyFiles(store, await findFiles(store.root, signal, await unfiledRuns()), known, objects, signal);
     // Profile pictures and the like change without a model's turn. Copied before the dump and after it, whichever the
     // dump names is held.
-    const first = await copyNow();
+    const first = await copyPass();
     database = await dumpDatabase(path.join(partial, "database.dump"), signal, async () => {
       const left = await freeBytes(store.root);
       return left === null || left > SPARE_BYTES;
     });
-    pass = withGone(first, await copyNow());
+    pass = withGone(first, await copyPass());
   } finally {
     release();
   }
@@ -189,7 +174,7 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
 /** Deletes the oldest automatic backups past the number kept. One being downloaded waits for the next time. */
 async function prune(store: BackupStore, keep: number): Promise<void> {
   const automatic = (await store.list()).filter((backup) => backup.trigger === "auto");
-  for (const { id } of automatic.slice(keep)) if (!inUse.has(id)) await store.remove(id);
+  for (const { id } of automatic.slice(keep)) if (!isHeld(id)) await store.remove(id);
 }
 
 function resultMessage(result: BackupInfo | BackupError) {
@@ -241,6 +226,7 @@ export function startBackup(
       }
       log.info("backup made", { id: info.id, files: info.files, added: info.addedBytes, ms: Date.now() - started });
       await saveBackupError(null);
+      await copyNow().catch((err: unknown) => log.warn("couldn't start copying a backup", { error: err }));
       if (adminId) {
         void createLog({ userId: adminId, action: "backup_created", details: { id: info.id, models: info.models } });
         await tell([adminId], info);
@@ -268,17 +254,25 @@ export function cancelBackup(): void {
   if (!progress || !stopBackup()) throw new HttpError(409, "No backup is running.", "not_running");
 }
 
+/** Deletes a backup here, and has it deleted from the places it was copied to. */
 export async function deleteBackup(id: string, adminId: string): Promise<void> {
   const place = beginBackup();
   if (!place) throw new HttpError(409, "A backup is running. Delete it once that's done.", "busy");
+  const stay = await leaveCopy(id);
   try {
     const store = await openStore();
-    if (!(await store.list()).some((backup) => backup.id === id)) throw new HttpError(404, "No such backup");
-    if (inUse.has(id)) throw new HttpError(409, "It's being downloaded. Delete it once that's done.", "in_use");
-    await store.remove(id);
-    await store.collect();
+    if (isHeld(id)) throw new HttpError(409, "It's being downloaded. Delete it once that's done.", "in_use");
+    const here = (await store.list()).some((backup) => backup.id === id);
+    const there = await removeFromPlaces(id);
+    if (!here && !there) throw new HttpError(404, "No such backup");
+    if (here) {
+      await store.remove(id);
+      await store.collect();
+    }
     void createLog({ userId: adminId, action: "backup_deleted", details: { id } });
   } finally {
+    stay();
+    startCopies();
     place.done();
   }
 }

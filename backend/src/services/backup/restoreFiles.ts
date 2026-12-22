@@ -18,7 +18,8 @@ import {
 } from "../../modelFiles/storageFs";
 import { BackupError } from "./errors";
 import { findFiles, type FoundFile, unfiledRuns } from "./snapshot";
-import { type BackupFile, type BackupManifest, type BackupStore, freeBytes, SPARE_BYTES } from "./store";
+import type { BackupSource } from "./source";
+import { type BackupFile, type BackupManifest, freeBytes, SPARE_BYTES } from "./store";
 
 // Puts the storage folder back as a backup has it. Every file that differs is copied next to storage first, while
 // people go on working; then, with the database in place, each takes its place by a rename. What to do is written down
@@ -73,13 +74,13 @@ export async function sha256Of(file: string, signal?: AbortSignal): Promise<stri
 }
 
 /** Copies an object, refusing one that isn't what its name says. */
-async function copyObject(store: BackupStore, file: BackupFile, to: string, signal: AbortSignal): Promise<void> {
+async function copyObject(source: BackupSource, file: BackupFile, to: string, signal: AbortSignal): Promise<void> {
   const hash = crypto.createHash("sha256");
   try {
     await pipeline(
-      createReadStream(store.objectPath(file.sha256), { highWaterMark: 1 << 20 }),
-      async function* (source: AsyncIterable<Buffer>) {
-        for await (const chunk of source) {
+      source.open(file),
+      async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
           hash.update(chunk);
           yield chunk;
         }
@@ -114,10 +115,17 @@ export class RestoreStaging {
 
   constructor(
     readonly id: string,
-    private readonly store: BackupStore,
+    private readonly root: string,
+    private readonly source: BackupSource,
     private readonly manifest: BackupManifest,
   ) {
     this.folder = path.join(ROOT, id);
+  }
+
+  /** The restore's own folder, for what else it needs: it goes with it. */
+  async makeFolder(): Promise<string> {
+    await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
+    return this.folder;
   }
 
   /** Copies what storage doesn't have. `each` is told every file's size once it's dealt with. */
@@ -127,7 +135,7 @@ export class RestoreStaging {
     // The backup's, and the ones now here, whose models go.
     const named = this.manifest.files.flatMap((file) => migrateRun(file.path) ?? []);
     const runs = [...new Set([...named, ...(await unfiledRuns())])];
-    const { files, unreadable } = await findFiles(this.store.root, signal, runs);
+    const { files, unreadable } = await findFiles(this.root, signal, runs);
     // What the backup couldn't read either, and so has nothing of, stays as it is.
     const unknown = (at: string) => this.manifest.unreadable.some((one) => isWithin(at, one));
     const blind = unreadable.find((at) => !unknown(at) || this.manifest.files.some((file) => isWithin(file.path, at)));
@@ -157,9 +165,11 @@ export class RestoreStaging {
         `The restore needs ${bytes} bytes beside the library, and the disk has ${free} free.`,
       );
     }
-    for (const { step, file } of wanted) {
+    const stepOf = new Map(wanted.map(({ step, file }) => [file, step]));
+    for (const file of this.source.inOrder(wanted.map((one) => one.file))) {
+      const step = stepOf.get(file)!;
       const copy = this.next++;
-      await copyObject(this.store, file, path.join(this.folder, "new", String(copy)), signal);
+      await copyObject(this.source, file, path.join(this.folder, "new", String(copy)), signal);
       this.copied.set(file.path, copy);
       step.from = copy;
       each(file.size);

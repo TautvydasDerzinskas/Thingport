@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import { ourMigrations } from "../migrate/history";
 import { liveDatabaseEnv } from "../migrate/postgres";
 import { BackupError } from "./errors";
+import { PLACES_KEY } from "./places";
 
 // Puts a backup's database in place of this instance's. It's built beside the live one, in a schema of its own, while
 // people go on working; then one short transaction drops the live tables and moves the built ones to where they were:
@@ -299,7 +300,8 @@ VALUES (${literal(crypto.randomUUID())}, ${literal(checksum)}, ${literal(name)},
   });
 }
 
-/** Puts the built database in the live one's place, marked with `marker`. Throws with nothing changed, unless the
+/** Puts the built database in the live one's place, marked with `marker`. The places backups are copied to stay as they
+ *  are now: the backup's own may be gone since, or another server's. Throws with nothing changed, unless the
  *  answer to the commit was lost: the RESTORED_KEY row says which it was. */
 export async function swapDatabase(marker: string, signal: AbortSignal): Promise<void> {
   const { tables, enums } = ourObjects();
@@ -307,6 +309,7 @@ export async function swapDatabase(marker: string, signal: AbortSignal): Promise
   await runPsql(signal, async ({ write }) => {
     await write(`BEGIN;
 SET LOCAL lock_timeout = '60s';
+CREATE TEMP TABLE restore_kept ON COMMIT DROP AS SELECT "key", "value" FROM public."Setting" WHERE "key" = ${literal(PLACES_KEY)};
 DROP TABLE IF EXISTS ${live(tables)} CASCADE;
 DROP TYPE IF EXISTS ${live(enums)} CASCADE;
 DO $restore$ DECLARE one record; BEGIN
@@ -324,6 +327,8 @@ DO $restore$ DECLARE one record; BEGIN
   END LOOP;
 END $restore$;
 DROP SCHEMA ${RESTORE_SCHEMA};
+DELETE FROM public."Setting" WHERE "key" = ${literal(PLACES_KEY)};
+INSERT INTO public."Setting" ("key", "value") SELECT "key", "value" FROM restore_kept;
 INSERT INTO public."Setting" ("key", "value") VALUES (${literal(RESTORED_KEY)}, to_jsonb(${literal(marker)}::text))
   ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value";
 COMMIT;\n`);
