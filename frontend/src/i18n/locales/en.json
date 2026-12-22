@@ -3277,7 +3277,7 @@
           "newer": "This backup is from a newer Thingport. Update this instance first.",
           "restore_failed": "The database couldn't be restored, so nothing was changed. The server's log says why.",
           "safety_failed": "The current library couldn't be backed up first, so nothing was changed.",
-          "files_left": "The backup was restored, but some files couldn't be put back. Thingport tries again at its next start.",
+          "storage_unreadable": "Part of the storage folder can't be read, so nothing was changed. The server's log says which.",
           "upload_gone": "The upload was interrupted. Choose the file again."
         },
         "restore": {

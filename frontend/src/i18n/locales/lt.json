@@ -3453,7 +3453,7 @@
           "newer": "Ši kopija sukurta naujesnėje Thingport versijoje. Pirma atnaujinkite šį egzempliorių.",
           "restore_failed": "Nepavyko atkurti duomenų bazės, todėl niekas nepakeista. Priežastis nurodyta serverio žurnale.",
           "safety_failed": "Nepavyko pirma sukurti dabartinės bibliotekos kopijos, todėl niekas nepakeista.",
-          "files_left": "Kopija atkurta, bet dalies failų nepavyko grąžinti. Thingport bandys dar kartą kito paleidimo metu.",
+          "storage_unreadable": "Dalies saugyklos aplanko nepavyko perskaityti, todėl niekas nepakeista. Kurios, rašoma serverio žurnale.",
           "upload_gone": "Įkėlimas nutrūko. Pasirinkite failą dar kartą."
         },
         "restore": {

@@ -3406,7 +3406,7 @@
           "newer": "Cette sauvegarde vient d'un Thingport plus récent. Mettez d'abord cette instance à jour.",
           "restore_failed": "La base de données n'a pas pu être restaurée, donc rien n'a changé. Le journal du serveur dit pourquoi.",
           "safety_failed": "La bibliothèque actuelle n'a pas pu être sauvegardée d'abord, donc rien n'a changé.",
-          "files_left": "La sauvegarde est restaurée, mais des fichiers n'ont pas pu être remis en place. Thingport réessaiera à son prochain démarrage.",
+          "storage_unreadable": "Une partie du dossier de stockage est illisible, donc rien n'a été modifié. Le journal du serveur indique laquelle.",
           "upload_gone": "L'envoi a été interrompu. Choisissez à nouveau le fichier."
         },
         "restore": {

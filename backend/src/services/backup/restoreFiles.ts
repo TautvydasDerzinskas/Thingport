@@ -86,6 +86,9 @@ async function copyObject(store: BackupStore, file: BackupFile, to: string, sign
   await syncEntry(to);
 }
 
+/** Whether a path is `folder`, or in it; "." is all of storage. */
+const isWithin = (at: string, folder: string) => folder === "." || at === folder || at.startsWith(`${folder}/`);
+
 const stamp = (file: FoundFile) => `${file.size}:${file.mtimeNs}:${file.dev}:${file.ino}:${file.ctimeNs}`;
 
 /** A restore's files, being made ready. `prepare` may be run again: it copies only what changed since. */
@@ -112,7 +115,12 @@ export class RestoreStaging {
     // The backup's, and the ones now here, whose models go.
     const named = this.manifest.files.flatMap((file) => migrateRun(file.path) ?? []);
     const runs = [...new Set([...named, ...(await unfiledRuns())])];
-    const { files } = await findFiles(this.store.root, signal, runs);
+    const { files, unreadable } = await findFiles(this.store.root, signal, runs);
+    // What the backup couldn't read either, and so has nothing of, stays as it is.
+    const unknown = (at: string) => this.manifest.unreadable.some((one) => isWithin(at, one));
+    const blind = unreadable.find((at) => !unknown(at) || this.manifest.files.some((file) => isWithin(file.path, at)));
+    if (blind !== undefined)
+      throw new BackupError("storage_unreadable", `${blind} in the storage folder can't be read.`);
     const here = new Map(files.map((file) => [file.path, file]));
     const steps: (RestorePlan["steps"][number] & { from?: number })[] = [];
     const wanted: { step: (typeof steps)[number]; file: BackupFile }[] = [];
@@ -145,7 +153,7 @@ export class RestoreStaging {
       each(file.size);
     }
     // Added since the backup.
-    for (const extra of here.keys()) steps.push({ path: extra, put: false });
+    for (const extra of here.keys()) if (!unknown(extra)) steps.push({ path: extra, put: false });
     this.steps = steps;
     this.sources = steps.map((step) => step.from ?? null);
   }
@@ -157,7 +165,13 @@ export class RestoreStaging {
     // Untouched since the backup read it.
     if (stamp(found) === stamp(wanted)) return true;
     if (this.same.get(found.path) === stamp(found)) return true;
-    const same = (await sha256Of(path.join(STORAGE, found.path), signal)) === wanted.sha256;
+    const now = await sha256Of(path.join(STORAGE, found.path), signal).catch((err: NodeJS.ErrnoException) => {
+      if (signal.aborted) throw err;
+      // Deleted since it was listed.
+      if (isMissingError(err)) return null;
+      throw new BackupError("storage_unreadable", `${found.path} in the storage folder can't be read: ${err.message}`);
+    });
+    const same = now === wanted.sha256;
     if (same) this.same.set(found.path, stamp(found));
     return same;
   }

@@ -15,8 +15,8 @@ export type BackupErrorCode =
   | "newer"
   | "restore_failed"
   | "safety_failed"
-  /** Restored, but for files the disk wouldn't take. */
-  | "files_left"
+  /** A part of the storage folder that can't be read, so what a restore would do there isn't known. */
+  | "storage_unreadable"
   | "unexpected";
 
 /** Why a backup or a restore failed, by a code the page translates (adminSettings.backups.errors.<code>). */

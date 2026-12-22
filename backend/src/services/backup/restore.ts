@@ -155,14 +155,20 @@ async function restore(id: string, signal: AbortSignal, adminId: string): Promis
       }
       if (found !== marker) throw err;
     }
-    await prisma.$disconnect();
     kept = true;
-    await settleFiles(staging.folder, plan);
-    // In the restored log, if whoever asked had an account by then.
-    if (await prisma.user.count({ where: { id: adminId } })) {
-      await createLog({ userId: adminId, action: "backup_restored", details: { id } });
+    // Whatever fails from here, the process ends: this one can't serve the database it now has, and the next start
+    // finishes what's left before it serves.
+    try {
+      await prisma.$disconnect();
+      await settleFiles(staging.folder, plan);
+      // In the restored log, if whoever asked had an account by then.
+      if (await prisma.user.count({ where: { id: adminId } })) {
+        await createLog({ userId: adminId, action: "backup_restored", details: { id } });
+      }
+      log.info("backup restored", { id, files: plan.steps.length });
+    } catch (err) {
+      log.error("a restored backup isn't all in place; restarting to finish it", { id, error: err });
     }
-    log.info("backup restored", { id, files: plan.steps.length });
   } finally {
     if (!kept) {
       await staging.discard().catch((err: unknown) => log.warn("couldn't clear a restore's files", { error: err }));
@@ -180,14 +186,9 @@ async function restore(id: string, signal: AbortSignal, adminId: string): Promis
 
 async function settleFiles(folder: string, plan: Parameters<typeof carryOut>[1]): Promise<void> {
   const failed = await carryOut(folder, plan);
+  // The plan and its files are kept, for the next start to try again.
   if (failed.length) {
-    // Kept, for the next start to try again.
-    await saveBackupError({
-      code: "files_left",
-      message: `${failed.length} files couldn't be put back, the first ${failed[0]}`,
-      at: new Date().toISOString(),
-    });
-    return;
+    throw new Error(`${failed.length} files of a restored backup couldn't be put back, the first ${failed[0]}`);
   }
   await finishFiles(folder);
   await prisma.setting.deleteMany({ where: { key: RESTORED_KEY } });
@@ -195,7 +196,7 @@ async function settleFiles(folder: string, plan: Parameters<typeof carryOut>[1])
 }
 
 /** At start-up, before anything reads the library: finishes a restore whose database is in place, and clears one that
- *  hadn't got that far. */
+ *  hadn't got that far. Throws while files can't be put back, as the library mustn't be served without them. */
 export async function settleRestores(): Promise<void> {
   const left = await leftRestores();
   if (!left.length) return;

@@ -78,7 +78,8 @@ since is gone, so Thingport offers to back up the current library first.
    reach for a moment, then it restarts and everyone signs in again.
 
 If anything goes wrong before that last step, nothing is changed and the page says why. If the server stops during it,
-Thingport finishes the restore at its next start.
+Thingport finishes the restore at its next start. It doesn't open until every file is back: if it keeps restarting, its
+log names a file it can't put back, usually for a folder it may not write to or a full disk.
 
 A backup from an older release is brought up to this one. One from a newer release is refused: update Thingport first.
 Models that were waiting to be published to a site when the backup was made aren't sent again.

@@ -20,7 +20,7 @@ import {
 } from "../src/services/backup/database";
 import { reopenGateForTest, restoreProgress } from "../src/services/backup/gate";
 import { restoreEnd, settleRestores, startRestore } from "../src/services/backup/restore";
-import { carryOut, isStoragePath, type RestorePlan } from "../src/services/backup/restoreFiles";
+import { carryOut, isStoragePath, type RestorePlan, RestoreStaging } from "../src/services/backup/restoreFiles";
 import { openStore, startBackup } from "../src/services/backup/runs";
 import { readBackupState } from "../src/services/backup/settings";
 import type { BackupInfo } from "../src/services/backup/store";
@@ -29,6 +29,14 @@ import { hasPgTools, oldInstance, pgEnv, RELEASE_1_0_0_MIGRATIONS } from "./migr
 
 // Restoring a backup (src/services/backup/restore.ts): the database and the files go back together or not at all, a
 // stop part-way is finished at the next start, and a backup file somebody made up runs nothing here.
+
+const log = vi.hoisted(() => ({ broken: false }));
+vi.mock("../src/services/auditLog", async (original) => {
+  const real = await original<typeof import("../src/services/auditLog")>();
+  const createLog: typeof real.createLog = (...args) =>
+    log.broken ? Promise.reject(new Error("no connection")) : real.createLog(...args);
+  return { ...real, createLog };
+});
 
 // Storage of its own: a restore puts all of it back, and backs up what the suite's other files left there.
 vi.hoisted(() => {
@@ -317,6 +325,66 @@ describe.skipIf(!hasPgTools)("restoring", () => {
     expect(body.error.code).toBe("restore_failed");
   }, 60_000);
 
+  it("takes no rows for a table of its own making", async () => {
+    // What restore_keys holds is run, so a backup mustn't fill it.
+    await prisma.$executeRaw`CREATE TABLE public.restore_keys (place text, name text, body text)`;
+    try {
+      await prisma.$executeRaw`
+        INSERT INTO public.restore_keys VALUES ('thingport_restore."Setting"', 'made_up', 'CHECK (true)')`;
+      const { id } = await backUp();
+      expect(await restore(id)).toMatchObject({ code: "restore_failed" });
+      expect(await prisma.$queryRaw`SELECT 1 FROM pg_constraint WHERE conname = 'made_up'`).toEqual([]);
+    } finally {
+      await prisma.$executeRaw`DROP TABLE public.restore_keys`;
+    }
+  }, 60_000);
+
+  it("restarts, serving nobody, when something fails once the database is in place", async () => {
+    write("part.stl", "original");
+    const { id } = await backUp();
+    write("part.stl", "newer!!");
+    log.broken = true;
+    try {
+      await restore(id);
+    } finally {
+      log.broken = false;
+    }
+    expect(exit).toHaveBeenCalledOnce();
+    await request(app).get("/api/admin/backups").expect(503);
+    expect(read("part.stl")).toBe("original");
+    reopenGateForTest();
+    admin.token = await signIn(admin.email);
+  }, 60_000);
+
+  it("changes nothing where storage can't be read, and leaves what the backup couldn't read", async () => {
+    const locked = path.join(FOLDER, "locked");
+    write("locked/part.stl", "original");
+    write("other.stl", "other");
+    const store = await openStore();
+    const whole = await backUp();
+    fs.chmodSync(locked, 0);
+    try {
+      const partial = await backUp();
+      expect(partial.unreadable).toBe(1);
+      expect(await restore(whole.id)).toMatchObject({ code: "storage_unreadable" });
+      expect(exit).not.toHaveBeenCalled();
+      const stepsOf = async (name: string) => {
+        const staging = new RestoreStaging(name, store, (await store.manifest(partial.id))!);
+        await staging.prepare(new AbortController().signal);
+        const { steps } = await staging.commit("m");
+        await staging.discard();
+        return steps.filter((step) => step.path.startsWith("restore-test/"));
+      };
+      write("since.stl", "since");
+      const since = [{ path: "restore-test/since.stl", put: false }];
+      expect(await stepsOf("still-locked")).toEqual(since);
+      fs.chmodSync(locked, 0o755);
+      expect(await stepsOf("readable-again")).toEqual(since);
+    } finally {
+      fs.chmodSync(locked, 0o755);
+    }
+  }, 60_000);
+
   it("finishes at the next start what a stop cut off once the database was in place", async () => {
     write("part.stl", "newer");
     const folder = path.join(RESTORES, "cut");
@@ -326,6 +394,14 @@ describe.skipIf(!hasPgTools)("restoring", () => {
     const plan: RestorePlan = { marker: "cut-marker", steps: [{ path: "restore-test/part.stl", put: true }] };
     fs.writeFileSync(path.join(folder, "plan.json"), JSON.stringify(plan));
     await prisma.setting.create({ data: { key: RESTORED_KEY, value: "cut-marker" } });
+    // A start that can't put a file back doesn't go on to serve, and leaves everything for the next.
+    fs.chmodSync(FOLDER, 0o555);
+    try {
+      await expect(settleRestores()).rejects.toThrow("restore-test/part.stl");
+    } finally {
+      fs.chmodSync(FOLDER, 0o755);
+    }
+    expect([read("part.stl"), fs.existsSync(folder)]).toEqual(["newer", true]);
     await settleRestores();
     expect(read("part.stl")).toBe("original");
     expect(fs.existsSync(folder)).toBe(false);

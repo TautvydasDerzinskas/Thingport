@@ -242,8 +242,9 @@ The storage folder is the `thingport_storage` volume, mounted at `/app/storage` 
 
 Four hidden folders in it are Thingport's own: `.backups`, for [backups](../guides/backups.md) with no folder of their
 own, `.restore`, while one is restored, `.staging`, where uploads, imports and copies wait to be put in place (placed
-by a rename on the same disk, never copied), and `.migrate`, for migrations. A copy you make yourself can skip the last
-three: what's in `.staging` when Thingport stops is cleared at its next start.
+by a rename on the same disk, never copied), and `.migrate`, for migrations. A copy you make yourself can skip
+only `.staging`, which is cleared when Thingport starts. `.migrate` can hold models that weren't filed yet, and
+`.restore` the files of a restore that isn't finished.
 
 Adding, moving and removing a model's files is all or nothing. When Thingport stops or crashes part-way through, its
 next start finishes what was saved and undoes what wasn't: a move of a model's files is put back where its records

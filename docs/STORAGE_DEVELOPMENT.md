@@ -343,7 +343,9 @@ below, in the same pull request, with the test that pins it.
   while people work. Then requests are refused (`backup/gate.ts`), every model is held, the plan of file moves is
   written down, and one transaction swaps the database in with the plan's marker. That row decides, as a journal's
   does: with it the moves go forward, at the next start if need be (`settleRestores`, before anything reads the
-  library); without it `.restore` is dropped. No SQL from a backup is run, only its rows are read. Pinned by
+  library); without it `.restore` is dropped. Once swapped the process always ends, and no start serves the library
+  while a file isn't in its place. A part of storage that can't be read stops a restore before the swap, and a file the
+  backup says it couldn't read is left as it is. No SQL from a backup is run, only its rows are read. Pinned by
   `tests/backupRestore.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`

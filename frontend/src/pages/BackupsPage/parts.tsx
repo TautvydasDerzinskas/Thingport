@@ -45,7 +45,7 @@ const KNOWN_ERRORS = new Set([
   "newer",
   "restore_failed",
   "safety_failed",
-  "files_left",
+  "storage_unreadable",
   "upload_gone",
 ]);
 

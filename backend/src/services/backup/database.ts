@@ -271,7 +271,8 @@ END $restore$;\n`);
     const newline = Buffer.from("\n");
     await dumpRows(dump, [], signal, {
       table: async ({ table, columns }) => {
-        await write(`COPY ${quoted(table)} (${columns.map(quoted).join(", ")}) FROM stdin;\n`);
+        // By its schema: a dump could name one like a temporary table of ours, which would come first.
+        await write(`COPY ${RESTORE_SCHEMA}.${quoted(table)} (${columns.map(quoted).join(", ")}) FROM stdin;\n`);
       },
       row: async (row) => {
         batch.push(row, newline);

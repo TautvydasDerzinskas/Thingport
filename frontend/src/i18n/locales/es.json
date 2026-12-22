@@ -3406,7 +3406,7 @@
           "newer": "Esta copia es de un Thingport más nuevo. Actualiza antes esta instancia.",
           "restore_failed": "No se ha podido restaurar la base de datos, así que nada ha cambiado. El registro del servidor indica por qué.",
           "safety_failed": "No se ha podido copiar antes la biblioteca actual, así que nada ha cambiado.",
-          "files_left": "La copia se ha restaurado, pero algunos archivos no se han podido reponer. Thingport lo intentará de nuevo al reiniciarse.",
+          "storage_unreadable": "No se puede leer parte de la carpeta de almacenamiento, así que no se ha cambiado nada. El registro del servidor indica cuál.",
           "upload_gone": "La subida se ha interrumpido. Elige el archivo de nuevo."
         },
         "restore": {

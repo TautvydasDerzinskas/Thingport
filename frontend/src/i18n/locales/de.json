@@ -3277,7 +3277,7 @@
           "newer": "Dieses Backup stammt von einem neueren Thingport. Aktualisiere zuerst diese Instanz.",
           "restore_failed": "Die Datenbank konnte nicht wiederhergestellt werden, daher wurde nichts geändert. Den Grund nennt das Serverprotokoll.",
           "safety_failed": "Die aktuelle Bibliothek konnte vorher nicht gesichert werden, daher wurde nichts geändert.",
-          "files_left": "Das Backup wurde wiederhergestellt, aber einige Dateien fehlen noch. Thingport versucht es beim nächsten Start erneut.",
+          "storage_unreadable": "Ein Teil des Speicherordners kann nicht gelesen werden, daher wurde nichts geändert. Welcher, steht im Protokoll des Servers.",
           "upload_gone": "Der Upload wurde unterbrochen. Wähle die Datei noch einmal."
         },
         "restore": {
