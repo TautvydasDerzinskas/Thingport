@@ -563,6 +563,7 @@
       "clearUnreadConfirm": "Delete all unread notifications? This can't be undone.",
       "clearSystemConfirm": "Delete all system notifications? They won't be sent again. This can't be undone.",
       "messages": {
+        "newYear": "Happy New Year {{year}}!",
         "importFailed": "Couldn't import a model",
         "alreadyInLibrary": "“{{name}}” is already in your library",
         "imported": "Imported “{{name}}”",
@@ -6006,6 +6007,23 @@
         "done": "Done"
       }
     },
+    "newYear": {
+      "title": "Happy New Year, {{name}}!",
+      "titleNoName": "Happy New Year!",
+      "wish": "Wishing you peace, and toughness for whatever {{year}} brings.",
+      "yours": "Your {{year}} in Thingport",
+      "imported": "Imported",
+      "uploaded": "Uploaded",
+      "created": "Created",
+      "topDownload": "Your most downloaded model",
+      "downloads_one": "{{count}} download",
+      "downloads_other": "{{count}} downloads",
+      "empty": "Nothing new in your library in {{year}}. This is a good year to fill it.",
+      "badge": "New badge: {{name}}",
+      "start": "Start {{year}}",
+      "reopen": "See your {{year}} in Thingport",
+      "loadFailed": "Couldn't open the New Year greeting."
+    },
     "achievements": {
       "title": "Achievements",
       "help": "Badges for what they've done in Thingport. Only the ones earned are shown.",
@@ -6033,16 +6051,22 @@
         "platinum": "Platinum",
         "diamond": "Diamond",
         "holo": "Holographic",
-        "secret": "Secret"
+        "secret": "Secret",
+        "festive": "Festive"
       },
       "groups": {
         "milestones": "Milestones",
         "sites": "Sites",
         "tools": "Tools",
         "making": "Studio & sync",
+        "celebrations": "Celebrations",
         "secrets": "Secrets"
       },
       "badges": {
+        "newYear": {
+          "name": "New Year {{year}}",
+          "rule": "Visit Thingport in January {{year}}"
+        },
         "downloads": {
           "name": "Downloader",
           "rule_one": "Download a model",

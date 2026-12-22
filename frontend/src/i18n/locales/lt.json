@@ -579,6 +579,7 @@
       "clearUnreadConfirm": "Ištrinti visus neperskaitytus pranešimus? To nebus galima atšaukti.",
       "clearSystemConfirm": "Ištrinti visus sistemos pranešimus? Jie nebus siunčiami iš naujo. To nebus galima atšaukti.",
       "messages": {
+        "newYear": "Laimingų {{year}}-ųjų metų!",
         "importFailed": "Nepavyko importuoti modelio",
         "alreadyInLibrary": "„{{name}}“ jau yra jūsų bibliotekoje",
         "imported": "Importuotas „{{name}}“",
@@ -6392,6 +6393,24 @@
         "done": "Baigta"
       }
     },
+    "newYear": {
+      "title": "Laimingų Naujųjų metų, {{name}}!",
+      "titleNoName": "Laimingų Naujųjų metų!",
+      "wish": "Linkime ramybės ir tvirtybės, kad ir ką atneštų {{year}}-ieji.",
+      "yours": "Jūsų {{year}}-ieji „Thingport“",
+      "imported": "Importuota",
+      "uploaded": "Įkelta",
+      "created": "Sukurta",
+      "topDownload": "Dažniausiai jūsų atsisiųstas modelis",
+      "downloads_one": "{{count}} atsisiuntimas",
+      "downloads_few": "{{count}} atsisiuntimai",
+      "downloads_other": "{{count}} atsisiuntimų",
+      "empty": "{{year}}-aisiais jūsų bibliotekoje nieko naujo neatsirado. Šiemet puiki proga ją papildyti.",
+      "badge": "Naujas ženklelis: {{name}}",
+      "start": "Pradėti {{year}}-uosius",
+      "reopen": "Pažiūrėkite savo {{year}}-uosius „Thingport“",
+      "loadFailed": "Nepavyko atidaryti naujametinio sveikinimo."
+    },
     "achievements": {
       "title": "Pasiekimai",
       "help": "Ženkleliai už tai, ką žmogus nuveikė Thingport. Rodomi tik pelnyti.",
@@ -6423,16 +6442,22 @@
         "platinum": "Platina",
         "diamond": "Deimantas",
         "holo": "Holograma",
-        "secret": "Paslaptis"
+        "secret": "Paslaptis",
+        "festive": "Šventinis"
       },
       "groups": {
         "milestones": "Etapai",
         "sites": "Svetainės",
         "tools": "Įrankiai",
         "making": "Studija ir sinchronizavimas",
+        "celebrations": "Šventės",
         "secrets": "Paslaptys"
       },
       "badges": {
+        "newYear": {
+          "name": "Naujieji {{year}}",
+          "rule": "Apsilankykite „Thingport“ {{year}} m. sausį"
+        },
         "downloads": {
           "name": "Atsisiuntėjas",
           "rule_one": "Atsisiųskite modelius {{count}} kartą",

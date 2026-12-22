@@ -14,6 +14,7 @@ export const NOTIFICATION_TYPES = [
   "federation",
   "share",
   "achievement",
+  "celebration",
   "tool",
   "general",
 ] as const;

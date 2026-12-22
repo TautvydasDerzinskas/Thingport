@@ -7,7 +7,7 @@ import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../providers/index.gen
 // newer); those are left out (`knownAchievements`).
 
 /** What a badge is struck in: a ladder's tier, or a single-tier badge's own. */
-export type Material = "bronze" | "silver" | "gold" | "platinum" | "diamond" | "holo" | "secret";
+export type Material = "bronze" | "silver" | "gold" | "platinum" | "diamond" | "holo" | "secret" | "festive";
 export const LADDER_MATERIALS: Material[] = ["bronze", "silver", "gold", "platinum", "diamond", "holo"];
 
 export type Glyph =
@@ -26,13 +26,21 @@ export type Glyph =
   | "openscad"
   | "normalize"
   | "guest"
+  | "newYear"
   | `provider:${ProviderId}`;
 
 /** The sticker's shape, which says what kind of badge it is. */
-export type Cut = "shield" | "squircle" | "cog" | "hex" | "rosette" | "mascot";
+export type Cut = "shield" | "squircle" | "cog" | "hex" | "rosette" | "mascot" | "party";
 
-export type AchievementGroup = "milestones" | "sites" | "tools" | "making" | "secrets";
-export const ACHIEVEMENT_GROUPS: AchievementGroup[] = ["milestones", "sites", "tools", "making", "secrets"];
+export type AchievementGroup = "milestones" | "sites" | "tools" | "making" | "celebrations" | "secrets";
+export const ACHIEVEMENT_GROUPS: AchievementGroup[] = [
+  "milestones",
+  "sites",
+  "tools",
+  "making",
+  "celebrations",
+  "secrets",
+];
 
 type Words = { kind: "badge"; key: string } | { kind: "site"; provider: ProviderId } | { kind: "tool"; slug: string };
 
@@ -45,6 +53,8 @@ export type AchievementDef = {
   thresholds: number[];
   /** A single-tier badge's material; a ladder's comes from its tier. */
   material?: Material;
+  /** The year of a New Year's badge. */
+  year?: number;
   words: Words;
 };
 
@@ -151,8 +161,27 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 
 const BY_ID = new Map(ACHIEVEMENTS.map((def) => [def.id, def]));
 
+/** The first year with a badge of its own (backend services/achievementCatalog.ts). */
+export const FIRST_NEW_YEAR = 2027;
+
+/** A New Year's badge, which has no row above: there's one more every year. */
+function newYearDef(id: string): AchievementDef | undefined {
+  const year = Number(/^new-year:(\d{4})$/.exec(id)?.[1]);
+  if (!(year >= FIRST_NEW_YEAR)) return undefined;
+  return {
+    id,
+    group: "celebrations",
+    glyph: "newYear",
+    cut: "party",
+    thresholds: [1],
+    material: "festive",
+    year,
+    words: { kind: "badge", key: "newYear" },
+  };
+}
+
 export function achievementDef(id: string): AchievementDef | undefined {
-  return BY_ID.get(id);
+  return BY_ID.get(id) ?? newYearDef(id);
 }
 
 /** A badge with what draws it, its tier kept within what this instance's catalogue has. */
@@ -161,7 +190,7 @@ export type ShownAchievement<T extends Achievement = Achievement> = T & { def: A
 /** The ones this instance can draw, in the order given (the backend's: best first, secrets last). */
 export function knownAchievements<T extends Achievement>(items: T[] | null | undefined): ShownAchievement<T>[] {
   return (items ?? []).flatMap((item) => {
-    const def = BY_ID.get(item.id);
+    const def = achievementDef(item.id);
     return def ? [{ ...item, tier: Math.min(Math.max(0, item.tier), def.thresholds.length - 1), def }] : [];
   });
 }
@@ -187,7 +216,7 @@ export function achievementName(def: AchievementDef, t: TFunction): string {
   const { words } = def;
   if (words.kind === "site") return t(`${KEY}.badges.site.name`, { site: providerName(words.provider) });
   if (words.kind === "tool") return t(`${KEY}.tools.${words.slug}.badge`);
-  return t(`${KEY}.badges.${words.key}.name`);
+  return t(`${KEY}.badges.${words.key}.name`, { year: def.year });
 }
 
 /** What earns it at `tier`: "Download models 100 times". */
@@ -196,7 +225,7 @@ export function achievementRule(def: AchievementDef, tier: number, t: TFunction)
   const { words } = def;
   if (words.kind === "site") return t(`${KEY}.badges.site.rule`, { count, site: providerName(words.provider) });
   if (words.kind === "tool") return t(`${KEY}.badges.tool.rule`, { count, tool: t(`${KEY}.tools.${words.slug}.tool`) });
-  return t(`${KEY}.badges.${words.key}.rule`, { count });
+  return t(`${KEY}.badges.${words.key}.rule`, { count, year: def.year });
 }
 
 /** Where it stands now, for its owner: "164 downloads". Null for a secret, which counts nothing. */

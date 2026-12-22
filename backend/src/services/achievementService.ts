@@ -7,6 +7,7 @@ import {
   SECRETS,
   badgeDef,
   badgeRank,
+  newYearBadge,
   type BadgeDef,
 } from "./achievementCatalog";
 import { createNotification } from "./notificationService";
@@ -36,7 +37,7 @@ export type AchievementOut = {
 
 /** As its owner sees it, with how far the next tier is. */
 export type OwnAchievementOut = AchievementOut & {
-  /** What it counts, now; null for a secret. */
+  /** What it counts, now; null for one that counts nothing: a secret, a New Year's. */
   count: number | null;
   /** The next tier's threshold, null at the top. */
   next: number | null;
@@ -339,10 +340,10 @@ export async function ownAchievements(userId: string): Promise<OwnAchievementOut
   const [rows, counts] = await Promise.all([prisma.userAchievement.findMany({ where: { userId } }), countsFor(userId)]);
   const days = counts.get("regular") ?? 0;
   return ordered(rows).map((row) => {
-    const secret = row.def.counter.kind === "secret";
+    const uncounted = row.def.counter.kind === "secret" || row.def.counter.kind === "newYear";
     return {
       ...out(row, days),
-      count: secret ? null : (counts.get(row.badge) ?? 0),
+      count: uncounted ? null : (counts.get(row.badge) ?? 0),
       next: row.def.thresholds[row.tier + 1] ?? null,
       seen: row.seenAt !== null,
     };
@@ -371,6 +372,14 @@ export async function markAchievementsSeen(userId: string, shown: { id: string; 
       data: { seenAt },
     });
   }
+}
+
+/** Gives `userId` the badge of `year`, as the greeting that shows it does: seen, and told by its notification. */
+export async function grantNewYearBadge(userId: string, year: number, db: Prisma.TransactionClient): Promise<void> {
+  await db.userAchievement.createMany({
+    data: [{ userId, badge: newYearBadge(year), tier: 0, seenAt: new Date() }],
+    skipDuplicates: true,
+  });
 }
 
 /** Gives `userId` a secret a widget or tool gave away: `secret` is `<its slug>/<key>`. False for one there isn't.

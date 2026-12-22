@@ -103,6 +103,8 @@ export default function NotificationBell() {
           size="small"
           onClick={(e) => setAnchorEl(e.currentTarget)}
           aria-label={t("notifications.label")}
+          // Where the New Year greeting goes as it closes.
+          data-notification-bell
           sx={topBarButtonSx}
         >
           <Badge

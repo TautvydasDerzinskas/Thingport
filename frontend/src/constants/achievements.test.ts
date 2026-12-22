@@ -61,6 +61,16 @@ describe("achievements catalogue", () => {
     ]);
   });
 
+  it("has a badge for every New Year from the first, named by its year", async () => {
+    const [shown] = knownAchievements([{ id: "new-year:2031", tier: 0 }]);
+    expect(shown.def).toMatchObject({ year: 2031, cut: "party" });
+    const t = await translator("en");
+    expect(achievementName(shown.def, t)).toBe("New Year 2031");
+    expect(achievementRule(shown.def, 0, t)).toBe("Visit Thingport in January 2031");
+    expect(tierLabel(shown.def, 0, t)).toBe("Festive");
+    for (const id of ["new-year:2026", "new-year:20270", "new-year:"]) expect(achievementDef(id)).toBeUndefined();
+  });
+
   it("strikes a ladder by its tier and a single badge in its own material", () => {
     const downloads = defOf("downloads");
     expect([0, 1, 2, 3, 4, 5].map((tier) => materialOf(downloads, tier))).toEqual([

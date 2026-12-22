@@ -2,6 +2,7 @@ import React from "react";
 import { keyframes } from "@emotion/react";
 import Box from "@mui/material/Box";
 import {
+  FIRST_NEW_YEAR,
   materialOf,
   plateOf,
   type AchievementDef,
@@ -9,7 +10,7 @@ import {
   type Glyph,
   type Material,
 } from "../../constants/achievements";
-import { GuestFigure, glyphArt } from "./glyphs";
+import { GuestFigure, PartyFigure, glyphArt } from "./glyphs";
 
 // An achievement's badge: a sticker in the mascot's style. Flat colour in an ink outline with a white die-cut edge,
 // its shape saying what kind of badge it is and its colour the tier, a tag with the tier's number. Diamond and up
@@ -29,8 +30,9 @@ const PALETTES: Record<Material, Palette> = {
   diamond: { main: "#4fdcf7", shade: "#1fb5dc" },
   holo: { main: "#ffffff", shade: "#e0e0e0" },
   secret: { main: "#00b800", shade: "#009400" },
+  festive: { main: "#ff3d8b", shade: "#d61f6b" },
 };
-const SPARKS: Partial<Record<Material, number>> = { platinum: 2, diamond: 3, holo: 5, secret: 3 };
+const SPARKS: Partial<Record<Material, number>> = { platinum: 2, diamond: 3, holo: 5, secret: 3, festive: 3 };
 const SPARK_SPOTS: [number, number][] = [
   [83, 17],
   [15, 27],
@@ -66,7 +68,7 @@ const around = (count: number, radius: (i: number) => number, offset = 0): Pt[] 
     return [50 + radius(i) * Math.cos(a), 48 + radius(i) * Math.sin(a)];
   });
 
-const CUTS: Record<Exclude<Cut, "mascot">, string> = {
+const CUTS: Record<Exclude<Cut, "mascot" | "party">, string> = {
   shield: "M50 5C62 12 74 14 86 14V44C86 68 70 84 50 94 30 84 14 68 14 44V14C26 14 38 12 50 5Z",
   squircle: "M50 7C83 7 91 15 91 48 91 81 83 89 50 89 17 89 9 81 9 48 9 15 17 7 50 7Z",
   cog: roundedPolygon(
@@ -101,6 +103,12 @@ const holo = keyframes`
   to { transform: translateX(195px); }
 `;
 
+const fizz = keyframes`
+  0% { transform: rotate(0) scale(1); }
+  50% { transform: rotate(24deg) scale(0.82); }
+  100% { transform: rotate(45deg) scale(1.08); }
+`;
+
 const badgeSx = {
   display: "block",
   overflow: "visible",
@@ -116,6 +124,11 @@ const badgeSx = {
     transformBox: "fill-box",
     transformOrigin: "center",
     animation: `${spark} 2.4s ease-in-out infinite`,
+  },
+  "& .tpb-fizz": {
+    transformBox: "fill-box",
+    transformOrigin: "center",
+    animation: `${fizz} 0.45s steps(3) infinite`,
   },
   "& .tpb-holo": { animation: `${holo} 6s ease-in-out infinite alternate` },
   "& .tpb-tilt": {
@@ -172,6 +185,36 @@ function Mascot({ id }: { id: string }) {
   );
 }
 
+/** The mascot at New Year, die-cut round its hat and sparkler too. */
+function PartyMascot({ id, year }: { id: string; year: number }) {
+  return (
+    <g className="tpb-tilt">
+      <defs>
+        {/* Grows the figure's own outline into the white edge, then shades under it. */}
+        <filter id={`${id}cut`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="2.6" />
+          <feComponentTransfer result="grown">
+            <feFuncA type="linear" slope="40" intercept="-2" />
+          </feComponentTransfer>
+          <feFlood floodColor="#fff" />
+          <feComposite in2="grown" operator="in" result="edge" />
+          <feDropShadow in="edge" dx="0" dy="2" stdDeviation="1.6" floodColor="#000" floodOpacity="0.28" />
+          <feMerge>
+            <feMergeNode />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+      <g filter={`url(#${id}cut)`}>
+        <g transform="translate(10 25) scale(0.7)">
+          <PartyFigure year={year} />
+        </g>
+      </g>
+      <Sparkles material="festive" color="#ffb400" />
+    </g>
+  );
+}
+
 function Sticker({
   id,
   cut,
@@ -180,7 +223,7 @@ function Sticker({
   plate,
 }: {
   id: string;
-  cut: Exclude<Cut, "mascot">;
+  cut: Exclude<Cut, "mascot" | "party">;
   material: Material;
   glyph: Glyph;
   plate?: string;
@@ -299,6 +342,8 @@ export default function AchievementBadge({ def, tier, size = 48, expired, label 
     >
       {def.cut === "mascot" ? (
         <Mascot id={id} />
+      ) : def.cut === "party" ? (
+        <PartyMascot id={id} year={def.year ?? FIRST_NEW_YEAR} />
       ) : (
         <Sticker id={id} cut={def.cut} material={material} glyph={def.glyph} plate={plate} />
       )}

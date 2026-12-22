@@ -575,6 +575,7 @@
       "clearUnreadConfirm": "¿Eliminar todas las notificaciones no leídas? Esta acción no se puede deshacer.",
       "clearSystemConfirm": "¿Eliminar todas las notificaciones del sistema? No volverán a enviarse. Esta acción no se puede deshacer.",
       "messages": {
+        "newYear": "¡Feliz Año Nuevo {{year}}!",
         "importFailed": "No se pudo importar un modelo",
         "alreadyInLibrary": "«{{name}}» ya está en tu biblioteca",
         "imported": "Importado «{{name}}»",
@@ -6261,6 +6262,24 @@
         "done": "Hecho"
       }
     },
+    "newYear": {
+      "title": "¡Feliz Año Nuevo, {{name}}!",
+      "titleNoName": "¡Feliz Año Nuevo!",
+      "wish": "Te deseamos paz y fortaleza para todo lo que traiga {{year}}.",
+      "yours": "Tu {{year}} en Thingport",
+      "imported": "Importados",
+      "uploaded": "Subidos",
+      "created": "Creados",
+      "topDownload": "Tu modelo más descargado",
+      "downloads_one": "{{count}} descarga",
+      "downloads_many": "{{count}} descargas",
+      "downloads_other": "{{count}} descargas",
+      "empty": "En {{year}} no llegó nada nuevo a tu biblioteca. Este es un buen año para llenarla.",
+      "badge": "Nueva insignia: {{name}}",
+      "start": "Empezar {{year}}",
+      "reopen": "Mira tu {{year}} en Thingport",
+      "loadFailed": "No se pudo abrir la felicitación de Año Nuevo."
+    },
     "achievements": {
       "title": "Logros",
       "help": "Insignias por lo que ha hecho en Thingport. Solo se muestran las obtenidas.",
@@ -6290,16 +6309,22 @@
         "platinum": "Platino",
         "diamond": "Diamante",
         "holo": "Holográfico",
-        "secret": "Secreto"
+        "secret": "Secreto",
+        "festive": "Festivo"
       },
       "groups": {
         "milestones": "Hitos",
         "sites": "Sitios",
         "tools": "Herramientas",
         "making": "Estudio y sincronización",
+        "celebrations": "Celebraciones",
         "secrets": "Secretos"
       },
       "badges": {
+        "newYear": {
+          "name": "Año Nuevo {{year}}",
+          "rule": "Visita Thingport en enero de {{year}}"
+        },
         "downloads": {
           "name": "Descargador",
           "rule_one": "Descarga un modelo",

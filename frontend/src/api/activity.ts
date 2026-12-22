@@ -33,7 +33,7 @@ export type ActivityMonth = {
   next_month: string | null;
 };
 
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const activityApi = {
   /** `from`/`to` are YYYY-MM-DD, inclusive, counted in the browser's time zone. */

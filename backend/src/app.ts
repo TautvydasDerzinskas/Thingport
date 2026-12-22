@@ -31,6 +31,7 @@ import providerRoutes, { providerBodyLimits } from "./providers/routes";
 import collectionsRoutes from "./routes/collections";
 import socialRoutes from "./routes/social";
 import achievementRoutes from "./routes/achievements";
+import newYearRoutes from "./routes/newYear";
 import chatRoutes from "./routes/chats";
 import federationRoutes, { federationProbeRoutes } from "./routes/federation";
 import apRoutes from "./federation/apRoutes";
@@ -158,6 +159,7 @@ export function createApp(): Express {
   app.use("/api", studioRoutes);
   app.use("/api", activityRoutes);
   app.use("/api", achievementRoutes);
+  app.use("/api", newYearRoutes);
 
   app.use((_req: Request, res: Response) => {
     res.status(404).json({ detail: "Not found" });

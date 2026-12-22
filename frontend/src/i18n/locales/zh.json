@@ -548,6 +548,7 @@
       "clearUnreadConfirm": "删除所有未读通知？此操作无法撤销。",
       "clearSystemConfirm": "删除所有系统通知？它们不会再次发送。此操作无法撤销。",
       "messages": {
+        "newYear": "{{year}} 年新年快乐！",
         "importFailed": "一个模型导入失败",
         "alreadyInLibrary": "“{{name}}”已在你的模型库中",
         "imported": "已导入“{{name}}”",
@@ -5756,6 +5757,22 @@
         "done": "完成"
       }
     },
+    "newYear": {
+      "title": "{{name}}，新年快乐！",
+      "titleNoName": "新年快乐！",
+      "wish": "愿你平安，也愿你坚韧，从容迎接 {{year}} 年的一切。",
+      "yours": "你在 Thingport 的 {{year}} 年",
+      "imported": "已导入",
+      "uploaded": "已上传",
+      "created": "已创建",
+      "topDownload": "你下载最多的模型",
+      "downloads_other": "{{count}} 次下载",
+      "empty": "{{year}} 年你的模型库没有新增内容。今年正好来充实它。",
+      "badge": "新徽章：{{name}}",
+      "start": "开启 {{year}} 年",
+      "reopen": "查看你在 Thingport 的 {{year}} 年",
+      "loadFailed": "无法打开新年祝福。"
+    },
     "achievements": {
       "title": "成就",
       "help": "表彰其在 Thingport 中所做之事的徽章。只显示已获得的徽章。",
@@ -5781,16 +5798,22 @@
         "platinum": "铂金",
         "diamond": "钻石",
         "holo": "全息",
-        "secret": "隐藏"
+        "secret": "隐藏",
+        "festive": "节日"
       },
       "groups": {
         "milestones": "里程碑",
         "sites": "网站",
         "tools": "工具",
         "making": "Studio 与同步",
+        "celebrations": "庆典",
         "secrets": "隐藏成就"
       },
       "badges": {
+        "newYear": {
+          "name": "{{year}} 新年",
+          "rule": "在 {{year}} 年 1 月访问 Thingport"
+        },
         "downloads": {
           "name": "下载达人",
           "rule_other": "下载模型 {{count}} 次",

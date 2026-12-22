@@ -53,6 +53,7 @@ far its next tier is; **All** shows every one, grouped.
 | In sync                            | Keeping collections [in sync](../guides/synced-collections.md) with a site                                    | 1, 5, 10, 25               |
 | Many sources                       | Keeping collections in sync from three different sites                                                        | One                        |
 | Regular                            | Using Thingport on more than 20 of the last 30 days. It goes grey when that lapses and comes back when you do | One                        |
+| New Year                           | Visiting in January, with the [New Year greeting](#new-year-greeting). There's a new one every year           | One                        |
 | Secrets                            | A few things to find in the app                                                                               | One                        |
 
 Tiers go bronze, silver, gold, platinum, diamond and holographic, and only ever go up: deleting what earned a badge
@@ -66,3 +67,13 @@ Achievements are off by default. An admin turns them on under **Administration â
 with social features off. Turning them on gives everyone what they'd already earned, in one notification; turning them
 off hides them and keeps them. Models made with a tool or in Studio before this version were kept as uploads, so they
 don't count towards those badges.
+
+## New Year greeting
+
+On your first visit in January, or at midnight if you have Thingport open, a window with fireworks wishes you a happy
+New Year and shows the year that ended: how many models you imported, uploaded and created (with a
+[tool](../guides/tools.md) or in [Studio](../guides/studio.md)), and the one you downloaded most. It goes by your
+device's time zone and shows once a year. A notification in the bell opens it again. The
+[Homepage](dashboard.md) opened on its own doesn't show it: it waits until you open the app.
+
+While achievements are on, it comes with that year's badge.
