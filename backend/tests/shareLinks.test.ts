@@ -1,12 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
-import { setShareLinkSettings } from "../src/services/settingsService";
-import { forgetShareLinkUse, takePlace, VISITOR_LIMITS } from "../src/services/shareLinkLimits";
+import { setPreviewMode, setShareLinkSettings } from "../src/services/settingsService";
+import {
+  forgetShareLinkUse,
+  inZipPlace,
+  takePlace,
+  VISITOR_LIMITS,
+  ZIPS_AT_ONCE,
+} from "../src/services/shareLinkLimits";
 
 const app = createApp();
 const RUN = Date.now();
@@ -159,7 +166,15 @@ describe("opening a share link", () => {
       expect((await visit(`${pathOf(link)}/plate/${plate.id}/file/a.stl`)).status).toBe(200);
       await prisma.plate.update({ where: { id: plate.id }, data: { filename: "phone-stand.3mf" } });
       expect((await visit(`${pathOf(link)}/plate/${plate.id}/file/a.3mf`)).status).toBe(403);
+      // With the server's previews off there's nothing to draw it from, so none is offered.
+      const drawable = async () => (await visit(pathOf(link))).body.model.plates[0].caps.preview3d;
+      expect(await drawable()).toBe(true);
+      await setPreviewMode("disabled");
+      expect(await drawable()).toBe(false);
+      await change(link.id, { allow_download: true });
+      expect(await drawable()).toBe(true);
     } finally {
+      await setPreviewMode("automatic");
       await prisma.plate.update({ where: { id: plate.id }, data: { filename: plate.filename } });
       await prisma.printFile.delete({ where: { id: extra.id } });
     }
@@ -267,5 +282,44 @@ describe("the download limit", () => {
     expect(() => takePlace(req, res, "link-x")).toThrow("Too many downloads");
     ended[0]();
     expect(() => takePlace(req, res, "link-x")).not.toThrow();
+  });
+
+  const visitor = (address: string) => ({ header: () => undefined, socket: { remoteAddress: address } }) as never;
+  const answer = (destroyed = false) => {
+    const res = Object.assign(new EventEmitter(), { destroyed, setHeader: () => undefined });
+    const leave = () => {
+      res.destroyed = true;
+      res.emit("close");
+    };
+    return { res: res as never, leave };
+  };
+
+  it("keeps no place for a visitor who left while their file was looked up", () => {
+    const from = visitor("192.0.2.2");
+    for (let i = 0; i < VISITOR_LIMITS.atOnce; i++)
+      expect(() => takePlace(from, answer(true).res, `gone-${i}`)).toThrow("The visitor has left");
+    expect(() => takePlace(from, answer().res, "gone-x")).not.toThrow();
+  });
+
+  it("gives a zip's place back once it's written as well as sent", async () => {
+    const zip = (n: number, send: () => Promise<void>, to = answer().res) =>
+      inZipPlace(visitor(`192.0.2.${10 + n}`), to, `zip-${n}`, send);
+    const written: (() => void)[] = [];
+    const left = Array.from({ length: ZIPS_AT_ONCE }, (_, n) => {
+      const { res, leave } = answer();
+      const sending = zip(n, () => new Promise<void>((done) => written.push(done)), res);
+      leave();
+      return sending;
+    });
+    await expect(zip(5, async () => undefined)).rejects.toThrow("Too many downloads");
+    written.forEach((done) => done());
+    await Promise.all(left);
+
+    // Written, but still on its way to someone: that place is taken too.
+    const slow = answer();
+    await Promise.all([zip(6, async () => undefined, slow.res), zip(7, async () => undefined)]);
+    await expect(zip(8, async () => undefined)).rejects.toThrow("Too many downloads");
+    slow.leave();
+    await expect(zip(9, async () => undefined)).resolves.toBeUndefined();
   });
 });

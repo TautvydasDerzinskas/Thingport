@@ -4,6 +4,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import CloseIcon from "@mui/icons-material/Close";
 import HelpTip from "../HelpTip";
 import ShareLinksTable from "./ShareLinksTable";
@@ -23,9 +24,11 @@ export default function SharedLinksDialog({
       <DialogTitle sx={{ display: "flex", alignItems: "center", pr: 1.5 }}>
         <span id={heading}>{t("models:shareLinks.listTitle")}</span>
         <HelpTip text={t("models:shareLinks.listHelp")} />
-        <IconButton onClick={onClose} aria-label={t("common:close")} sx={{ ml: "auto" }}>
-          <CloseIcon />
-        </IconButton>
+        <Tooltip title={t("common:close")}>
+          <IconButton onClick={onClose} aria-label={t("common:close")} sx={{ ml: "auto" }}>
+            <CloseIcon />
+          </IconButton>
+        </Tooltip>
       </DialogTitle>
       <DialogContent sx={{ px: { xs: 1, sm: 2 } }}>
         <ShareLinksTable scope="own" onNavigate={onClose} onUnauthorized={onUnauthorized} />

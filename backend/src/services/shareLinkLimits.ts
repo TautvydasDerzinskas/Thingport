@@ -35,37 +35,56 @@ function forgetOld(now: number): void {
   for (const [key, use] of uses) if (!use.sending && now - use.since >= WINDOW_MS) uses.delete(key);
 }
 
+function busy(res: Response): HttpError {
+  res.setHeader("Retry-After", "60");
+  return new HttpError(429, "Too many downloads at once. Try again in a minute.", "share_link_busy");
+}
+
 /** Takes a place for the file about to be sent, given back when the answer ends. Throws a 429 when there's none. A
  *  preview isn't counted as started: one still being made is asked for every few seconds until it's there. */
-export function takePlace(
-  req: Request,
-  res: Response,
-  linkId: string,
-  kind: "file" | "zip" | "preview" = "file",
-): void {
+export function takePlace(req: Request, res: Response, linkId: string, kind: "file" | "preview" = "file"): void {
+  // Left while their file was looked up: the "close" that gives a place back has been and gone.
+  if (res.destroyed) throw new HttpError(499, "The visitor has left");
   const now = Date.now();
   forgetOld(now);
   const link = useOf(`link:${linkId}`, now);
   const visitor = useOf(`visitor:${visitorOf(req)}`, now);
   const over = (use: Use, limits: typeof LINK_LIMITS) =>
     (kind !== "preview" && use.started >= limits.started) || use.sending >= limits.atOnce;
-  if (over(link, LINK_LIMITS) || over(visitor, VISITOR_LIMITS) || (kind === "zip" && zips >= ZIPS_AT_ONCE)) {
-    res.setHeader("Retry-After", "60");
-    throw new HttpError(429, "Too many downloads at once. Try again in a minute.", "share_link_busy");
-  }
+  if (over(link, LINK_LIMITS) || over(visitor, VISITOR_LIMITS)) throw busy(res);
   for (const use of [link, visitor]) {
     if (kind !== "preview") use.started += 1;
     use.sending += 1;
   }
-  if (kind === "zip") zips += 1;
   res.once("close", () => {
     // A window that ended meanwhile was replaced by one holding this count: that one is told.
     for (const key of [`link:${linkId}`, `visitor:${visitorOf(req)}`]) {
       const use = uses.get(key);
       if (use) use.sending = Math.max(0, use.sending - 1);
     }
-    if (kind === "zip") zips -= 1;
   });
+}
+
+/** Sends a zip in one of the few places for them, given back once it's both written and sent: a visitor who leaves
+ *  doesn't stop the writing. */
+export async function inZipPlace(
+  req: Request,
+  res: Response,
+  linkId: string,
+  send: () => Promise<void>,
+): Promise<void> {
+  if (zips >= ZIPS_AT_ONCE) throw busy(res);
+  takePlace(req, res, linkId);
+  zips += 1;
+  const giveBack = () => {
+    zips = Math.max(0, zips - 1);
+  };
+  try {
+    await send();
+  } finally {
+    if (res.destroyed) giveBack();
+    else res.once("close", giveBack);
+  }
 }
 
 /** For tests. */

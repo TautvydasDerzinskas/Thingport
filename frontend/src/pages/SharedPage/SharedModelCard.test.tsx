@@ -8,6 +8,7 @@ import type { SharedModel } from "../../api/shareLinks";
 import { ToastProvider } from "../../components/ToastProvider";
 import en from "../../i18n/locales/en.json";
 import { buildTheme } from "../../theme";
+import { readToken } from "../../utils/auth";
 import SharedModelCard from "./SharedModelCard";
 
 // There's no DOM in the test run, so the card is read from its markup.
@@ -20,16 +21,17 @@ await i18n.init({
   interpolation: { escapeValue: false },
 });
 
-const plate = (id: string, filename: string) =>
-  ({
-    id,
-    filename,
-    position: 0,
-    size: 2048,
-    url: `/s/key/plate/${id}/file/${filename}`,
-    thumb_url: null,
-    caps: { preview3d: true, openInSlicer: true, openInStudio: true, customize: false },
-  }) as unknown as Plate;
+const plate = (id: string, filename: string): Plate => ({
+  id,
+  print_id: "m1",
+  filename,
+  position: 0,
+  mime: "model/stl",
+  size: 2048,
+  url: `/s/key/plate/${id}/file/${filename}`,
+  thumb_url: null,
+  caps: { preview3d: true, openInSlicer: true, openInStudio: true, customize: false },
+});
 
 const shared = (fields: Partial<SharedModel> = {}, model: Partial<SharedModel["model"]> = {}): SharedModel => ({
   allow_download: true,
@@ -99,11 +101,8 @@ describe("SharedModelCard", () => {
 
 describe("a share link's file addresses", () => {
   it("never carry the session of whoever is looking", () => {
-    vi.stubGlobal("localStorage", {
-      getItem: () => "session-token",
-      setItem: () => undefined,
-      removeItem: () => undefined,
-    });
+    vi.stubGlobal("window", { localStorage: { getItem: () => "session-token" } });
+    expect(readToken()).toBe("session-token");
     expect(printsApi.fileUrl("/s/key/plate/p1/thumb.jpg")).toBe("/api/s/key/plate/p1/thumb.jpg");
   });
 });

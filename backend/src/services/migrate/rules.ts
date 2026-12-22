@@ -97,6 +97,7 @@ export const SETTING_KEYS = [
   "community_widgets_enabled",
   "tools_access",
   "social",
+  "share_links",
   "simplify_previews",
   "quality_checks",
   "quality_checks_off",

@@ -160,7 +160,11 @@ export default function ShareLinksTable({ scope, onNavigate, onUnauthorized }: P
               <TableRow
                 key={link.id}
                 hover
-                sx={{ opacity: deleting.has(link.id) ? 0.5 : 1, transition: "opacity 150ms" }}
+                sx={{
+                  opacity: deleting.has(link.id) ? 0.5 : 1,
+                  transition: "opacity 150ms",
+                  "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+                }}
               >
                 <TableCell sx={{ width: "100%", maxWidth: 0 }}>
                   <Stack direction="row" spacing={1.25} alignItems="center">

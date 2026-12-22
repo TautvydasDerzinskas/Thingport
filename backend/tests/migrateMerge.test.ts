@@ -7,7 +7,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { Merge, MIGRATE_FOLDER, type MigrateOptions } from "../src/services/migrate/merge";
-import { getPhotosPerModel, getSiteFilesLimit, setPhotosPerModel } from "../src/services/settingsService";
+import {
+  getPhotosPerModel,
+  getShareLinkSettings,
+  getSiteFilesLimit,
+  setPhotosPerModel,
+} from "../src/services/settingsService";
 import type { SourceFiles } from "../src/services/migrate/sourceFiles";
 
 // The merge on its own, from a working copy already at this release: what it does with rows the old instance's
@@ -303,6 +308,17 @@ describe("merging a working copy", () => {
     } finally {
       await source.setting.delete({ where: { key: "import_supporting_files" } });
       await prisma.setting.deleteMany({ where: { key: "import_supporting_files" } });
+    }
+  });
+
+  it("brings whether share links are on with the instance settings", async () => {
+    await source.setting.create({ data: { key: "share_links", value: { enabled: true } } });
+    try {
+      expect((await merge([], noFiles().files, { settings: true })).failures).toEqual([]);
+      expect(await getShareLinkSettings()).toEqual({ enabled: true });
+    } finally {
+      await source.setting.delete({ where: { key: "share_links" } });
+      await prisma.setting.deleteMany({ where: { key: "share_links" } });
     }
   });
 

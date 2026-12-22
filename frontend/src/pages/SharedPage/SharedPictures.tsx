@@ -15,7 +15,7 @@ import { neutralTint } from "../../theme";
 
 const overlaySx = {
   bgcolor: "rgba(0, 0, 0, 0.5)",
-  color: "#fff",
+  color: "common.white",
   "&:hover": { bgcolor: "rgba(0, 0, 0, 0.7)" },
 } as const;
 
@@ -105,7 +105,7 @@ export default function SharedPictures({
               borderRadius: "10px",
               typography: "caption",
               bgcolor: "rgba(0, 0, 0, 0.5)",
-              color: "#fff",
+              color: "common.white",
             }}
           >
             {`${index + 1} / ${pictures.length}`}

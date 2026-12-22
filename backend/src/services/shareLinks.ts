@@ -6,7 +6,7 @@ import type { LicenseOut } from "./licenseService";
 import { HttpError } from "../utils/fileUtils";
 import { avatarUrlOf } from "./avatarService";
 import { printOutById, printOutsByIds } from "./printLoader";
-import { getPublicUrl, getShareLinkSettings } from "./settingsService";
+import { getPreviewMode, getPublicUrl, getShareLinkSettings } from "./settingsService";
 
 // Share links: an address, /s/<token>, that opens one model to anyone who has it, signed in or not. What it opens is
 // read through routes/sharedPages.ts alone, which knows the link and nothing of the viewer. While an admin has share
@@ -213,6 +213,11 @@ export async function sharedModelOut(link: ShareLink): Promise<SharedModelOut> {
     prisma.user.findUnique({ where: { id: link.userId } }),
   ]);
   if (!user) throw linkGone();
+  // With the server's previews off, a browser draws a 3MF from the file itself, which a link for viewing doesn't send.
+  const only3mfFile = !link.allowDownload && (await getPreviewMode()) === "disabled";
+  // A preview that was made before has a version in its address.
+  const noPreview = (plate: PlateOut) =>
+    only3mfFile && !plate.preview_glb_url?.includes("?v=") && /\.3mf$/i.test(plate.filename);
   // The same paths as the app's own, under the link's.
   const at = <T extends string | null>(url: T): T => (url === null ? url : `/s/${link.token}${url}`) as T;
   const prepared = model.prepared_print;
@@ -237,6 +242,7 @@ export async function sharedModelOut(link: ShareLink): Promise<SharedModelOut> {
       render_url: at(model.render_url),
       plates: model.plates.map(({ profile: _profile, ...plate }) => ({
         ...plate,
+        caps: noPreview(plate) ? { ...plate.caps, preview3d: false } : plate.caps,
         url: at(`/plate/${plate.id}/file/${encodeURIComponent(plate.filename)}`),
         thumb_url: at(plate.thumb_url),
         preview_glb_url: at(plate.preview_glb_url),

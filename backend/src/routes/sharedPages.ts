@@ -15,7 +15,7 @@ import {
   sendPreviewImageThumb,
 } from "../services/sendModelPictures";
 import { countOpen, linkGone, openShareLink, sharedByLink, sharedModelOut } from "../services/shareLinks";
-import { takePlace } from "../services/shareLinkLimits";
+import { inZipPlace, takePlace } from "../services/shareLinkLimits";
 import { asyncHandler } from "../utils/asyncHandler";
 import { attachmentDisposition, HttpError } from "../utils/fileUtils";
 import { sendStored } from "../utils/sendStored";
@@ -124,10 +124,9 @@ router.get(
     assertDownloads(link);
     const prints = await resolvePrintsForDownload(link.userId, { print_ids: [link.printId] });
     if (!prints.length) throw new HttpError(404, "Not found");
-    takePlace(req, res, link.id, "zip");
     const name = (prints[0].title || prints[0].name).replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 80) || "model";
     res.setHeader("Cache-Control", "no-store");
-    await sendPrintsZip(res, prints, `${name}.zip`, { flatten: true });
+    await inZipPlace(req, res, link.id, () => sendPrintsZip(res, prints, `${name}.zip`, { flatten: true }));
   }),
 );
 

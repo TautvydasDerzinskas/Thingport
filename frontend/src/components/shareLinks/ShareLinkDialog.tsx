@@ -10,6 +10,7 @@ import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
@@ -44,7 +45,7 @@ const DAYS = { "7": 7, "30": 30, never: null } as const satisfies Record<string,
 type DaysKey = keyof typeof DAYS;
 
 /** The avatar menu lists the links only while there are any, so it's told. */
-const removeLink = (id: string) => shareLinksApi.remove(id).then(() => void refreshSocialStatus());
+const removeLink = (id: string) => shareLinksApi.remove(id).finally(() => void refreshSocialStatus());
 
 /** A model's share link, made as this opens when it has none, with its settings under it, saved as they change. One
  *  made here and closed without being copied is removed again: looking leaves no public link behind. */
@@ -59,8 +60,8 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
   const [copied, setCopied] = React.useState(false);
   // The lifetime picked here. A link from before only has the day it ends, which says nothing of what was picked.
   const [days, setDays] = React.useState<DaysKey | null>(null);
-  // Made by this opening, and not passed on yet.
-  const unused = React.useRef(false);
+  // Not passed on by this opening yet; one that was there before isn't this opening's to remove.
+  const unused = React.useRef(true);
   // One request for each opening, though an effect may run twice: a second would find the first's link already there.
   const asked = React.useRef<{ attempt: number; request: ReturnType<typeof shareLinksApi.ensure> } | null>(null);
   const unauthorized = React.useRef(onUnauthorized);
@@ -76,10 +77,9 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
       ({ link: found, created }) => {
         if (!active) return;
         setLink(found);
-        if (created) {
-          unused.current = true;
-          setDays("30");
-        } else if (!found.expires_at) setDays("never");
+        unused.current = created;
+        if (created) setDays("30");
+        else if (!found.expires_at) setDays("never");
       },
       (err: unknown) => {
         if (!active) return;
@@ -92,6 +92,22 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
     };
   }, [printId, attempt, t]);
 
+  // Closed, or left some other way, such as the browser's Back; also while it's still being made.
+  const open = React.useRef(false);
+  React.useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      // A moment later, as React's strict mode takes a dialog down and straight back up.
+      window.setTimeout(() => {
+        if (open.current || !unused.current) return;
+        void asked.current?.request
+          .then(({ link: made, created }) => (created ? removeLink(made.id) : undefined))
+          .catch(() => undefined);
+      });
+    };
+  }, []);
+
   React.useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 2000);
@@ -103,16 +119,6 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
     unused.current = false;
     void refreshSocialStatus();
     if (link) onChanged?.(link);
-  };
-
-  const close = () => {
-    // Also while it's still being made: it's removed once it is.
-    if (!link) {
-      void asked.current?.request
-        .then(({ link: made, created }) => (created ? removeLink(made.id) : undefined))
-        .catch(() => undefined);
-    } else if (unused.current) void removeLink(link.id).catch(() => undefined);
-    onClose();
   };
 
   const copy = async () => {
@@ -160,6 +166,7 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
     try {
       await removeLink(link.id);
       if (!unused.current) onChanged?.(null);
+      unused.current = false;
       onClose();
     } catch (err) {
       setSaving(false);
@@ -170,7 +177,7 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
 
   const heading = React.useId();
   return (
-    <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby={heading}>
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={heading}>
       <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, pr: 1.5 }}>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <span id={heading}>{t("models:shareLinks.title")}</span>
@@ -179,9 +186,11 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
             {title}
           </Typography>
         </Box>
-        <IconButton onClick={close} aria-label={t("common:close")} sx={{ alignSelf: "flex-start" }}>
-          <CloseIcon />
-        </IconButton>
+        <Tooltip title={t("common:close")}>
+          <IconButton onClick={onClose} aria-label={t("common:close")} sx={{ alignSelf: "flex-start" }}>
+            <CloseIcon />
+          </IconButton>
+        </Tooltip>
       </DialogTitle>
       <DialogContent>
         {failed ? (
