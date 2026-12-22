@@ -32,7 +32,7 @@ import BackupSettingsDialog from "./BackupSettingsDialog";
 import RestoreDialog from "./RestoreDialog";
 import RestoreFile from "./RestoreFile";
 import RestoringCard from "./RestoringCard";
-import { BACKUP_GUIDE, errorText, IconTile, k, progressText, requestCode, scheduleText } from "./parts";
+import { BACKUP_GUIDE, errorText, IconTile, k, localZone, progressText, requestCode, scheduleText } from "./parts";
 
 const POLL_MS = 1500;
 /** With nothing running, now and then: an automatic backup may start while the page is open. */
@@ -305,7 +305,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ minHeight: 24 }}>
             {settings && automatic && (
               <>
-                <Chip size="small" variant="outlined" label={scheduleText(t, settings, i18n.language)} />
+                <Chip size="small" variant="outlined" label={scheduleText(t, settings, i18n.language, localZone())} />
                 <Chip size="small" variant="outlined" label={t(k("auto.keeps"), { number: settings.keep })} />
               </>
             )}

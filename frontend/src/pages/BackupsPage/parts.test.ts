@@ -11,9 +11,14 @@ const settings: BackupSettings = { schedule: "daily", time: "03:05", weekday: 1,
 const progress: BackupProgress = { step: "files", files: 1200, total_files: 4800, bytes: 0, total_bytes: 0 };
 
 describe("the backup schedule in words", () => {
-  it("says the time, and the day for a weekly one, whatever zone the browser is in", () => {
-    expect(scheduleText(t, settings, "lt")).toBe("auto.dailyAt|03:05");
-    expect(scheduleText(t, { ...settings, schedule: "weekly" }, "de")).toBe("auto.weeklyAt|Montag|03:05");
+  it("says the time, and the day for a weekly one", () => {
+    expect(scheduleText(t, settings, "lt", "Europe/Vilnius")).toBe("auto.dailyAt|03:05");
+    const weekly = scheduleText(t, { ...settings, schedule: "weekly" }, "de", "Europe/Vilnius");
+    expect(weekly).toBe("auto.weeklyAt|Montag|03:05");
+  });
+
+  it("names the time zone when it isn't this computer's", () => {
+    expect(scheduleText(t, settings, "lt", "America/New_York")).toBe("auto.dailyAt|03:05 (Europe/Vilnius)");
   });
 
   it("counts weekdays from Sunday, as the server does", () => {

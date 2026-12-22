@@ -70,9 +70,13 @@ export function timeText(time: string, locale: string): string {
   );
 }
 
-/** When automatic backups run: "Daily at 03:00", "Every Monday at 03:00". */
-export function scheduleText(t: TFunction, settings: BackupSettings, locale: string): string {
-  const time = timeText(settings.time, locale);
+/** This computer's time zone. */
+export const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** When automatic backups run: "Daily at 03:00", "Every Monday at 03:00", with the time zone when it isn't `here`. */
+export function scheduleText(t: TFunction, settings: BackupSettings, locale: string, here: string): string {
+  const at = timeText(settings.time, locale);
+  const time = settings.time_zone === here ? at : `${at} (${settings.time_zone})`;
   return settings.schedule === "weekly"
     ? t(k("auto.weeklyAt"), { day: weekdayName(settings.weekday, locale), time })
     : t(k("auto.dailyAt"), { time });
