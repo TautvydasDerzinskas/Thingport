@@ -49,6 +49,21 @@ export function placeReady(fields: PlaceFields, password: string | null, saved: 
   );
 }
 
+/** Saves the settings between the switches: a place turned on deletes what's past the number kept at once, so it's to
+ *  know the new one, and one turned off mustn't go by it. */
+export async function saveAround<T>(
+  places: readonly BackupPlace[],
+  switched: Readonly<Record<string, boolean>>,
+  switchPlace: (id: string, on: boolean) => Promise<unknown>,
+  saveSettings: () => Promise<T>,
+): Promise<T> {
+  const turned = (on: boolean) => places.filter(({ id, enabled }) => switched[id] === on && enabled !== on);
+  for (const { id } of turned(false)) await switchPlace(id, false);
+  const saved = await saveSettings();
+  for (const { id } of turned(true)) await switchPlace(id, true);
+  return saved;
+}
+
 /** Icons for where a backup is: this server, and each place that has it. */
 export function WhereIcons({ backup, places }: { backup: Backup; places: BackupPlace[] }) {
   const { t } = useTranslation("app");

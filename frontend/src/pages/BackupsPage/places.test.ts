@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import type { BackupPlace } from "../../api/backups";
-import { emptyPlace, placeDetail, placeName, placeReady } from "./places";
+import { emptyPlace, placeDetail, placeName, placeReady, saveAround } from "./places";
 
 const t = ((key: string) => key.replace("adminSettings.backups.", "")) as unknown as TFunction;
 const { secret_key: _secret, ...fields } = emptyPlace();
@@ -22,6 +22,17 @@ describe("a place in words", () => {
     expect([placeName(t, place()), placeDetail(place())]).toEqual(["Amazon S3", "my-backups/thingport"]);
     const own = place({ service: "other", folder: "", address: "http://192.168.1.20:9000" });
     expect([placeName(t, own), placeDetail(own)]).toEqual(["places.bucket", "my-backups · 192.168.1.20:9000"]);
+  });
+});
+
+describe("saving the settings", () => {
+  it("turns places off before, and on after, so none deletes by a number kept that isn't its", async () => {
+    const places = [place({ id: "on", enabled: false }), place({ id: "off" }), place({ id: "same" })];
+    const done: string[] = [];
+    const switchPlace = async (id: string, on: boolean) => void done.push(`${id} ${on}`);
+    const save = async () => void done.push("settings");
+    await saveAround(places, { on: true, off: false, same: true }, switchPlace, save);
+    expect(done).toEqual(["off false", "settings", "on true"]);
   });
 });
 

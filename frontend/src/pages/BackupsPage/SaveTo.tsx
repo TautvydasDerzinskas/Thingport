@@ -128,13 +128,14 @@ export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange
             </Stack>
           }
           detail={
-            place.error ? (
-              <Box component="span" sx={{ color: "warning.main" }}>
-                {errorText(t, place.error.code)}
-              </Box>
-            ) : (
-              placeDetail(place)
-            )
+            <>
+              {placeDetail(place)}
+              {place.error && (
+                <Box component="span" sx={{ display: "block", color: "warning.main" }}>
+                  {errorText(t, place.error.code)}
+                </Box>
+              )}
+            </>
           }
         >
           <Tooltip title={t(k("places.actions"))}>
