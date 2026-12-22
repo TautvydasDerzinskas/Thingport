@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { backupsEnded } from "../services/backup/busy";
+import { backupChanges, noteBackupChange } from "../services/backup/busy";
 import { createLog } from "../services/auditLog";
 import { sendBackup } from "../services/backup/download";
 import {
@@ -65,7 +65,7 @@ router.get(
   "/",
   asyncHandler(async (_req, res) => {
     // Read first, so one that ends meanwhile still shows as running, and the page looks again: the list may be of before.
-    const ended = backupsEnded();
+    const changes = backupChanges();
     const running = progressOut();
     const [settings, state, folder, backups] = await Promise.all([
       readBackupSettings(),
@@ -77,7 +77,7 @@ router.get(
       settings: settingsOut(settings),
       folder,
       running,
-      ended,
+      changes,
       error: state.error,
       backups: backups.map(toOut),
     });
@@ -86,7 +86,7 @@ router.get(
 
 // How far it is, for the page to ask every second or two without reading the folder.
 router.get("/progress", (_req, res) => {
-  res.json({ running: progressOut(), ended: backupsEnded() });
+  res.json({ running: progressOut(), changes: backupChanges() });
 });
 
 // About how big a whole backup would be: apart, as a big library takes a while to measure.
@@ -112,6 +112,7 @@ router.put(
     const { time_zone: timeZone, ...rest } = parseBody(settingsSchema, req.body);
     const settings = { ...rest, timeZone };
     await changeBackupSettings(settings);
+    noteBackupChange();
     void createLog({
       userId: req.userId!,
       action: "backup_settings_changed",

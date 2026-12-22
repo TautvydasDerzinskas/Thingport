@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeLanes, LanesClosedError, reopenLanesForTest, withModel } from "../src/modelFiles/lane";
+import { closeLanes, LanesClosedError, pauseTurns, reopenLanesForTest, withModel } from "../src/modelFiles/lane";
 import { graceFrom, shutDown } from "../src/lifecycle";
 import { PrismaClient } from "@prisma/client";
 
@@ -29,6 +29,20 @@ describe("closing the lanes on a stop", () => {
     await turn;
     expect(finished).toBe(true);
     expect(await closing).toEqual({ drained: true, cut: [] });
+  });
+
+  it("refuses a turn asked for after a stop at once, though a backup is holding every model", async () => {
+    const release = (await pauseTurns(1_000))!;
+    try {
+      const closing = closeLanes(5_000);
+      let refused: unknown = null;
+      withModel("stop-held", "late", async () => undefined).catch((err: unknown) => (refused = err));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(refused).toBeInstanceOf(LanesClosedError);
+      await closing;
+    } finally {
+      release();
+    }
   });
 
   it("stops waiting once the grace is up, and names the models still held", async () => {

@@ -2,11 +2,12 @@
 // a database switch and a shutdown can ask without loading the backup code.
 
 let running: AbortController | null = null;
-/** Another number each time one ends, for the page to see one that came and went between two looks. Counted from the
- *  start of the process, so a restart doesn't bring an old number back. */
-let ended = Date.now();
+/** Another number each time one ends or the settings change, for the page to see what came and went between two looks.
+ *  Counted from the start of the process, so a restart doesn't bring an old number back. */
+let changes = Date.now();
 
-export const backupsEnded = (): number => ended;
+export const backupChanges = (): number => changes;
+export const noteBackupChange = (): void => void (changes += 1);
 
 export function backupBusy(): boolean {
   return running !== null;
@@ -22,7 +23,7 @@ export function beginBackup(): { signal: AbortSignal; done: () => void } | null 
     done: () => {
       if (running !== mine) return;
       running = null;
-      ended += 1;
+      noteBackupChange();
     },
   };
 }

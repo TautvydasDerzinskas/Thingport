@@ -24,7 +24,7 @@ Click **Set up** under **Automatic backups**, then pick:
   back.
 - **Backups to keep**: 3, 7, 14 or 30. Older automatic ones are deleted. Ones you made yourself stay.
 
-If a backup fails, every admin gets a notification, and the page says why.
+If an automatic backup fails, every admin gets a notification, and the page says why.
 
 The first backup copies everything. Each one after it copies only what's new or changed, so a week of daily backups
 takes little more room than one. Each is still complete on its own: you can download or delete any of them without

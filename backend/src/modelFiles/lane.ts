@@ -129,10 +129,15 @@ export async function withModels<T>(
   fn: (lane: Lane) => Promise<T>,
 ): Promise<T> {
   refuseNesting(`${label} on ${printIds.join(", ")}`);
-  // Read through a call: pauseTurns sets it elsewhere, while this waits.
+  // Read through calls: they're set elsewhere, while this waits. A stop refuses at once, whatever is held, so a request
+  // gets its answer before the connections are cut.
   const held = () => paused;
+  const refuseClosed = () => {
+    if (closed) throw new LanesClosedError();
+  };
+  refuseClosed();
   while (held()) await held();
-  if (closed) throw new LanesClosedError();
+  refuseClosed();
   const ids = [...new Set(printIds)].toSorted();
   if (!ids.length) throw new Error(`The ${label} turn names no model`);
   const releases: (() => void)[] = [];
@@ -291,21 +296,22 @@ export async function closeLanes(graceMs: number): Promise<{ drained: boolean; c
   return { drained, cut: [...tails.keys()] };
 }
 
-/** Waits up to `ms` for every turn running or queued to end, and says whether they did. */
-async function turnsEnded(ms: number): Promise<boolean> {
+/** Waits up to `ms`, or until `signal` aborts, for every turn running or queued to end, and says whether they did. */
+async function turnsEnded(ms: number, signal?: AbortSignal): Promise<boolean> {
   const deadline = Date.now() + ms;
-  // Read through a call: the turns end elsewhere, while this waits.
+  // Read through calls: the turns end, and the wait is cancelled, elsewhere.
   const busy = () => openTurns > 0;
-  while (busy() && Date.now() < deadline) {
+  const cancelled = () => signal?.aborted;
+  while (busy() && Date.now() < deadline && !cancelled()) {
     await new Promise<void>((resolve) => setTimeout(resolve, 25).unref());
   }
   return !busy();
 }
 
 /** Holds every model still (Lane 9): turns running or queued end first, and ones asked for from now wait until the
- *  returned call. Null, with nothing held, when they don't end within `ms`, as when one waits on another asked for
- *  since. For a backup, whose database and files must be of one moment; hold it for seconds, not for the copying. */
-export async function pauseTurns(ms: number): Promise<(() => void) | null> {
+ *  returned call. Null, with nothing held, when they don't end within `ms` or before `signal` aborts, as when one
+ *  waits on another asked for since. For a backup, whose database and files must be of one moment; hold it for seconds, not for the copying. */
+export async function pauseTurns(ms: number, signal?: AbortSignal): Promise<(() => void) | null> {
   refuseNesting("Holding every model");
   if (paused) throw new Error("Every model is held already");
   let resume!: () => void;
@@ -317,7 +323,7 @@ export async function pauseTurns(ms: number): Promise<(() => void) | null> {
     if (paused === held) paused = null;
     resume();
   };
-  if (await turnsEnded(ms)) return release;
+  if (await turnsEnded(ms, signal)) return release;
   release();
   return null;
 }
