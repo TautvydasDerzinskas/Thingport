@@ -11,6 +11,22 @@ export type AiDescriptionActions = {
   improve_formatting: boolean;
 };
 
+/** How the actions are done. One that belongs to an action switched off never reaches the AI. */
+export type AiDescriptionOptions = {
+  /** A language code. */
+  translate_to: string;
+  /** Languages left as they are, besides `translate_to`. */
+  keep_languages: string[];
+  promo_author_pages: boolean;
+  promo_social: boolean;
+  promo_other_models: boolean;
+  format_lists: boolean;
+  format_headings: boolean;
+  missing_length: "short" | "detailed";
+  use_instructions: boolean;
+  instructions: string;
+};
+
 export type AiDescriptionSettings = {
   enabled: boolean;
   /** Auto applies a rewrite at once; the original is kept either way, so it can be reverted. */
@@ -20,10 +36,12 @@ export type AiDescriptionSettings = {
   /** Null uses the default AI. */
   ai_connection_id: string | null;
   actions: AiDescriptionActions;
+  options: AiDescriptionOptions;
 };
 
-export type AiDescriptionSettingsInput = Partial<Omit<AiDescriptionSettings, "actions">> & {
+export type AiDescriptionSettingsInput = Partial<Omit<AiDescriptionSettings, "actions" | "options">> & {
   actions?: Partial<AiDescriptionActions>;
+  options?: Partial<AiDescriptionOptions>;
 };
 
 export type AiDescriptionSuggestion = {

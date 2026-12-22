@@ -44,12 +44,17 @@ A category you picked yourself is left alone unless you include **Manual** in a 
 Descriptions copied from model sites are often full of links to the designer's other models, requests for boosts, or
 written in another language. Improved descriptions tidies them up. Choose what the AI may do:
 
-- Remove self-promotion, such as links to author pages or other models
-- Remove other unrelated info, such as boost requests
-- Translate descriptions in other languages to English
-- Write a description for models that have none (needs the photo to be sent)
-- Fix obvious spelling mistakes
-- Improve formatting
+- **Translate** into any of Thingport's languages, and pick languages to leave as they are, such as English on a
+  German instance
+- **Remove self-promotion**: author pages and shops, social media and donations, the author's other models, or only some
+- **Remove unrelated requests**, such as for boosts or likes
+- **Fix spelling**, obvious mistakes only
+- **Improve formatting**, with lists and headings or without
+- **Write missing descriptions**, short or detailed (needs the photo to be sent)
+- **Your own instructions**, for anything else
+
+The AI is told only about what's switched on. Whatever you choose, it's told to keep print settings, pictures, assembly
+steps, sizes, licence and credits. The language is one for the whole instance.
 
 As with categorization, a new description is either **suggested for review**, shown next to the current one to keep
 or not, or **applied automatically**. The original is always kept, so a description changed by the AI can be compared

@@ -2201,14 +2201,50 @@
         "autoHint": "Se conserva la descripción original, así que una aplicada puede revertirse desde Gestionar.",
         "onImport": "Mejorar las descripciones de cada nueva importación",
         "whatAiDoes": "Qué hace la IA",
-        "needsImage": "(requiere enviar la imagen de vista previa)",
+        "needsImage": "Requiere enviar la imagen de vista previa",
         "actions": {
-          "remove_self_promotion": "Elimina la autopromoción (enlaces a páginas de autores u otros modelos)",
-          "remove_unrelated": "Elimina otra información no relacionada (p. ej., peticiones de impulso)",
-          "translate": "Traduce al inglés las descripciones en otros idiomas",
-          "generate_missing": "Intenta escribir una descripción para los modelos que no la tienen",
-          "fix_spelling": "Corrige las faltas de ortografía evidentes",
-          "improve_formatting": "Mejora el formato"
+          "translate": {
+            "title": "Traducir",
+            "hint": "A un solo idioma, para todos"
+          },
+          "remove_self_promotion": {
+            "title": "Eliminar la autopromoción",
+            "hint": "Enlaces y menciones publicitarias"
+          },
+          "remove_unrelated": {
+            "title": "Eliminar peticiones ajenas",
+            "hint": "Me gusta, impulsos, seguidores, comentarios"
+          },
+          "fix_spelling": {
+            "title": "Corregir la ortografía",
+            "hint": "Solo faltas evidentes"
+          },
+          "improve_formatting": {
+            "title": "Mejorar el formato",
+            "hint": "Párrafos claros"
+          },
+          "generate_missing": {
+            "title": "Escribir las descripciones que faltan",
+            "hint": "A partir del título, las etiquetas y la imagen"
+          },
+          "instructions": {
+            "title": "Tus propias instrucciones",
+            "hint": "Cualquier otra cosa que deba hacer la IA"
+          }
+        },
+        "options": {
+          "to": "Al",
+          "toLabel": "Traducir al",
+          "keep": "Dejar como están",
+          "promo_author_pages": "Páginas y tiendas del autor",
+          "promo_social": "Redes sociales y donaciones",
+          "promo_other_models": "Sus otros modelos",
+          "format_lists": "Listas",
+          "format_headings": "Títulos",
+          "length": "Longitud",
+          "short": "Corta",
+          "detailed": "Detallada",
+          "instructionsPlaceholder": "p. ej., Pon primero los ajustes de impresión"
         },
         "runTitle": "Mejorar descripciones",
         "runHint": "Revisa la descripción de cada modelo. Se omiten los modelos sin cambios desde su última revisión.",

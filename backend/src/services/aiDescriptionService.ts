@@ -9,7 +9,13 @@ import { createLog } from "./auditLog";
 import { createNotification } from "./notificationService";
 import { resolveAiProvider, type ResolvedAiProvider } from "./aiConnectionService";
 import { askProvider, limited, noSecretError, previewPart, type ProviderContent } from "./aiProviderClient";
-import { getAiDescriptionPrefs, type AiDescriptionActions, type AiDescriptionPrefs } from "./settingsService";
+import { englishLanguageName } from "../utils/languageName";
+import {
+  DEFAULT_AI_DESCRIPTION_PREFS,
+  getAiDescriptionPrefs,
+  type AiDescriptionOptions,
+  type AiDescriptionPrefs,
+} from "./settingsService";
 
 const log = createLogger("ai-descriptions");
 
@@ -37,26 +43,76 @@ const MAX_DESCRIPTION_CHARS = 12_000;
 const FIRST_PIECE_MS = 120_000;
 const BETWEEN_PIECES_MS = 60_000;
 
-const RULES: Record<Exclude<keyof AiDescriptionActions, "generateMissing">, string> = {
-  removeSelfPromotion:
-    "Remove self-promotion: links or calls to visit the author's profile, shop, social media, Patreon or Ko-fi, " +
-    "and links or mentions meant to advertise their other models.",
-  removeUnrelated:
-    "Remove text unrelated to the model itself, such as requests for likes, boosts, ratings, follows, comments, " +
-    "makes or donations.",
-  translate: "If the description is not in English, translate it to English.",
-  fixSpelling: "Fix obvious spelling and grammar mistakes without rewording anything else.",
-  improveFormatting:
-    "Improve the formatting: clear paragraphs, and Markdown lists or headings where they make it easier to read.",
-};
+const list = (items: string[], word: "and" | "or") =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
+
+const languageName = (code: string) => englishLanguageName(code) ?? "English";
+
+/** What the AI is told to change: a line for each action that's on, with only the choices that are on. */
+function rulesFor({ actions, options }: AiDescriptionPrefs): string[] {
+  const rules: string[] = [];
+  const promotion = [
+    options.promoAuthorPages && "links or calls to visit the author's profile or shop",
+    options.promoSocial && "links or calls to visit their social media, Patreon or Ko-fi",
+    options.promoOtherModels && "links or mentions meant to advertise their other models",
+  ].filter((kind) => kind !== false);
+  if (actions.removeSelfPromotion && promotion.length) rules.push(`Remove self-promotion: ${list(promotion, "and")}.`);
+  if (actions.removeUnrelated) {
+    const requests = ["likes", "boosts", "ratings", "follows", "comments", "makes"];
+    // Donation links are kept by choice, so asking for donations is too.
+    if (options.promoSocial) requests.push("donations");
+    rules.push(`Remove text unrelated to the model itself, such as requests for ${list(requests, "or")}.`);
+  }
+  if (actions.translate) {
+    const target = languageName(options.translateTo);
+    const kept = options.keepLanguages.filter((code) => code !== options.translateTo).map(languageName);
+    rules.push(`If the description is not in ${list([target, ...kept], "or")}, translate it to ${target}.`);
+  }
+  if (actions.fixSpelling) rules.push("Fix obvious spelling and grammar mistakes without rewording anything else.");
+  if (actions.improveFormatting) {
+    const marks = [options.formatLists && "lists", options.formatHeadings && "headings"].filter((m) => m !== false);
+    rules.push(
+      "Improve the formatting: clear paragraphs" +
+        (marks.length ? `, and Markdown ${list(marks, "or")} where they make it easier to read.` : "."),
+    );
+  }
+  return [...rules, ...ownInstructions(options)];
+}
+
+function ownInstructions(options: AiDescriptionOptions): string[] {
+  const text = options.useInstructions ? options.instructions.trim() : "";
+  return text ? [text] : [];
+}
+
+/** The choices that reach the AI and aren't the default ones; null when there are none. */
+function changedOptions({ actions, options, sendImage }: AiDescriptionPrefs): Partial<AiDescriptionOptions> | null {
+  const { promoAuthorPages, promoSocial, promoOtherModels, formatLists, formatHeadings } = options;
+  const used: Partial<AiDescriptionOptions> = {
+    ...(actions.translate ? { translateTo: options.translateTo, keepLanguages: options.keepLanguages.toSorted() } : {}),
+    ...(actions.removeSelfPromotion ? { promoAuthorPages, promoOtherModels } : {}),
+    ...(actions.removeSelfPromotion || actions.removeUnrelated ? { promoSocial } : {}),
+    ...(actions.improveFormatting ? { formatLists, formatHeadings } : {}),
+    ...(actions.generateMissing && sendImage ? { missingLength: options.missingLength } : {}),
+    ...(ownInstructions(options).length ? { instructions: options.instructions.trim() } : {}),
+  };
+  const defaults = DEFAULT_AI_DESCRIPTION_PREFS.options;
+  const changed = Object.entries(used).filter(
+    ([key, value]) => JSON.stringify(value) !== JSON.stringify(defaults[key as keyof AiDescriptionOptions]),
+  );
+  return changed.length ? Object.fromEntries(changed) : null;
+}
 
 /** What the AI looked at: the description and what it was asked to do. A run skips a model while this is unchanged. */
 function checkedHash(notes: string | null, settings: AiDescriptionPrefs): string {
   const generate = settings.actions.generateMissing && settings.sendImage;
-  return createHash("sha256")
-    .update(JSON.stringify([notes ?? "", settings.actions, generate]))
-    .digest("hex")
-    .slice(0, 32);
+  const options = changedOptions(settings);
+  return (
+    createHash("sha256")
+      // Default choices add nothing, so the hashes from before there were any still match and nothing is asked again.
+      .update(JSON.stringify([notes ?? "", settings.actions, generate, ...(options ? [options] : [])]))
+      .digest("hex")
+      .slice(0, 32)
+  );
 }
 
 /** Every image a description shows, as Markdown or HTML, by address. */
@@ -92,7 +148,9 @@ async function requestRewrite(print: Print, settings: AiDescriptionSettings, att
   const generating = !notes;
   if (generating && !(settings.actions.generateMissing && settings.sendImage)) return { skipped: "no_description" };
   if (notes.length > MAX_DESCRIPTION_CHARS) return { skipped: "too_long" };
-  const rules = (Object.keys(RULES) as (keyof typeof RULES)[]).filter((key) => settings.actions[key]);
+  const rules = rulesFor(settings);
+  const { actions, options } = settings;
+  const detailed = options.missingLength === "detailed";
   if (!generating && !rules.length) return { skipped: "nothing_selected" };
   const image = await previewPart(print.id, settings.sendImage);
   if (generating && !image) return { skipped: "no_image" };
@@ -104,13 +162,16 @@ async function requestRewrite(print: Print, settings: AiDescriptionSettings, att
         "You edit the description of a 3D-printable model's listing. The description is Markdown.",
         ...(generating
           ? [
-              "The model has no description. Write a short, factual one (two to four sentences) saying what the " +
-                "printed object is and what it is for, from the title, the tags and the image. Don't invent print " +
-                "settings, sizes or materials.",
+              `The model has no description. Write a ${detailed ? "detailed" : "short"}, factual one ` +
+                `(${detailed ? "two or three paragraphs" : "two to four sentences"}) saying what the printed object ` +
+                "is and what it is for, from the title, the tags and the image. Don't invent print settings, sizes " +
+                "or materials.",
+              ...(actions.translate ? [`Write it in ${languageName(options.translateTo)}.`] : []),
+              ...ownInstructions(options),
             ]
           : [
               "Make only these changes:",
-              ...rules.map((key) => `- ${RULES[key]}`),
+              ...rules.map((rule) => `- ${rule}`),
               // The removals above are about promotion and noise; these say outright what they must never take.
               "Always keep, even when a change above would touch it:",
               "- Print instructions: printer and slicer settings, layer height, infill, walls, supports, " +
@@ -146,8 +207,13 @@ async function requestRewrite(print: Print, settings: AiDescriptionSettings, att
     schemaName: "description",
     schema,
     // The whole description comes back, so the budget grows with it. 2 characters a token, not the usual 3 or
-    // 4: image URLs and HTML escaped into JSON take more.
-    answerTokens: Math.min(32768, Math.ceil(notes.length / 2) + 1024),
+    // 4: image URLs and HTML escaped into JSON take more. A translation may be into a language with a token for
+    // nearly every character, as Chinese.
+    answerTokens: Math.min(
+      32768,
+      Math.ceil(notes.length / (actions.translate && options.translateTo !== "en" ? 1 : 2)) +
+        (generating && detailed ? 2048 : 1024),
+    ),
     attempts,
     log: log.child({ print: print.id, model: settings.model }),
     noAnswer: "no description",

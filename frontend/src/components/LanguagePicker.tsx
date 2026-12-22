@@ -23,11 +23,14 @@ type Props = {
   onChange: (code: string) => void;
   /** The accessible name, e.g. "Language". */
   label: string;
+  /** Narrower, and without how much of the UI is translated, where it isn't the UI's language being picked. */
+  compact?: boolean;
+  disabled?: boolean;
 };
 
 /** A button showing the language, opening a searchable list of every language with its flag and how much of it is
  *  translated. */
-export default function LanguagePicker({ value, onChange, label }: Props) {
+export default function LanguagePicker({ value, onChange, label, compact, disabled }: Props) {
   const { t } = useTranslation("app");
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
   const [query, setQuery] = React.useState("");
@@ -58,13 +61,14 @@ export default function LanguagePicker({ value, onChange, label }: Props) {
     <>
       <ButtonBase
         onClick={(event) => setAnchor(event.currentTarget)}
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={Boolean(anchor)}
         aria-label={`${label}: ${current.label}`}
         sx={{
-          width: TRIGGER_WIDTH,
+          width: compact ? 180 : TRIGGER_WIDTH,
           maxWidth: "100%",
-          height: 40,
+          height: compact ? 32 : 40,
           justifyContent: "flex-start",
           gap: 1.25,
           pl: 1.5,
@@ -75,6 +79,7 @@ export default function LanguagePicker({ value, onChange, label }: Props) {
           color: "text.primary",
           fontSize: "0.875rem",
           transition: "border-color 150ms",
+          "&.Mui-disabled": { opacity: 0.6 },
           "&:hover": { borderColor: anchor ? "primary.main" : "text.secondary" },
           "&.Mui-focusVisible": { outline: 2, outlineColor: "primary.main", outlineOffset: 1 },
         }}
@@ -181,14 +186,16 @@ export default function LanguagePicker({ value, onChange, label }: Props) {
                       </Typography>
                     )}
                   </Box>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    title={t("profile.language.translated", { percent })}
-                    sx={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {percent}%
-                  </Typography>
+                  {!compact && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      title={t("profile.language.translated", { percent })}
+                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {percent}%
+                    </Typography>
+                  )}
                   <Box sx={{ width: 16, display: "flex" }}>
                     {chosen && <CheckIcon sx={{ fontSize: 16, color: "primary.main" }} />}
                   </Box>

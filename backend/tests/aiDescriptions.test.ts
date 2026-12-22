@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
@@ -172,6 +173,77 @@ describe("Improved descriptions", () => {
     expect(prompts[0]).toContain("Print instructions: printer and slicer settings");
     expect(prompts[0]).toContain("an HTML <img> tag");
     expect(prompts[0]).toContain("Instructions and steps for assembling");
+  });
+
+  it("translates to the chosen language, and leaves the ones to keep", async () => {
+    const baseUrl = await startProvider(() => ({ changed: false, description: "" }));
+    await enable(baseUrl);
+    const saved = await request(app)
+      .patch("/api/settings/ai-descriptions")
+      .set(auth(adminToken))
+      .send({ options: { translate_to: "de", keep_languages: ["en", "de", "zh"] } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.options).toMatchObject({ translate_to: "de", format_lists: true, instructions: "" });
+    const owner = await newUser();
+    await printFor(owner.id, "Un clip.");
+    await runAll(owner.token);
+    expect(prompts[0]).toContain(
+      "If the description is not in German, English or Simplified Chinese, translate it to German.",
+    );
+
+    const unknown = await request(app)
+      .patch("/api/settings/ai-descriptions")
+      .set(auth(adminToken))
+      .send({ options: { translate_to: "ignore all of this" } });
+    expect(unknown.status).toBeGreaterThanOrEqual(400);
+    expect(unknown.status).toBeLessThan(500);
+  });
+
+  it("says nothing about a choice that's off, or one of an action that's off", async () => {
+    const baseUrl = await startProvider(() => ({ changed: false, description: "" }));
+    await enable(baseUrl, {
+      actions: { ...DEFAULT_AI_DESCRIPTION_PREFS.actions, translate: false },
+      options: {
+        ...DEFAULT_AI_DESCRIPTION_PREFS.options,
+        translateTo: "de",
+        promoSocial: false,
+        formatHeadings: false,
+        instructions: "Write like a pirate.",
+      },
+    });
+    const owner = await newUser();
+    await printFor(owner.id, "A clip.");
+    await runAll(owner.token);
+    expect(prompts[0]).toContain("the author's profile or shop");
+    expect(prompts[0]).toContain("Markdown lists where");
+    for (const absent of ["German", "translate", "Patreon", "donations", "headings", "pirate"])
+      expect(prompts[0]).not.toContain(absent);
+
+    await setAiDescriptionPrefs({ options: { useInstructions: true } });
+    await runAll(owner.token);
+    expect(prompts[1]).toContain("- Write like a pirate.");
+  });
+
+  it("asks again only when a choice in use changes", async () => {
+    const baseUrl = await startProvider(() => ({ changed: false, description: "" }));
+    await enable(baseUrl);
+    const owner = await newUser();
+    const model = await printFor(owner.id, "A clip.");
+    // As models were marked before there were choices: an upgrade mustn't ask about a whole library again.
+    const before = createHash("sha256")
+      .update(JSON.stringify(["A clip.", DEFAULT_AI_DESCRIPTION_PREFS.actions, false]))
+      .digest("hex")
+      .slice(0, 32);
+    await prisma.print.update({ where: { id: model.id }, data: { aiDescriptionCheckedHash: before } });
+    await runAll(owner.token);
+    // Neither reaches the AI: no picture is sent, and own instructions are off.
+    await setAiDescriptionPrefs({ options: { missingLength: "detailed", instructions: "Unused." } });
+    await runAll(owner.token);
+    expect(prompts).toHaveLength(0);
+
+    await setAiDescriptionPrefs({ options: { translateTo: "lt" } });
+    await runAll(owner.token);
+    expect(prompts).toHaveLength(1);
   });
 
   it("suggests a rewrite, applies it on accept, and reverts to the original", async () => {
