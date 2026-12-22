@@ -3278,7 +3278,7 @@
           "client_secret": "客户端密钥",
           "paste": "改为粘贴 ID 和密钥",
           "enableTitle": "启用 Google Drive",
-          "enableText": "在打开的页面上点击 <b>Enable</b>。页面已选中您的项目。",
+          "enableText": "在打开的页面上点击 <b>Enable</b>。不点击也能登录，但无法完成连接。页面已选中您的项目。",
           "enableOpen": "打开 Google Drive API",
           "signInTitle": "登录",
           "signIn1": "打开 Google 并允许访问。",

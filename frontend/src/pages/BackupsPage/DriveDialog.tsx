@@ -89,9 +89,19 @@ const Radio = ({ label, on }: { label: string; on?: boolean }) => (
   </Stack>
 );
 
-const OpenGoogle = ({ href, label, onClick }: { href: string; label: string; onClick?: () => void }) => (
+const OpenGoogle = ({
+  href,
+  label,
+  main,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  main?: boolean;
+  onClick?: () => void;
+}) => (
   <Button
-    variant="outlined"
+    variant={main ? "contained" : "outlined"}
     size="small"
     startIcon={<OpenInNewIcon />}
     href={href}
@@ -113,6 +123,8 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
   const [project, setProject] = React.useState<string | null>(null);
   const [fileName, setFileName] = React.useState<string | null>(null);
   const [typing, setTyping] = React.useState(false);
+  /** Google's page to turn Drive on was opened: easily missed, as signing in works without it. */
+  const [enableOpened, setEnableOpened] = React.useState(false);
   const [signIn, setSignIn] = React.useState<{ id: string; url: string } | null>(null);
   const [address, setAddress] = React.useState("");
   const [folder, setFolder] = React.useState("Thingport backups");
@@ -371,7 +383,12 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
                     </Box>
                   </Stack>
                 </Picture>
-                <OpenGoogle href={enableUrl} label={t(k("drive.enableOpen"))} />
+                <OpenGoogle
+                  href={enableUrl}
+                  label={t(k("drive.enableOpen"))}
+                  main={!enableOpened}
+                  onClick={() => setEnableOpened(true)}
+                />
               </>
             )}
 
@@ -436,7 +453,12 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
           <Button onClick={back} disabled={saving}>
             {t(place ? "common:cancel" : "common:back")}
           </Button>
-          <Button type="submit" variant="contained" loading={saving} disabled={!ready}>
+          <Button
+            type="submit"
+            variant={name === "enable" && !enableOpened ? "text" : "contained"}
+            loading={saving}
+            disabled={!ready}
+          >
             {t(k(step < 3 ? "drive.next" : place ? "places.testSave" : "places.connect"))}
           </Button>
         </DialogActions>

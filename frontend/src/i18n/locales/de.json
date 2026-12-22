@@ -3406,7 +3406,7 @@
           "client_secret": "Client-Secret",
           "paste": "Stattdessen ID und Secret einfügen",
           "enableTitle": "Google Drive aktivieren",
-          "enableText": "Klicke auf der Seite, die sich öffnet, auf <b>Enable</b>. Dein Projekt ist schon ausgewählt.",
+          "enableText": "Klicke auf der Seite, die sich öffnet, auf <b>Enable</b>. Die Anmeldung klappt auch ohne, das Verbinden aber nicht. Dein Projekt ist schon ausgewählt.",
           "enableOpen": "Google Drive API öffnen",
           "signInTitle": "Anmelden",
           "signIn1": "Öffne Google und erlaube den Zugriff.",

@@ -3584,7 +3584,7 @@
           "client_secret": "Kliento paslaptis",
           "paste": "Įklijuoti ID ir paslaptį",
           "enableTitle": "Įjunkite „Google Drive“",
-          "enableText": "Atsivėrusiame puslapyje spustelėkite <b>Enable</b>. Jūsų projektas jau parinktas.",
+          "enableText": "Atsivėrusiame puslapyje spustelėkite <b>Enable</b>. Prisijungti pavyks ir be to, bet prijungti nepavyks. Jūsų projektas jau parinktas.",
           "enableOpen": "Atverti „Google Drive API“",
           "signInTitle": "Prisijunkite",
           "signIn1": "Atverkite „Google“ ir leiskite prieigą.",

@@ -5923,7 +5923,7 @@
           "client_secret": "Секрет клиента",
           "paste": "Вставить ID и секрет",
           "enableTitle": "Включите Google Drive",
-          "enableText": "На открывшейся странице нажмите <b>Enable</b>. Ваш проект уже выбран.",
+          "enableText": "На открывшейся странице нажмите <b>Enable</b>. Без этого войти получится, но подключить Google Drive — нет. Ваш проект уже выбран.",
           "enableOpen": "Открыть Google Drive API",
           "signInTitle": "Войдите",
           "signIn1": "Откройте Google и разрешите доступ.",

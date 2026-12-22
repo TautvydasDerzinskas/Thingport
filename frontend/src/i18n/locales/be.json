@@ -5930,7 +5930,7 @@
           "client_secret": "Сакрэт кліента",
           "paste": "Уставіць ID і сакрэт",
           "enableTitle": "Уключыце Google Drive",
-          "enableText": "На старонцы, што адкрыецца, націсніце <b>Enable</b>. Ваш праект ужо выбраны.",
+          "enableText": "На старонцы, што адкрыецца, націсніце <b>Enable</b>. Без гэтага ўвайсці атрымаецца, але падключыць Google Drive — не. Ваш праект ужо выбраны.",
           "enableOpen": "Адкрыць Google Drive API",
           "signInTitle": "Увайдзіце",
           "signIn1": "Адкрыйце Google і дазвольце доступ.",

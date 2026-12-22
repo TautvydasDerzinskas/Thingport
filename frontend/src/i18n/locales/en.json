@@ -3406,7 +3406,7 @@
           "client_secret": "Client secret",
           "paste": "Paste the ID and secret instead",
           "enableTitle": "Turn on Google Drive",
-          "enableText": "Click <b>Enable</b> on the page that opens. It's already on your project.",
+          "enableText": "On the page that opens, click <b>Enable</b>. Signing in works without it, but connecting fails. Your project is already chosen.",
           "enableOpen": "Open Google Drive API",
           "signInTitle": "Sign in",
           "signIn1": "Open Google and allow access.",

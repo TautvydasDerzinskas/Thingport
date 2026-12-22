@@ -5932,7 +5932,7 @@
           "client_secret": "Секрет клієнта",
           "paste": "Вставити ID і секрет",
           "enableTitle": "Увімкніть Google Drive",
-          "enableText": "На сторінці, що відкриється, натисніть <b>Enable</b>. Ваш проєкт уже вибрано.",
+          "enableText": "На сторінці, що відкриється, натисніть <b>Enable</b>. Без цього увійти вдасться, але підключити Google Drive — ні. Ваш проєкт уже вибрано.",
           "enableOpen": "Відкрити Google Drive API",
           "signInTitle": "Увійдіть",
           "signIn1": "Відкрийте Google і дозвольте доступ.",

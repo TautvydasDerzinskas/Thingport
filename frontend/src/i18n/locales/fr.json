@@ -3536,7 +3536,7 @@
           "client_secret": "Code secret du client",
           "paste": "Coller plutôt l'ID et le code secret",
           "enableTitle": "Activez Google Drive",
-          "enableText": "Cliquez sur <b>Enable</b> sur la page qui s'ouvre. Votre projet y est déjà choisi.",
+          "enableText": "Sur la page qui s'ouvre, cliquez sur <b>Enable</b>. Sans cela, l'identification fonctionne, mais la connexion du Drive échoue. Votre projet y est déjà choisi.",
           "enableOpen": "Ouvrir l'API Google Drive",
           "signInTitle": "Connectez-vous",
           "signIn1": "Ouvrez Google et autorisez l'accès.",

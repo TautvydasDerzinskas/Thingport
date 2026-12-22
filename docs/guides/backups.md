@@ -66,7 +66,8 @@ review, and takes about five minutes. Open **Administration → Backups**, then 
 1. **Create your Google project.** Open Google's quick setup, sign in with the account whose Drive you want to use, choose
    **Desktop app**, accept the terms and click **Continue**. Then click **Download JSON**.
 2. **Give Thingport the file.** Drop it on the page, or paste the client ID and secret.
-3. **Turn on Google Drive.** Click **Enable** on the page Thingport opens.
+3. **Turn on Google Drive.** Click **Enable** on the page Thingport opens. Signing in works without it, but connecting
+   fails.
 4. **Sign in.** Open Google and allow access. The last page doesn't load, as its address starts with
    `http://localhost`: that's expected. Copy the whole address and paste it into Thingport. Turn on
    [encryption](#encryption) if you want it, and click **Test and connect**.
