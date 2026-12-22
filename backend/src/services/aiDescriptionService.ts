@@ -48,8 +48,17 @@ const list = (items: string[], word: "and" | "or") =>
 
 const languageName = (code: string) => englishLanguageName(code) ?? "English";
 
+/** Languages left as they are, besides the one translated to. */
+const keptLanguages = (options: AiDescriptionOptions) =>
+  options.keepLanguages.filter((code) => code !== options.translateTo);
+
+/** Donation links are kept by choice, so asking for donations is too. */
+const keepsDonations = ({ actions, options }: AiDescriptionPrefs) =>
+  actions.removeSelfPromotion && !options.promoSocial;
+
 /** What the AI is told to change: a line for each action that's on, with only the choices that are on. */
-function rulesFor({ actions, options }: AiDescriptionPrefs): string[] {
+function rulesFor(settings: AiDescriptionPrefs): string[] {
+  const { actions, options } = settings;
   const rules: string[] = [];
   const promotion = [
     options.promoAuthorPages && "links or calls to visit the author's profile or shop",
@@ -59,13 +68,12 @@ function rulesFor({ actions, options }: AiDescriptionPrefs): string[] {
   if (actions.removeSelfPromotion && promotion.length) rules.push(`Remove self-promotion: ${list(promotion, "and")}.`);
   if (actions.removeUnrelated) {
     const requests = ["likes", "boosts", "ratings", "follows", "comments", "makes"];
-    // Donation links are kept by choice, so asking for donations is too.
-    if (options.promoSocial) requests.push("donations");
+    if (!keepsDonations(settings)) requests.push("donations");
     rules.push(`Remove text unrelated to the model itself, such as requests for ${list(requests, "or")}.`);
   }
   if (actions.translate) {
     const target = languageName(options.translateTo);
-    const kept = options.keepLanguages.filter((code) => code !== options.translateTo).map(languageName);
+    const kept = keptLanguages(options).map(languageName);
     rules.push(`If the description is not in ${list([target, ...kept], "or")}, translate it to ${target}.`);
   }
   if (actions.fixSpelling) rules.push("Fix obvious spelling and grammar mistakes without rewording anything else.");
@@ -84,15 +92,22 @@ function ownInstructions(options: AiDescriptionOptions): string[] {
   return text ? [text] : [];
 }
 
-/** The choices that reach the AI and aren't the default ones; null when there are none. */
-function changedOptions({ actions, options, sendImage }: AiDescriptionPrefs): Partial<AiDescriptionOptions> | null {
+/** The choices that reach the AI, for a model with a description or without, and aren't the default ones; null when
+ *  there are none. */
+function changedOptions(
+  { actions, options }: AiDescriptionPrefs,
+  hasDescription: boolean,
+): Partial<AiDescriptionOptions> | null {
   const { promoAuthorPages, promoSocial, promoOtherModels, formatLists, formatHeadings } = options;
   const used: Partial<AiDescriptionOptions> = {
-    ...(actions.translate ? { translateTo: options.translateTo, keepLanguages: options.keepLanguages.toSorted() } : {}),
-    ...(actions.removeSelfPromotion ? { promoAuthorPages, promoOtherModels } : {}),
-    ...(actions.removeSelfPromotion || actions.removeUnrelated ? { promoSocial } : {}),
-    ...(actions.improveFormatting ? { formatLists, formatHeadings } : {}),
-    ...(actions.generateMissing && sendImage ? { missingLength: options.missingLength } : {}),
+    ...(actions.translate ? { translateTo: options.translateTo } : {}),
+    ...(hasDescription
+      ? {
+          ...(actions.translate ? { keepLanguages: keptLanguages(options).toSorted() } : {}),
+          ...(actions.removeSelfPromotion ? { promoAuthorPages, promoSocial, promoOtherModels } : {}),
+          ...(actions.improveFormatting ? { formatLists, formatHeadings } : {}),
+        }
+      : { missingLength: options.missingLength }),
     ...(ownInstructions(options).length ? { instructions: options.instructions.trim() } : {}),
   };
   const defaults = DEFAULT_AI_DESCRIPTION_PREFS.options;
@@ -105,7 +120,7 @@ function changedOptions({ actions, options, sendImage }: AiDescriptionPrefs): Pa
 /** What the AI looked at: the description and what it was asked to do. A run skips a model while this is unchanged. */
 function checkedHash(notes: string | null, settings: AiDescriptionPrefs): string {
   const generate = settings.actions.generateMissing && settings.sendImage;
-  const options = changedOptions(settings);
+  const options = changedOptions(settings, Boolean(notes?.trim()));
   return (
     createHash("sha256")
       // Default choices add nothing, so the hashes from before there were any still match and nothing is asked again.

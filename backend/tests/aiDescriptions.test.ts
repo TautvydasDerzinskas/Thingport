@@ -222,22 +222,30 @@ describe("Improved descriptions", () => {
     await setAiDescriptionPrefs({ options: { useInstructions: true } });
     await runAll(owner.token);
     expect(prompts[1]).toContain("- Write like a pirate.");
+
+    // Keeping donation links is a choice of removing self-promotion, so it goes with it.
+    await setAiDescriptionPrefs({ actions: { removeSelfPromotion: false } });
+    await runAll(owner.token);
+    expect(prompts[2]).toContain("makes or donations");
   });
 
   it("asks again only when a choice in use changes", async () => {
     const baseUrl = await startProvider(() => ({ changed: false, description: "" }));
-    await enable(baseUrl);
+    const actions = { ...DEFAULT_AI_DESCRIPTION_PREFS.actions, generateMissing: true };
+    await enable(baseUrl, { actions, sendImage: true });
     const owner = await newUser();
     const model = await printFor(owner.id, "A clip.");
     // As models were marked before there were choices: an upgrade mustn't ask about a whole library again.
     const before = createHash("sha256")
-      .update(JSON.stringify(["A clip.", DEFAULT_AI_DESCRIPTION_PREFS.actions, false]))
+      .update(JSON.stringify(["A clip.", actions, true]))
       .digest("hex")
       .slice(0, 32);
     await prisma.print.update({ where: { id: model.id }, data: { aiDescriptionCheckedHash: before } });
     await runAll(owner.token);
-    // Neither reaches the AI: no picture is sent, and own instructions are off.
-    await setAiDescriptionPrefs({ options: { missingLength: "detailed", instructions: "Unused." } });
+    // None of these reaches the AI: this model has a description, own instructions are off, and English is the target.
+    await setAiDescriptionPrefs({
+      options: { missingLength: "detailed", instructions: "Unused.", keepLanguages: ["en"] },
+    });
     await runAll(owner.token);
     expect(prompts).toHaveLength(0);
 
