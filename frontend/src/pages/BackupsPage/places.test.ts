@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
-import type { BackupPlace } from "../../api/backups";
-import { emptyPlace, enableDriveUrl, placeDetail, placeName, placeReady, readClientFile } from "./places";
+import type { BackupPlace, BackupSettings } from "../../api/backups";
+import { emptyPlace, enableDriveUrl, placeDetail, placeName, placeReady, readClientFile, saveAround } from "./places";
 
 const t = ((key: string) => key.replace("adminSettings.backups.", "")) as unknown as TFunction;
 const { secret_key: _secret, ...fields } = emptyPlace();
@@ -55,6 +55,33 @@ describe("a Google Drive", () => {
     expect(enableDriveUrl(file.client_id, "my-backups-1")).toMatch(/\?project=my-backups-1$/);
     expect(enableDriveUrl(file.client_id, null)).toMatch(/\?project=123$/);
     expect(enableDriveUrl("", null)).not.toContain("?");
+  });
+});
+
+describe("saving the settings", () => {
+  const save = async (places: BackupPlace[], switched: Record<string, boolean>, keepHere: boolean) => {
+    const done: string[] = [];
+    const settings = { schedule: "daily", time: "03:00", weekday: 0, time_zone: "UTC", keep: 7, keep_here: keepHere };
+    await saveAround(places, switched, settings as BackupSettings, {
+      switchPlace: async (id, on) => void done.push(`${id} ${on}`),
+      saveSettings: async (saved) => {
+        done.push(saved.keep_here ? "settings" : "settings, none here");
+        return saved;
+      },
+    });
+    return done;
+  };
+
+  it("turns places off before, and on after, so none deletes by a number kept that isn't its", async () => {
+    const places = [place({ id: "on", enabled: false }), place({ id: "off" }), place({ id: "same" })];
+    const switched = { on: true, off: false, same: true };
+    expect(await save(places, switched, true)).toEqual(["off false", "settings", "on true"]);
+  });
+
+  it("stops keeping backups on the server only once a place that's turned on is", async () => {
+    const places = [place({ id: "on", enabled: false })];
+    expect(await save(places, { on: true }, false)).toEqual(["settings", "on true", "settings, none here"]);
+    expect(await save([place()], {}, false)).toEqual(["settings, none here"]);
   });
 });
 

@@ -3500,7 +3500,7 @@
           "unchanged": "Sin cambios",
           "encrypt": "Cifrar con una contraseña",
           "encryptHelp": "Solo quien tenga la contraseña podrá abrir las copias.",
-          "encryptWarning": "Sin la contraseña nadie podrá restaurarlas, ni siquiera tú.",
+          "encryptWarning": "Sin la contraseña no se podrán restaurar en otro servidor, ni siquiera tú podrás.",
           "password": "Contraseña",
           "passwordHelp": "Al menos 8 caracteres. Guárdala fuera de este servidor.",
           "show": "Mostrar la contraseña",

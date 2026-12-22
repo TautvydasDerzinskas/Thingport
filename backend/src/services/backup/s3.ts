@@ -216,14 +216,18 @@ export class S3Place implements Place {
       const query: Record<string, string> = { "list-type": "2", prefix: `${this.folder}${prefix}` };
       if (token) query["continuation-token"] = token;
       const res = await this.ask(null, signal, { query });
-      const xml = load(await textOf(res), { xml: true });
+      const text = await textOf(res);
+      // Clean-up deletes what a listing doesn't show in use, so half of one is no listing.
+      if (!/<\/ListBucketResult>\s*$/.test(text)) throw incomplete();
+      const xml = load(text, { xml: true });
       for (const one of xml("Contents").toArray()) {
         const key = xml(one).children("Key").text();
         if (key.startsWith(this.folder)) {
           yield { name: key.slice(this.folder.length), size: Number(xml(one).children("Size").text()) };
         }
       }
-      token = xml("IsTruncated").text() === "true" ? xml("NextContinuationToken").text() || null : null;
+      token = xml("IsTruncated").text() === "true" ? xml("NextContinuationToken").text() : null;
+      if (token === "") throw incomplete();
     } while (token);
   }
 
@@ -248,5 +252,7 @@ export class S3Place implements Place {
     }
   }
 }
+
+const incomplete = () => new BackupError("place_failed", "The service's list of files is incomplete.");
 
 const escapeXml = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");

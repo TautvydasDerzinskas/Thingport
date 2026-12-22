@@ -9,7 +9,7 @@ import { STORAGE } from "../src/config";
 import { prisma, setActiveClient } from "../src/db";
 import { reopenLanesForTest, settleDetached } from "../src/modelFiles/lane";
 import { closeBackups, holdBackup, reopenBackupsForTest } from "../src/services/backup/busy";
-import { copyNow, copyProgress, placeWork, startCopies } from "../src/services/backup/copies";
+import { cancelCopies, copyNow, copyProgress, placeWork, startCopies } from "../src/services/backup/copies";
 import { newKey, Sealer, sealedSize, unlockKey } from "../src/services/backup/crypt";
 import { reopenGateForTest } from "../src/services/backup/gate";
 import { bytes, readAll } from "../src/services/backup/place";
@@ -91,7 +91,9 @@ beforeAll(async () => {
   await signIn();
 });
 beforeEach(clear);
-afterEach(() => {
+afterEach(async () => {
+  // One a failed test left waiting would hold up all the tests after it.
+  await cancelCopies();
   reopenGateForTest();
   reopenLanesForTest();
   reopenBackupsForTest();
@@ -162,6 +164,20 @@ describe("a bucket", () => {
     const names = [];
     for await (const { name } of open().list("x/", never)) names.push(name);
     expect(names).toEqual(["x/1", "x/2", "x/4", "x/5"]);
+  });
+
+  it.each([
+    ["isn't one", "true"],
+    ["was cut short", "<ListBucketResult><Contents><Key>a/b/one</Key><Size>1</Size></Contents>"],
+    ["goes on without saying where", "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>"],
+  ])("takes no list that %s for a whole one", async (_, text) => {
+    s3.before = () => ({ text });
+    const all = async () => {
+      const names: string[] = [];
+      for await (const { name } of open().list("", never)) names.push(name);
+      return names;
+    };
+    await expect(all()).rejects.toMatchObject({ code: "place_failed" });
   });
 
   it("clears uploads never finished", async () => {
@@ -562,8 +578,36 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect((await download().expect(409)).body.code).toBe("damaged");
   }, 60_000);
 
+  it("reads a backup from where all of it is", async () => {
+    write("part.stl", "original");
+    await connect().expect(201);
+    await connect({ folder: "second" }).expect(201);
+    const { id } = await backUp();
+    const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
+    fs.rmSync((await openStore()).dumpPath(id));
+    await download().expect(200);
+    s3.files.delete(`thingport/sets/${id}/database.dump`);
+    await download().expect(200);
+    s3.files.delete(`second/sets/${id}/database.dump`);
+    expect((await download().expect(409)).body.code).toBe("damaged");
+  }, 60_000);
+
+  it("reads a backup from a place when the disk here can't read its own", async () => {
+    write("part.stl", "original");
+    await connect().expect(201);
+    const { id } = await backUp();
+    // A folder in its place can't be read by anyone, root included.
+    const manifest = path.join((await openStore()).setPath(id), "manifest.json");
+    fs.rmSync(manifest);
+    fs.mkdirSync(manifest);
+    const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
+    await download().expect(200);
+    s3.files.delete(`thingport/sets/${id}/manifest.json.gz`);
+    expect((await download()).status).toBeGreaterThanOrEqual(500);
+  }, 60_000);
+
   it("keeps as many automatic ones there as here", async () => {
-    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep: 3 }, "2026-01-01");
     await connect().expect(201);
     const byHand = await backUp();
     for (let n = 0; n < 4; n++) {
@@ -573,6 +617,39 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect(infos()).toHaveLength(4);
     expect(infos()).toContain(`thingport/sets/${byHand.id}/info.json`);
     expect((await place()).unsettled).toBe(false);
+  }, 90_000);
+
+  it("deletes by how many are to be kept once it has copied, not as it was when it started", async () => {
+    const save = (keep: number) =>
+      saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep }, "2026-01-01");
+    await save(3);
+    await connect().expect(201);
+    for (let n = 0; n < 4; n++) {
+      write("part.stl", `version ${n}`);
+      if (n === 3) {
+        s3.before = async ({ method, name }) => {
+          if (method === "PUT" && name.endsWith("/info.json")) await save(7);
+        };
+      }
+      await backUp(null);
+    }
+    expect(infos()).toHaveLength(4);
+  }, 90_000);
+
+  it("deletes no automatic ones there while they're off, as on a new server that's to restore one", async () => {
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep: 7 }, "2026-01-01");
+    await connect().expect(201);
+    for (let n = 0; n < 4; n++) {
+      write("part.stl", `version ${n}`);
+      await backUp(null);
+    }
+    removeHere();
+    await changePlaces(() => []);
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
+    await connect({ take_over: true }).expect(201);
+    await settleDetached();
+    expect((await place()).unsettled).toBe(false);
+    expect(infos()).toHaveLength(4);
   }, 90_000);
 
   it("deletes nothing while a backup there can't be read", async () => {

@@ -64,6 +64,13 @@ export function placeWork(
 
 const openFolder = async () => new BackupStore((await backupRoot()).path);
 
+/** How many automatic backups a place keeps: all while they're off, as here. A new server's setting would else delete
+ *  most of what an old one's bucket has before it could be restored. */
+async function keptThere(): Promise<number> {
+  const { schedule, keep } = await readBackupSettings();
+  return schedule === "off" ? Number.POSITIVE_INFINITY : keep;
+}
+
 const isDue = (place: BackupPlace, now: number) =>
   forced.has(place.id) || (!place.stopped && (!place.error || Date.parse(place.error.at) + RETRY_MS <= now));
 
@@ -71,7 +78,7 @@ const isDue = (place: BackupPlace, now: number) =>
 async function duePlaces(done: ReadonlySet<string>): Promise<BackupPlace[]> {
   const places = await readPlaces();
   if (!places.length) return [];
-  const [local, { keep }] = await Promise.all([openFolder().then((store) => store.list()), readBackupSettings()]);
+  const [local, keep] = await Promise.all([openFolder().then((store) => store.list()), keptThere()]);
   const due = places.filter((place) => {
     if (done.has(place.id) || !isDue(place, Date.now())) return false;
     if (place.removing.length) return true;
@@ -251,11 +258,11 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
   await drop(saved.removing);
   await save();
 
-  const { keep, keepHere } = await readBackupSettings();
+  const { keepHere } = await readBackupSettings();
   const index = await store.index(signal);
   let failure: unknown = null;
   if (saved.enabled) {
-    const { copy } = placeWork(await folder.list(), there, keep);
+    const { copy } = placeWork(await folder.list(), there, await keptThere());
     if (copy.length) await changePlace(place.id, () => ({ unsettled: true }));
     for (const info of copy) {
       signal.throwIfAborted();
@@ -308,7 +315,8 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
         noteBackupChange();
       }
     }
-    const { prune } = placeWork([], there, keep);
+    // Read again: copying may have taken hours, and an admin may have had more kept since.
+    const { prune } = placeWork([], there, await keptThere());
     if (prune.length) collect = true;
     await drop(prune.map(({ id }) => id));
     await save();

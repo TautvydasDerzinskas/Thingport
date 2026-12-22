@@ -3500,7 +3500,7 @@
           "unchanged": "Inchangée",
           "encrypt": "Chiffrer avec un mot de passe",
           "encryptHelp": "Seule une personne ayant le mot de passe peut ouvrir les copies.",
-          "encryptWarning": "Sans le mot de passe, personne ne pourra les restaurer, pas même vous.",
+          "encryptWarning": "Sans le mot de passe, personne ne pourra les restaurer sur un autre serveur, pas même vous.",
           "password": "Mot de passe",
           "passwordHelp": "Au moins 8 caractères. Gardez-le ailleurs que sur ce serveur.",
           "show": "Afficher le mot de passe",

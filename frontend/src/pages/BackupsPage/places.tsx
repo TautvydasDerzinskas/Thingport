@@ -6,7 +6,15 @@ import Tooltip from "@mui/material/Tooltip";
 import CloudOutlinedIcon from "@mui/icons-material/CloudOutlined";
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import AddToDriveIcon from "@mui/icons-material/AddToDrive";
-import type { Backup, BackupPlace, DriveClient, PlaceFields, PlaceService } from "../../api/backups";
+import type {
+  backupsApi,
+  Backup,
+  BackupPlace,
+  BackupSettings,
+  DriveClient,
+  PlaceFields,
+  PlaceService,
+} from "../../api/backups";
 import { k } from "./parts";
 
 export const PLACE_SERVICES: PlaceService[] = ["aws", "r2", "b2", "other"];
@@ -82,6 +90,28 @@ export function enableDriveUrl(clientId: string, project: string | null): string
   const of = project ?? /^(\d+)-/.exec(clientId.trim())?.[1];
   if (of) url.searchParams.set("project", of);
   return url.toString();
+}
+
+/** Saves the settings between the switches: a place turned on deletes what's past the number kept at once, so it's to
+ *  know the new one, and one turned off mustn't go by it. Backups stop staying on the server last, as they need a place
+ *  that's on, and each that's on has to have them before they go from here. */
+export async function saveAround(
+  places: readonly BackupPlace[],
+  switched: Readonly<Record<string, boolean>>,
+  settings: BackupSettings,
+  {
+    switchPlace,
+    saveSettings,
+  }: Pick<typeof backupsApi, "saveSettings"> & {
+    switchPlace: (id: string, on: boolean) => Promise<unknown>;
+  },
+): Promise<BackupSettings> {
+  const turned = (on: boolean) => places.filter(({ id, enabled }) => switched[id] === on && enabled !== on);
+  for (const { id } of turned(false)) await switchPlace(id, false);
+  const later = turned(true).length > 0 && !settings.keep_here;
+  const saved = await saveSettings(later ? { ...settings, keep_here: true } : settings);
+  for (const { id } of turned(true)) await switchPlace(id, true);
+  return later ? saveSettings(settings) : saved;
 }
 
 /** Icons for where a backup is: this server, and each place that has it. */

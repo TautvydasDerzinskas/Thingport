@@ -3371,7 +3371,7 @@
           "unchanged": "Unchanged",
           "encrypt": "Encrypt with a password",
           "encryptHelp": "Only someone with the password can open the copies.",
-          "encryptWarning": "Without the password nobody can restore them, not even you.",
+          "encryptWarning": "Without the password they can't be restored on another server, not even by you.",
           "password": "Password",
           "passwordHelp": "At least 8 characters. Keep it somewhere other than this server.",
           "show": "Show the password",

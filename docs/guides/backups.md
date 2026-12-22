@@ -76,7 +76,7 @@ Keep the JSON file somewhere safe. **A new server finds your backups only when i
 project and account**, as Google shows an app only its own files.
 
 The backups are in a folder called **Thingport backups**, unless you give it another name. You may rename or move the
-folder in Drive. Don't change or delete what's in it: delete backups in Thingport instead. They count towards your
+folder in Drive: on a new server, enter its new name under **Folder**, or it won't be found. Don't change or delete what's in it: delete backups in Thingport instead. They count towards your
 Drive's room, 15 GB on a free account.
 
 **When Google signs Thingport out**, the page says so: click **Sign in again** and do step 4 once more. It happens when you
@@ -114,10 +114,11 @@ Then in Thingport:
    reads and deletes a small file to see that the keys can do all of that.
 
 The backups you have are copied first, then each new one once it's made, also the ones you make yourself. Only new and
-changed files are sent. A copy that's cut off, by a lost connection or a restart, goes on from what was sent. When
-copying fails, every admin gets a notification, the page says why, and Thingport tries again every half hour.
+changed files are sent. A copy that's cut off, by a lost connection or a restart, goes on from the files already sent; one cut
+off part-way is sent again. When copying fails, every admin gets a notification, the page says why, and Thingport tries again every half hour.
 
-Each place keeps as many automatic backups as you set under **Backups to keep**. Deleting a backup deletes it there too.
+Each place keeps as many automatic backups as you set under **Backups to keep**, or all of them while automatic backups
+are off. Deleting a backup deletes it there too.
 Turn a place off to stop copying to it, or **Disconnect** it from its ⋮ menu: the backups in it stay either way.
 
 The bucket's folder belongs to one Thingport instance at a time. When you connect one that another instance still uses,
@@ -130,8 +131,9 @@ This is for Google Drive too.
 It's off unless you turn it on, and it can only be chosen when a place is added. With it, files, their names and the
 database are encrypted before they leave the server, and only someone with the password can open them.
 
-**Without the password nobody can restore these backups, not even you.** Keep it in a password manager, not only on this
-server. The backups on the server itself aren't encrypted.
+**On another server, nobody can restore these backups without the password, not even you.** This server keeps the key
+while the place is connected, so it doesn't ask. Keep the password in a password manager, not only on this server. The
+backups on the server itself aren't encrypted.
 
 ## Keep no copy on the server
 
@@ -142,7 +144,8 @@ Is the server's disk too small for a second copy of the library? Once a place is
   room on the server for a moment.
 - The backups already on the server are deleted once every place that's on has them.
 - **Restore** and **Download** fetch the backup from its place.
-- A backup works when at least one place gets all of it. When none does, it fails and every admin gets a notification.
+- A backup works when at least one place gets all of it. When none does, it fails: every admin gets a
+  notification, or for one made by hand, whoever started it.
   The next one goes on from what was sent.
 
 The first backup sends the whole library, which can take hours. Other backups and restores wait until it's done. With no
@@ -192,8 +195,11 @@ checked, and nothing changes until you click **Restore**. Keep the page open whi
 On a new server, install Thingport, make the first account, and do the same. That account is replaced by the ones in
 the backup, so sign in with yours from then.
 
-Copied your backups to [Google Drive](#google-drive) or [an S3 bucket](#an-s3-bucket)? Connect it on the new server the same way, with its password if it
-has one. Its backups join the list, and **Restore** fetches what it needs from there. A restore keeps the places
+Copied your backups to [Google Drive](#google-drive) or [an S3 bucket](#an-s3-bucket)? Connect it on the new server the
+same way, with its password if it has one. Its backups join the list, and **Restore** fetches what it needs from there.
+Restore before you turn on automatic backups: from then, older automatic ones past **Backups to keep** are deleted from
+the place too. A restore also brings back the backup's own schedule and **Backups to keep**, so if you want to keep more
+of them than that, turn the place off under **Save to** first: you can still restore from it. A restore keeps the places
 connected at that moment, not the ones from the backup.
 
 Have the backups folder itself? Mount it at `/app/backups` instead, and its backups are in the list.

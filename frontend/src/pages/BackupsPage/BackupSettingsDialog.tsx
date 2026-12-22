@@ -23,7 +23,7 @@ import { useToast } from "../../components/ToastProvider";
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
 import AddPlaceDialog from "./AddPlaceDialog";
-import { placeName } from "./places";
+import { placeName, saveAround } from "./places";
 import SaveTo from "./SaveTo";
 import { errorText, k, localZone, requestCode, settingsToSave, weekdayName } from "./parts";
 
@@ -85,11 +85,7 @@ export default function BackupSettingsDialog({
     setSaving(true);
     setError(null);
     try {
-      for (const place of places) {
-        const on = switched[place.id] ?? place.enabled;
-        if (on !== place.enabled) await backupsApi.switchPlace(place.id, on);
-      }
-      onSaved(await backupsApi.saveSettings(toSave));
+      onSaved(await saveAround(places, switched, toSave, backupsApi));
       onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();

@@ -3371,7 +3371,7 @@
           "unchanged": "Unverändert",
           "encrypt": "Mit einem Passwort verschlüsseln",
           "encryptHelp": "Nur wer das Passwort kennt, kann die Kopien öffnen.",
-          "encryptWarning": "Ohne das Passwort kann sie niemand wiederherstellen, auch du nicht.",
+          "encryptWarning": "Ohne das Passwort lassen sie sich auf einem anderen Server nicht wiederherstellen, auch nicht von dir.",
           "password": "Passwort",
           "passwordHelp": "Mindestens 8 Zeichen. Bewahre es nicht auf diesem Server auf.",
           "show": "Passwort anzeigen",

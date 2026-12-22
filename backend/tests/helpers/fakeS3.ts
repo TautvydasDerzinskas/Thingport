@@ -45,8 +45,10 @@ export class FakeS3 {
   readonly files = new Map<string, Buffer>();
   readonly uploads = new Map<string, { name: string; parts: Map<number, Buffer> }>();
   readonly asked: Asked[] = [];
-  /** What's answered instead: a status and code, or "cut" for a connection broken half-way through the body. */
-  before: ((asked: Asked) => { status: number; code: string } | "cut" | "hang" | void) | null = null;
+  /** What's answered instead: a status and code, a text as if all went well, or "cut" for a connection broken half-way through the body. */
+  before:
+    | ((asked: Asked) => { status: number; code: string } | { text: string } | "cut" | "hang" | void | Promise<void>)
+    | null = null;
   region = REGION;
   /** Whether it closes the connection after each answer. */
   closing = false;
@@ -94,8 +96,9 @@ export class FakeS3 {
     if (refused) return void fail(403, refused);
     if (sha256(body) !== req.headers["x-amz-content-sha256"]) return void fail(400, "XAmzContentSHA256Mismatch");
     if (bucket !== BUCKET) return void fail(404, "NoSuchBucket");
-    const instead = this.before?.(asked);
+    const instead = await this.before?.(asked);
     if (instead === "hang") return;
+    if (instead && instead !== "cut" && "text" in instead) return void xml(instead.text);
     if (instead && instead !== "cut") return void fail(instead.status, instead.code);
 
     if (req.method === "GET" && query.has("list-type")) {

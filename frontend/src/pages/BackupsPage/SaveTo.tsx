@@ -156,13 +156,14 @@ export default function SaveTo({
             </Stack>
           }
           detail={
-            place.error ? (
-              <Box component="span" sx={{ color: "warning.main" }}>
-                {errorText(t, place.error.code)}
-              </Box>
-            ) : (
-              placeDetail(place)
-            )
+            <>
+              {placeDetail(place)}
+              {place.error && (
+                <Box component="span" sx={{ display: "block", color: "warning.main" }}>
+                  {errorText(t, place.error.code)}
+                </Box>
+              )}
+            </>
           }
         >
           <Tooltip title={t(k("places.actions"))}>
@@ -195,7 +196,10 @@ export default function SaveTo({
           <ListItemIcon>
             <RefreshIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>{t(k("places.copyNow"))}</ListItemText>
+          <ListItemText>
+            {/* Its row says another instance uses it, and what this does to that one. */}
+            {t(k(menu?.place.error?.code === "place_taken" ? "places.takeOver" : "places.copyNow"))}
+          </ListItemText>
         </MenuItem>
         <MenuItem onClick={act(onChange)}>
           <ListItemIcon>

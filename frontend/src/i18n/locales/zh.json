@@ -3244,7 +3244,7 @@
           "unchanged": "未更改",
           "encrypt": "使用密码加密",
           "encryptHelp": "只有知道密码的人才能打开这些副本。",
-          "encryptWarning": "没有密码，任何人都无法恢复，包括您自己。",
+          "encryptWarning": "没有密码，任何人都无法在其他服务器上恢复，包括您自己。",
           "password": "密码",
           "passwordHelp": "至少 8 个字符。请勿只保存在此服务器上。",
           "show": "显示密码",
