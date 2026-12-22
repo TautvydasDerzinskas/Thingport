@@ -583,5 +583,9 @@ describe("browser name", () => {
     expect(browserName(safari)).toBe("Safari on macOS");
     expect(browserName(chrome)).toBe("Chrome on macOS");
     expect(browserName(`${chrome} Edg/130.0.0.0`)).toBe("Edge on macOS");
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1";
+    expect(browserName(iphone)).toBe("Safari on iOS");
+    expect(browserName(iphone.replace("iPhone; CPU iPhone", "iPad; CPU"))).toBe("Safari on iPadOS");
   });
 });

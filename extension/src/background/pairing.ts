@@ -54,17 +54,21 @@ export function browserName(ua = navigator.userAgent): string {
             /Safari\//.test(ua)
             ? "Safari"
             : "Browser";
-  const os = /Mac OS X|Macintosh/.test(ua)
-    ? "macOS"
-    : /Windows/.test(ua)
-      ? "Windows"
-      : /CrOS/.test(ua)
-        ? "ChromeOS"
-        : /Android/.test(ua)
-          ? "Android"
-          : /Linux/.test(ua)
-            ? "Linux"
-            : null;
+  const os = /iPhone|iPod/.test(ua)
+    ? "iOS"
+    : /iPad/.test(ua)
+      ? "iPadOS"
+      : /Mac OS X|Macintosh/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /CrOS/.test(ua)
+            ? "ChromeOS"
+            : /Android/.test(ua)
+              ? "Android"
+              : /Linux/.test(ua)
+                ? "Linux"
+                : null;
   return os ? `${browser} on ${os}` : browser;
 }
 
