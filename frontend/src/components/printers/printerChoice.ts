@@ -57,3 +57,14 @@ export const RECORD_TEXT_MAX = 200;
 export function fitsRecordText(text: string): boolean {
   return text.trim().length <= RECORD_TEXT_MAX;
 }
+
+/** The longest tag and the most tags a print record keeps, as the server checks them. */
+export const RECORD_TAG_MAX = 100;
+export const RECORD_TAGS_MAX = 50;
+
+/** Why the server would refuse a record's `tags`, a too long tag first, or null when it takes them. */
+export function recordTagsProblem(tags: string[]): "tooLong" | "tooMany" | null {
+  if (tags.some((tag) => tag.length > RECORD_TAG_MAX)) return "tooLong";
+  if (tags.length > RECORD_TAGS_MAX) return "tooMany";
+  return null;
+}

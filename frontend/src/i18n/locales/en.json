@@ -8594,6 +8594,8 @@
       "recent": "Recent",
       "notes": "Notes",
       "addNotes": "Add notes",
+      "tags": "Tags",
+      "addTags": "Add tags",
       "empty": "No prints recorded yet.",
       "copyCount_one": "{{count}} copy",
       "copyCount_other": "{{count}} copies",
@@ -8616,6 +8618,7 @@
       "detailsFailed": "Could not open the print record. Find it in Print history.",
       "filamentChip": "{{name}}, colour {{color}}",
       "tooLong": "At most {{max}} characters.",
+      "tooManyTags": "At most {{max}} tags.",
       "clearPrinter": "Clear printer"
     }
   },

@@ -7,7 +7,10 @@ import {
   nextPrinterInput,
   preselectPrinter,
   printerOptions,
+  RECORD_TAG_MAX,
+  RECORD_TAGS_MAX,
   RECORD_TEXT_MAX,
+  recordTagsProblem,
 } from "./printerChoice";
 
 const summary = (id: string, brand: string, model: string): PrinterSummary => ({
@@ -79,6 +82,15 @@ it("fits a printer or filament name the server keeps, trimmed as it trims", () =
   expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX))).toBe(true);
   expect(fitsRecordText(` ${"x".repeat(RECORD_TEXT_MAX)} `)).toBe(true);
   expect(fitsRecordText("x".repeat(RECORD_TEXT_MAX + 1))).toBe(false);
+});
+
+it("finds the tags of a record the server refuses, by length first and then by count", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `tag ${i}`);
+  expect(recordTagsProblem([])).toBeNull();
+  expect(recordTagsProblem(["x".repeat(RECORD_TAG_MAX), ...many(RECORD_TAGS_MAX - 1)])).toBeNull();
+  expect(recordTagsProblem(["x".repeat(RECORD_TAG_MAX + 1)])).toBe("tooLong");
+  expect(recordTagsProblem(many(RECORD_TAGS_MAX + 1))).toBe("tooMany");
+  expect(recordTagsProblem(["x".repeat(RECORD_TAG_MAX + 1), ...many(RECORD_TAGS_MAX)])).toBe("tooLong");
 });
 
 it("keeps the spaces typed when the field is reset to the same name, and takes any other reset or typing", () => {

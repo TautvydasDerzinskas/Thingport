@@ -158,6 +158,32 @@ it("edits a record in place, its copies moving the count, and only its owner's",
   await request(app).delete(`/api/print/${id}/print-records/${record.id}`).set(auth());
 });
 
+it("tags each record on its own, normalized as a model's tags, and replaces them on an edit", async () => {
+  const untagged = await request(app).post(`/api/print/${id}/print-records`).set(auth()).send(input);
+  expect(untagged.status).toBe(201);
+  const tagged = await request(app)
+    .post(`/api/print/${id}/print-records`)
+    .set(auth())
+    .send({ ...input, quantity: 1, tags: ["  for:alice ", "gift", "GIFT", ""] });
+  expect(tagged.status).toBe(201);
+  const history = (await request(app).get(`/api/print/${id}/print-records`).set(auth())).body;
+  const byQuantity = new Map(history.map((record: { quantity: number }) => [record.quantity, record]));
+  expect(byQuantity.get(2)).toMatchObject({ tags: [] });
+  expect(byQuantity.get(1)).toMatchObject({ tags: ["For:alice", "Gift"] });
+  expect((await request(app).get(`/api/print/${id}`).set(auth())).body.tags).toEqual([]);
+
+  const recordId = (byQuantity.get(1) as { id: string }).id;
+  const edited = await request(app)
+    .put(`/api/print/${id}/print-records/${recordId}`)
+    .set(auth())
+    .send({ ...input, quantity: 1, tags: ["Repair"] });
+  expect(edited.status).toBe(200);
+  const after = (await request(app).get(`/api/print/${id}/print-records`).set(auth())).body;
+  expect(after.find((record: { id: string }) => record.id === recordId)).toMatchObject({ tags: ["Repair"] });
+
+  for (const record of after) await request(app).delete(`/api/print/${id}/print-records/${record.id}`).set(auth());
+});
+
 it("says where a new record is, and removes one whose edit is in flight by its edited copies", async () => {
   const saved = await request(app)
     .post(`/api/print/${id}/print-records`)
@@ -238,6 +264,9 @@ it("rejects impossible dates, invalid quantities and oversized metadata without 
     { printerId: "no-such-printer" },
     { filamentColor: "red" },
     { filamentColor: "#12345" },
+    { tags: "gift" },
+    { tags: ["x".repeat(101)] },
+    { tags: Array.from({ length: 51 }, (_, i) => `tag ${i}`) },
   ]) {
     expect(
       (
