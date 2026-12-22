@@ -3820,6 +3820,7 @@
         "errors": {
           "outside": "Nurodykite kelią aplanke {{root}}: seno egzemplioriaus failai skaitomi tik iš ten.",
           "busy": "Perkėlimas jau vyksta.",
+          "backing_up": "Kuriama atsarginė kopija. Pradėkite perkėlimą, kai ji bus baigta.",
           "storage_move": "Modelių failai perkeliami. Pradėkite perkėlimą, kai tai baigsis.",
           "settling": "Serveris dar tvarko perkėlimus, kurie vyko prieš jam persikraunant. Bandykite po minutės.",
           "plain_dump": "Tai paprasta SQL kopija. Padarykite ją pg_dump savuoju formatu: pg_dump -Fc.",

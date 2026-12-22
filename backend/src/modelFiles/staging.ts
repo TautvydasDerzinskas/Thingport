@@ -11,10 +11,11 @@ import { listFolder, makeFolder, removeTree } from "./storageFs";
 /** Storage's own folders, which hold no model's files: staging, Migrate's uploads and runs, and the backups while they
  *  have no folder of their own. */
 export const STAGING_FOLDER = ".staging";
+export const MIGRATE_FOLDER = ".migrate";
 export const BACKUPS_FOLDER = ".backups";
 /** Where a restore keeps its files until they take their places (services/backup/restoreFiles.ts). */
 export const RESTORE_FOLDER = ".restore";
-const INTERNAL = new Set([STAGING_FOLDER, ".migrate", BACKUPS_FOLDER, RESTORE_FOLDER]);
+const INTERNAL = new Set([STAGING_FOLDER, MIGRATE_FOLDER, BACKUPS_FOLDER, RESTORE_FOLDER]);
 
 export const STAGING = path.join(STORAGE, STAGING_FOLDER);
 

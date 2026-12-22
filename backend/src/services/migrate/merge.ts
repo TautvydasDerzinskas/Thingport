@@ -1,3 +1,4 @@
+import { MIGRATE_FOLDER } from "../../modelFiles/staging";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -35,7 +36,7 @@ import { bulkImport } from "../../modelFiles/lane";
 const log = createLogger("migrate");
 
 /** Where a run keeps the files it copied until they're filed, relative to storage. */
-export const MIGRATE_FOLDER = ".migrate";
+export { MIGRATE_FOLDER };
 
 export type MigrateOptions = {
   /** The old instance's people who come, by their ids there. */

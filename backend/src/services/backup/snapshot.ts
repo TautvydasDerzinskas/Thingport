@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ADAPTED_3MFS, STORAGE } from "../../config";
-import { isInternalPath } from "../../modelFiles/staging";
+import { prisma } from "../../db";
+import { isInternalPath, MIGRATE_FOLDER } from "../../modelFiles/staging";
 import { isMissingError, openStored } from "../../modelFiles/storageFs";
 import type { BackupFile, BackupStore } from "./store";
 
@@ -12,13 +13,25 @@ import type { BackupFile, BackupStore } from "./store";
 const CHUNK = 1 << 20;
 
 /** A file found in storage, by its path there with "/" between folders, and how it's known. */
-export type FoundFile = Pick<BackupFile, "path" | "size" | "mtimeNs" | "ino" | "ctimeNs">;
+export type FoundFile = Pick<BackupFile, "path" | "size" | "mtimeNs" | "dev" | "ino" | "ctimeNs">;
 
 export type Found = { files: FoundFile[]; unreadable: string[] };
 
+/** Migrate's run folders that models still have their files in: ones it couldn't file, until a storage move does. */
+export async function unfiledRuns(): Promise<string[]> {
+  const startsWith = `${MIGRATE_FOLDER}${path.sep}`;
+  const [models, plates, files] = await Promise.all([
+    prisma.print.findMany({ where: { assetsPath: { startsWith } }, select: { assetsPath: true } }),
+    prisma.plate.findMany({ where: { storagePath: { startsWith } }, select: { storagePath: true } }),
+    prisma.printFile.findMany({ where: { storagePath: { startsWith } }, select: { storagePath: true } }),
+  ]);
+  const paths = [...models.map((one) => one.assetsPath), ...[...plates, ...files].map((one) => one.storagePath)];
+  return [...new Set(paths.map((at) => at!.split(path.sep).slice(0, 2).join("/")))];
+}
+
 /** Every file of storage a backup holds: all but storage's own folders, the backups themselves, and the copies made
- *  for slicers, which are made again when asked for. Links are followed, as the files behind them are the library's. */
-export async function findFiles(root: string, signal: AbortSignal): Promise<Found> {
+ *  for slicers, which are made again when asked for. `unfiled` are Migrate's folders it does hold (unfiledRuns). Links are followed, as the files behind them are the library's. */
+export async function findFiles(root: string, signal: AbortSignal, unfiled: readonly string[] = []): Promise<Found> {
   const found: Found = { files: [], unreadable: [] };
   const backups = await fs.realpath(root).catch(() => path.resolve(root));
   const walk = async (dir: string, relative: string, above: readonly string[]): Promise<void> => {
@@ -37,7 +50,9 @@ export async function findFiles(root: string, signal: AbortSignal): Promise<Foun
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       const at = relative ? `${relative}/${entry.name}` : entry.name;
-      if (isInternalPath(at) || full === ADAPTED_3MFS) continue;
+      if (full === ADAPTED_3MFS) continue;
+      const kept = unfiled.some((run) => `${at}/`.startsWith(`${run}/`) || run.startsWith(`${at}/`));
+      if (isInternalPath(at) && !kept) continue;
       if (entry.isDirectory()) {
         await walk(full, at, [...above, real]);
         continue;
@@ -50,6 +65,7 @@ export async function findFiles(root: string, signal: AbortSignal): Promise<Foun
             path: at,
             size: Number(stat.size),
             mtimeNs: String(stat.mtimeNs),
+            dev: String(stat.dev),
             ino: String(stat.ino),
             ctimeNs: String(stat.ctimeNs),
           });
@@ -78,7 +94,7 @@ export class KnownFiles {
 
   add(file: BackupFile): void {
     this.byPath.set(file.path, file);
-    this.byInode.set(`${file.ino}:${file.size}:${file.mtimeNs}`, file);
+    this.byInode.set(inodeKey(file), file);
   }
 
   /** The SHA-256 of `file` as found, when it's known and its object is there. */
@@ -92,10 +108,13 @@ export class KnownFiles {
         same.ino === file.ino &&
         same.ctimeNs === file.ctimeNs;
       if (unchanged) known = same;
-    } else known = this.byInode.get(`${file.ino}:${file.size}:${file.mtimeNs}`);
+    } else known = this.byInode.get(inodeKey(file));
     return known && this.objects.get(known.sha256) === file.size ? known.sha256 : null;
   }
 }
+
+// With its disk: storage may span several through links, each counting inodes from its own start.
+const inodeKey = (file: FoundFile) => `${file.dev}:${file.ino}:${file.size}:${file.mtimeNs}`;
 
 const sourcePath = (relative: string) => path.join(STORAGE, ...relative.split("/"));
 
@@ -143,6 +162,7 @@ async function copyFile(
       size,
       sha256,
       mtimeNs: opened.mtimeNs,
+      dev: String(after.dev),
       ino: opened.ino,
       ctimeNs: opened.ctimeNs,
     };

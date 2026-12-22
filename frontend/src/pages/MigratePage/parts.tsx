@@ -32,6 +32,7 @@ export function SourceTile({ source = "thingport", size = 40 }: { source?: Migra
 const KNOWN_ERRORS = new Set([
   "busy",
   "storage_move",
+  "backing_up",
   "settling",
   "plain_dump",
   "not_a_dump",

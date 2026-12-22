@@ -3731,6 +3731,7 @@
         "errors": {
           "outside": "Indiquez un chemin dans {{root}} : les fichiers de l’ancienne instance ne sont lus que depuis cet endroit.",
           "busy": "Une migration est déjà en cours.",
+          "backing_up": "Une sauvegarde est en cours. Lancez la migration une fois qu'elle est finie.",
           "storage_move": "Les fichiers des modèles sont en cours de déplacement. Lancez la migration une fois que c’est fini.",
           "settling": "Le serveur règle encore les migrations qu’il menait avant de redémarrer. Réessayez dans une minute.",
           "plain_dump": "C’est un dump SQL brut. Faites-en un au format personnalisé de pg_dump : pg_dump -Fc.",

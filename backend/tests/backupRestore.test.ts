@@ -33,6 +33,8 @@ import { hasPgTools, oldInstance, pgEnv, RELEASE_1_0_0_MIGRATIONS } from "./migr
 // Storage of its own: a restore puts all of it back, and backs up what the suite's other files left there.
 vi.hoisted(() => {
   process.env.FILE_STORAGE += "-restore";
+  // Never a real one, which these would delete from: there's no such folder, so backups go in the storage above.
+  process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}/no-such-folder`;
 });
 
 const app = createApp();
@@ -70,7 +72,7 @@ async function restore(id: string, safety = false) {
 
 async function clear() {
   await settleDetached();
-  for (const folder of [path.join(STORAGE, ".backups"), RESTORES, FOLDER])
+  for (const folder of [path.join(STORAGE, ".backups"), path.join(STORAGE, ".migrate"), RESTORES, FOLDER])
     fs.rmSync(folder, { recursive: true, force: true });
   await prisma.setting.deleteMany({ where: { key: { in: ["backup_settings", "backup_state", RESTORED_KEY, "rt"] } } });
 }
@@ -136,7 +138,9 @@ describe("reading a dump's rows", () => {
 
 describe("paths in a backup", () => {
   it("are storage's own only", () => {
-    expect(isStoragePath("u-1/Cats/a..b/x.stl")).toBe(true);
+    // Migrate's folder of a run holds models it couldn't file; its uploads are no model's.
+    for (const good of ["u-1/Cats/a..b/x.stl", ".migrate/run/x.stl"]) expect(isStoragePath(good)).toBe(true);
+    for (const bad of [".migrate/uploads/x", ".migrate/x", ".migrate/../x"]) expect(isStoragePath(bad)).toBe(false);
     for (const bad of ["../x", "a/../../x", "/etc/passwd", "a//b", "", ".backups/x", ".restore/x", "a\\..\\b", "a\0"])
       expect(isStoragePath(bad)).toBe(false);
   });
@@ -191,6 +195,16 @@ describe.skipIf(!hasPgTools)("restoring", () => {
     write("edited.stl", "before");
     write("deleted/part.stl", "deleted");
     await prisma.setting.create({ data: { key: "rt", value: { text: "a\tb\\.\n\\N ž" } } });
+    // Migrated models that weren't filed: one in the backup, one since.
+    const unfiled = async (run: string) => {
+      const storagePath = path.join(".migrate", run, "part.stl");
+      fs.mkdirSync(path.dirname(path.join(STORAGE, storagePath)), { recursive: true });
+      fs.writeFileSync(path.join(STORAGE, storagePath), run);
+      const plates = { create: { position: 0, filename: "part.stl", mime: "model/stl", storagePath } };
+      await prisma.print.create({ data: { userId: admin.id, name: run, nameNormalized: run, plates } });
+      return path.join(STORAGE, storagePath);
+    };
+    const then = await unfiled("rt-then");
     const plates = await prisma.plate.count();
     const { id } = await backUp();
     const { ino } = fs.statSync(path.join(FOLDER, "kept.stl"));
@@ -198,6 +212,8 @@ describe.skipIf(!hasPgTools)("restoring", () => {
     write("edited.stl", "after!");
     fs.rmSync(path.join(FOLDER, "deleted"), { recursive: true });
     write("new/part.stl", "new");
+    fs.rmSync(then);
+    const since = await unfiled("rt-since");
     await prisma.setting.update({ where: { key: "rt" }, data: { value: "changed" } });
     await prisma.category.create({ data: { name: "Made since", userId: admin.id } });
 
@@ -210,6 +226,7 @@ describe.skipIf(!hasPgTools)("restoring", () => {
 
     expect([read("kept.stl"), read("edited.stl"), read("deleted/part.stl")]).toEqual(["kept", "before", "deleted"]);
     expect(there("new")).toBe(false);
+    expect([fs.readFileSync(then, "utf8"), fs.existsSync(since)]).toEqual(["rt-then", false]);
     // What was right already wasn't touched.
     expect(fs.statSync(path.join(FOLDER, "kept.stl")).ino).toBe(ino);
     expect((await prisma.setting.findUnique({ where: { key: "rt" } }))!.value).toEqual({ text: "a\tb\\.\n\\N ž" });

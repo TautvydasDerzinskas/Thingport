@@ -35,7 +35,11 @@ fi
 
 # Likewise the optional folder backups are kept in.
 if [ -d /app/backups ]; then
-  chown "$PUID":"$PGID" /app/backups 2> /dev/null || true
+  if [ "$CHOWN_MODE" = "recursive" ]; then
+    chown -R "$PUID":"$PGID" /app/backups 2> /dev/null || true
+  else
+    chown "$PUID":"$PGID" /app/backups 2> /dev/null || true
+  fi
 fi
 
 if [ "${THINGPORT_SETUP:-}" = single ]; then

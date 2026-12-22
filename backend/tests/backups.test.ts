@@ -6,15 +6,17 @@ import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { STORAGE } from "../src/config";
+import { BACKUP_DIR, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { pauseTurns, settleDetached, withModel } from "../src/modelFiles/lane";
 import { backupBusy, beginBackup, stopBackup } from "../src/services/backup/busy";
 import { holdBackup, openStore, startBackup } from "../src/services/backup/runs";
 import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backup/schedule";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
-import { type BackupInfo, BackupStore } from "../src/services/backup/store";
+import { KnownFiles } from "../src/services/backup/snapshot";
+import { type BackupInfo, backupRoot, BackupStore } from "../src/services/backup/store";
 import { holdMigrationBusy } from "../src/services/migrate/busy";
+import { prepareFromDump } from "../src/services/migrate/runs";
 import { TAR_END, tarHeader, tarPadding, tarSize } from "../src/utils/tarWriter";
 import { faults } from "./harness";
 import { hasPgTools } from "./migrateFixture";
@@ -23,6 +25,8 @@ import { hasPgTools } from "./migrateFixture";
 // before anything loads config.ts, which reads it once.
 vi.hoisted(() => {
   process.env.FILE_STORAGE += "-backups";
+  // Never a real one, which pruning would delete from: there's no such folder, so they go in the storage above.
+  process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}/no-such-folder`;
 });
 
 // Backups (src/services/backup): what one holds, that the next takes only what changed, and that the database and the
@@ -286,6 +290,40 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     expect((await entryOf(await openStore(), made.id, "bad.stl"))!.sha256).toBe(sha("bad sector"));
   });
 
+  it("holds the files of a migrated model that wasn't filed, and nothing else of Migrate's", async () => {
+    const at = (run: string) => path.join(STORAGE, ".migrate", run, "part.stl");
+    for (const run of ["unfiled", "other"]) {
+      fs.mkdirSync(path.dirname(at(run)), { recursive: true });
+      fs.writeFileSync(at(run), run);
+    }
+    const storagePath = path.join(".migrate", "unfiled", "part.stl");
+    const { id } = await prisma.print.create({
+      data: {
+        userId: admin.id,
+        name: "Unfiled",
+        nameNormalized: "unfiled",
+        plates: { create: { filename: "part.stl", position: 0, mime: "model/stl", size: 7, storagePath } },
+      },
+    });
+    try {
+      const made = await backUp();
+      const { files } = (await (await openStore()).manifest(made.id))!;
+      expect(files.map((file) => file.path).filter((name) => name.startsWith(".migrate"))).toEqual([
+        ".migrate/unfiled/part.stl",
+      ]);
+    } finally {
+      await prisma.print.delete({ where: { id } });
+      fs.rmSync(path.join(STORAGE, ".migrate"), { recursive: true, force: true });
+    }
+  });
+
+  it("tells a file of another disk from one with the same inode", () => {
+    const file = { path: "a", size: 1, mtimeNs: "5", dev: "1", ino: "9", ctimeNs: "5", sha256: sha("x") };
+    const known = new KnownFiles([file], new Map([[file.sha256, 1]]));
+    expect(known.sha256({ ...file, path: "renamed" })).toBe(file.sha256);
+    expect(known.sha256({ ...file, path: "elsewhere", dev: "2" })).toBeNull();
+  });
+
   it("deletes a backup with only the files no other holds", async () => {
     write("kept.stl", "kept");
     write("gone.stl", "gone");
@@ -349,6 +387,30 @@ describe.skipIf(!hasPgTools)("making backups", () => {
       expect(body.code).toBe("migrating");
     } finally {
       release();
+    }
+  });
+
+  it("keeps a migration from starting while it runs", async () => {
+    const mine = beginBackup()!;
+    try {
+      const given = { file: "old.dump", name: "old.dump", uploaded: false, folder: "old" };
+      await expect(prepareFromDump(admin.id, given)).rejects.toMatchObject({ status: 409, code: "backing_up" });
+    } finally {
+      mine.done();
+    }
+  });
+
+  it("keeps backups in the folder mounted for them, unless that's the storage folder itself", async () => {
+    const inside = { path: path.join(STORAGE, ".backups"), mounted: false };
+    expect(await backupRoot()).toEqual(inside);
+    try {
+      fs.symlinkSync(STORAGE, BACKUP_DIR);
+      expect(await backupRoot()).toEqual(inside);
+      fs.rmSync(BACKUP_DIR);
+      fs.mkdirSync(BACKUP_DIR);
+      expect(await backupRoot()).toEqual({ path: BACKUP_DIR, mounted: true });
+    } finally {
+      fs.rmSync(BACKUP_DIR, { recursive: true, force: true });
     }
   });
 

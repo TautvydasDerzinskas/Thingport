@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { ADAPTED_3MFS, STORAGE } from "../../config";
-import { isInternalPath, RESTORE_FOLDER } from "../../modelFiles/staging";
+import { isInternalPath, MIGRATE_FOLDER, RESTORE_FOLDER } from "../../modelFiles/staging";
 import {
   entryState,
   isMissingError,
@@ -17,7 +17,7 @@ import {
   syncEntry,
 } from "../../modelFiles/storageFs";
 import { BackupError } from "./errors";
-import { findFiles, type FoundFile } from "./snapshot";
+import { findFiles, type FoundFile, unfiledRuns } from "./snapshot";
 import { type BackupFile, type BackupManifest, type BackupStore, freeBytes, SPARE_BYTES } from "./store";
 
 // Puts the storage folder back as a backup has it. Every file that differs is copied next to storage first, while
@@ -38,13 +38,19 @@ const planSchema = z.object({
 });
 export type RestorePlan = z.infer<typeof planSchema>;
 
+/** The run folder of Migrate's a path is in, which holds the files of models it couldn't file (unfiledRuns). */
+function migrateRun(relative: string): string | null {
+  const [top, run, ...rest] = relative.split("/");
+  return top === MIGRATE_FOLDER && run && run !== "uploads" && rest.length ? `${top}/${run}` : null;
+}
+
 /** Whether a path a backup names is one of storage's: a backup may be a file somebody was handed. */
 export function isStoragePath(relative: string): boolean {
   return (
     !relative.includes("\0") &&
     !relative.includes("\\") &&
     relative.split("/").every((part) => part !== "" && part !== "." && part !== "..") &&
-    !isInternalPath(relative)
+    (!isInternalPath(relative) || migrateRun(relative) !== null)
   );
 }
 
@@ -80,7 +86,7 @@ async function copyObject(store: BackupStore, file: BackupFile, to: string, sign
   await syncEntry(to);
 }
 
-const stamp = (file: FoundFile) => `${file.size}:${file.mtimeNs}:${file.ino}:${file.ctimeNs}`;
+const stamp = (file: FoundFile) => `${file.size}:${file.mtimeNs}:${file.dev}:${file.ino}:${file.ctimeNs}`;
 
 /** A restore's files, being made ready. `prepare` may be run again: it copies only what changed since. */
 export class RestoreStaging {
@@ -103,7 +109,10 @@ export class RestoreStaging {
   async prepare(signal: AbortSignal, each: (size: number) => void = () => undefined): Promise<void> {
     await fs.mkdir(path.join(this.folder, "new"), { recursive: true, mode: 0o700 });
     await fs.mkdir(path.join(this.folder, "old"), { recursive: true, mode: 0o700 });
-    const { files } = await findFiles(this.store.root, signal);
+    // The backup's, and the ones now here, whose models go.
+    const named = this.manifest.files.flatMap((file) => migrateRun(file.path) ?? []);
+    const runs = [...new Set([...named, ...(await unfiledRuns())])];
+    const { files } = await findFiles(this.store.root, signal, runs);
     const here = new Map(files.map((file) => [file.path, file]));
     const steps: (RestorePlan["steps"][number] & { from?: number })[] = [];
     const wanted: { step: (typeof steps)[number]; file: BackupFile }[] = [];
