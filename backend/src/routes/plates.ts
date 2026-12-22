@@ -21,15 +21,17 @@ import {
   renamePlate,
   renamePlates,
   reorderPlates,
-  resolvePlateFilePath,
   type NewPlateInput,
 } from "../services/printCreation";
-import { sendPlatePreview, sendPlateRender, sendPlateThumb } from "../services/sendModelPictures";
+import {
+  sendBuildPlatePicture,
+  sendPlatePreview,
+  sendPlateRender,
+  sendPlateThumb,
+} from "../services/sendModelPictures";
 import { addGeneratedPreviewImageIfNone, saveGeneratedPlateThumbnail } from "../services/previewImageService";
 import { printOutById } from "../services/printLoader";
 import { readablePrintWhere } from "../services/socialService";
-import { isProfileProject, plateThumbEntry } from "../services/printProfileFile";
-import { readZipEntry } from "../utils/zipReader";
 
 const router = Router();
 router.use(requireAuth);
@@ -235,30 +237,9 @@ router.get(
   asyncHandler(async (req, res) => sendPlateThumb(req, res, await readablePrintWhere(req.userId!))),
 );
 
-const PLATE_PICTURE_LIMIT = 8 * 1024 * 1024;
-
-// A build plate's own picture out of a print profile's 3MF, read from the file each time rather than kept: the file
-// already holds it, and it changes with the file.
 router.get(
   "/plate/:plateId/profile-plate/:index.png",
-  asyncHandler(async (req, res) => {
-    const index = Number(req.params.index);
-    if (!Number.isSafeInteger(index) || index < 0 || index > 9999) throw new HttpError(404, "Not found");
-    const plate = await prisma.plate.findFirst({
-      where: { id: req.params.plateId, print: await readablePrintWhere(req.userId!) },
-    });
-    if (!plate || !isProfileProject(plate.filename)) throw new HttpError(404, "Not found");
-    const filePath = resolvePlateFilePath(plate);
-    const png = filePath
-      ? ((await readZipEntry(filePath, plateThumbEntry(index), PLATE_PICTURE_LIMIT).catch(() => null)) ??
-        (await readZipEntry(filePath, `Metadata/top_${index}.png`, PLATE_PICTURE_LIMIT).catch(() => null)))
-      : null;
-    if (!png) throw new HttpError(404, "Not found");
-    res.setHeader("Content-Type", "image/png");
-    // Versioned URLs change with the plate; the bare one is asked for again.
-    res.setHeader("Cache-Control", req.query.v ? "private, max-age=31536000, immutable" : "private, no-cache");
-    res.send(png);
-  }),
+  asyncHandler(async (req, res) => sendBuildPlatePicture(req, res, await readablePrintWhere(req.userId!))),
 );
 
 router.get(

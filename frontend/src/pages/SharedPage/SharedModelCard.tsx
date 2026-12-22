@@ -61,13 +61,12 @@ export default function SharedModelCard({ token, shared }: { token: string; shar
   ];
   const only = files.length === 1 ? files[0] : null;
   const size = formatFileSize(model.total_size);
+  // The first one there's a 3D preview of: not always the first, as a 3MF may have none on a link for viewing.
+  const drawable = model.plates.find((plate) => plateCaps(plate).preview3d);
 
   return (
     <>
-      <SharedPictures
-        model={model}
-        onPreview={model.plates.some((plate) => plateCaps(plate).preview3d) ? () => setPreviewing(true) : undefined}
-      />
+      <SharedPictures model={model} onPreview={drawable ? () => setPreviewing(true) : undefined} />
       <Stack spacing={2} sx={{ p: { xs: 2, sm: 3 } }}>
         <Box>
           <Typography
@@ -181,7 +180,7 @@ export default function SharedModelCard({ token, shared }: { token: string; shar
             </Box>
           }
         >
-          <Model3DPreviewModal print={model} onClose={() => setPreviewing(false)} />
+          <Model3DPreviewModal print={model} initialPlateId={drawable?.id} onClose={() => setPreviewing(false)} />
         </React.Suspense>
       )}
     </>

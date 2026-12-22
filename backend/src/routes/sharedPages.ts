@@ -7,6 +7,7 @@ import { resolvePlateFilePath } from "../services/printCreation";
 import { managedPrintFilePath, printFileStillNames } from "../services/printFileService";
 import { plateStillNames } from "../services/printService";
 import {
+  sendBuildPlatePicture,
   sendDescriptionImage,
   sendPlatePreview,
   sendPlateRender,
@@ -56,6 +57,7 @@ router.get("/:token/preview-image/:id/thumb.jpg", picture(sendPreviewImageThumb)
 router.get("/:token/description-image/:id", picture(sendDescriptionImage));
 router.get("/:token/plate/:plateId/thumb.jpg", picture(sendPlateThumb));
 router.get("/:token/plate/:plateId/render.png", picture(sendPlateRender));
+router.get("/:token/plate/:plateId/profile-plate/:index.png", picture(sendBuildPlatePicture));
 router.get(
   "/:token/plate/:plateId/preview.glb",
   withLink(async (req, res, link) => {

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { profileProject } from "./helpers/profileProject";
 import { setPreviewMode, setShareLinkSettings } from "../src/services/settingsService";
 import {
   forgetShareLinkUse,
@@ -143,6 +144,20 @@ describe("opening a share link", () => {
     const zip = await visit(`${pathOf(link)}/download.zip`);
     expect(zip.status).toBe(200);
     expect(zip.headers["content-disposition"]).toContain(".zip");
+  });
+
+  it("shows the build plates' pictures of its own 3MF, for viewing too", async () => {
+    const file = await profileProject(fs.mkdtempSync(path.join(os.tmpdir(), "thingport-links-")), "clips.3mf");
+    const res = await request(app).post("/api/upload").set(auth(alex)).attach("files", file);
+    const model = res.body.prints[0];
+    const { link } = (await make(model.id)).body;
+    await change(link.id, { allow_download: false });
+    const picture = `/plate/${model.plates[0].id}/profile-plate`;
+    const shown = await visit(`${pathOf(link)}${picture}/1.png`);
+    expect([shown.status, shown.headers["content-type"]]).toEqual([200, "image/png"]);
+    expect((await visit(`${pathOf(link)}${picture}/99.png`)).status).toBe(404);
+    const other = (await make(stand)).body.link;
+    expect((await visit(`${pathOf(other)}${picture}/1.png`)).status).toBe(404);
   });
 
   it("keeps the zip and the files beside the plates back when it's view only", async () => {

@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { HttpError } from "../utils/fileUtils";
+import { readZipEntry } from "../utils/zipReader";
 import { buildPlatePreview, getBuildPlateManifest } from "./buildPlatePreviewCache";
 import { descriptionImagePath } from "./descriptionImageService";
 import {
@@ -16,7 +17,7 @@ import {
 } from "./modelPreviewCache";
 import { galleryCardPicture, generateCardRender, previewImagePath } from "./previewImageService";
 import { resolvePlateFilePath } from "./printCreation";
-import { isProfileProject } from "./printProfileFile";
+import { isProfileProject, plateThumbEntry } from "./printProfileFile";
 import { plateThumbPath } from "./printService";
 import { getPreviewMode, getSimplifyPreviews } from "./settingsService";
 
@@ -34,6 +35,27 @@ export async function sendPlateThumb(req: Request, res: Response, scope: Prisma.
   res.setHeader("Content-Type", "image/jpeg");
   res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
   res.sendFile(path.resolve(thumbPath));
+}
+
+const PLATE_PICTURE_LIMIT = 8 * 1024 * 1024;
+
+/** A build plate's own picture out of a print profile's 3MF, read from the file each time rather than kept: the file
+ *  already holds it, and it changes with the file. */
+export async function sendBuildPlatePicture(req: Request, res: Response, scope: Prisma.PrintWhereInput): Promise<void> {
+  const index = Number(req.params.index);
+  if (!Number.isSafeInteger(index) || index < 0 || index > 9999) throw new HttpError(404, "Not found");
+  const plate = await prisma.plate.findFirst({ where: { id: req.params.plateId, print: scope } });
+  if (!plate || !isProfileProject(plate.filename)) throw new HttpError(404, "Not found");
+  const filePath = resolvePlateFilePath(plate);
+  const png = filePath
+    ? ((await readZipEntry(filePath, plateThumbEntry(index), PLATE_PICTURE_LIMIT).catch(() => null)) ??
+      (await readZipEntry(filePath, `Metadata/top_${index}.png`, PLATE_PICTURE_LIMIT).catch(() => null)))
+    : null;
+  if (!png) throw new HttpError(404, "Not found");
+  res.setHeader("Content-Type", "image/png");
+  // Versioned URLs change with the plate; the bare one is asked for again.
+  res.setHeader("Cache-Control", req.query.v ? "private, max-age=31536000, immutable" : "private, no-cache");
+  res.send(png);
 }
 
 export async function sendPlatePreview(req: Request, res: Response, scope: Prisma.PrintWhereInput): Promise<void> {
