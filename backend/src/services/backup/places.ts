@@ -70,8 +70,8 @@ export type BackupPlace = {
   unsettled: boolean;
 };
 
-export async function readPlaces(): Promise<BackupPlace[]> {
-  const row = await prisma.setting.findUnique({ where: { key: PLACES_KEY } });
+export async function readPlaces(db: Pick<typeof prisma, "setting"> = prisma): Promise<BackupPlace[]> {
+  const row = await db.setting.findUnique({ where: { key: PLACES_KEY } });
   return ((row?.value as { places?: BackupPlace[] } | undefined)?.places ?? []) as BackupPlace[];
 }
 
@@ -79,14 +79,20 @@ export async function readPlaces(): Promise<BackupPlace[]> {
 let last: Promise<unknown> = Promise.resolve();
 
 export function changePlaces(change: (places: BackupPlace[]) => BackupPlace[]): Promise<void> {
-  const mine = last.then(async () => {
-    const value = { places: change(await readPlaces()) };
-    await prisma.setting.upsert({
-      where: { key: PLACES_KEY },
-      create: { key: PLACES_KEY, value },
-      update: { value },
-    });
-  });
+  // In a transaction, so both are of one database: an admin may switch to another in between.
+  const mine = last.then(() =>
+    prisma.$transaction(
+      async (db) => {
+        const value = { places: change(await readPlaces(db)) };
+        await db.setting.upsert({
+          where: { key: PLACES_KEY },
+          create: { key: PLACES_KEY, value },
+          update: { value },
+        });
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    ),
+  );
   last = mine.catch(() => undefined);
   return mine;
 }

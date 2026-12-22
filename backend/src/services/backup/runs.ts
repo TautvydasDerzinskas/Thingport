@@ -263,8 +263,7 @@ export async function deleteBackup(id: string, adminId: string): Promise<void> {
     const store = await openStore();
     if (isHeld(id)) throw new HttpError(409, "It's being downloaded. Delete it once that's done.", "in_use");
     const here = (await store.list()).some((backup) => backup.id === id);
-    const there = await removeFromPlaces(id);
-    if (!here && !there) throw new HttpError(404, "No such backup");
+    if (!(await removeFromPlaces(id, here))) throw new HttpError(404, "No such backup");
     if (here) {
       await store.remove(id);
       await store.collect();

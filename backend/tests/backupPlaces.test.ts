@@ -1,18 +1,19 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
-import { prisma } from "../src/db";
+import { prisma, setActiveClient } from "../src/db";
 import { reopenLanesForTest, settleDetached } from "../src/modelFiles/lane";
 import { closeBackups, holdBackup, reopenBackupsForTest } from "../src/services/backup/busy";
 import { copyNow, copyProgress, placeWork, startCopies } from "../src/services/backup/copies";
 import { newKey, Sealer, sealedSize, unlockKey } from "../src/services/backup/crypt";
 import { reopenGateForTest } from "../src/services/backup/gate";
 import { bytes, readAll } from "../src/services/backup/place";
-import { changePlaces, PLACES_KEY, readPlaces } from "../src/services/backup/places";
+import { changePlace, changePlaces, PLACES_KEY, readPlaces } from "../src/services/backup/places";
 import { restoreEnd, startRestore } from "../src/services/backup/restore";
 import { openStore, startBackup } from "../src/services/backup/runs";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState, saveBackupSettings } from "../src/services/backup/settings";
@@ -170,6 +171,14 @@ describe("a bucket", () => {
     expect([...s3.uploads.keys()]).toEqual(["others"]);
   });
 
+  it("stops clearing them once it's told to", async () => {
+    for (const id of ["one", "two"]) s3.uploads.set(id, { name: `a/b/${id}`, parts: new Map() });
+    const stop = new AbortController();
+    s3.before = ({ method }) => void (method === "DELETE" && stop.abort());
+    await expect(open().tidy(stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect([...s3.uploads.keys()]).toEqual(["two"]);
+  });
+
   it.each([
     [{ secretKey: "wrong" }, "place_denied"],
     [{ accessKey: "wrong" }, "place_denied"],
@@ -319,6 +328,36 @@ describe("connecting a place", () => {
     expect(await readPlaces()).toEqual([]);
     expect(s3.names()).toEqual(["thingport/place.json"]);
     await connect().expect(201);
+  });
+});
+
+describe("the places kept", () => {
+  it("aren't written to a database switched to while they're changed", async () => {
+    await connect().expect(201);
+    await settleDetached();
+    const upsert = vi.fn<() => void>();
+    const other = { $use: () => undefined, $disconnect: async () => undefined, setting: { upsert } };
+    try {
+      await changePlaces((places) => {
+        setActiveClient(other as unknown as PrismaClient, "postgresql://other");
+        return places;
+      }).catch(() => undefined);
+    } finally {
+      setActiveClient(new PrismaClient(), process.env.DATABASE_URL!);
+    }
+    expect(upsert).not.toHaveBeenCalled();
+    expect(await readPlaces()).toHaveLength(1);
+  });
+
+  it("are cleared of what a copy cut off left there, with nothing else to do", async () => {
+    await connect().expect(201);
+    await settleDetached();
+    await changePlaces(() => []);
+    s3.files.set(`thingport/packs/${"0".repeat(32)}`, Buffer.from("left"));
+    await connect({ take_over: true }).expect(201);
+    await settleDetached();
+    expect(s3.names()).toEqual(["thingport/owner.json", "thingport/place.json"]);
+    expect((await place()).unsettled).toBe(false);
   });
 });
 
@@ -498,6 +537,30 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect(s3.names()).toEqual(["thingport/owner.json", "thingport/place.json"]);
     await remove(third.id).expect(404);
   }, 90_000);
+
+  it("deletes one a place has without this server knowing, its last answer lost", async () => {
+    write("part.stl", "part");
+    const { body } = await connect().expect(201);
+    const made = await backUp();
+    await changePlace(body.id, () => ({ backups: [], unsettled: true }));
+    await request(app).delete(`/api/admin/backups/${made.id}`).set(auth()).expect(204);
+    await settleDetached();
+    expect(infos()).toEqual([]);
+    expect(await place()).toMatchObject({ backups: [], removing: [] });
+  }, 60_000);
+
+  it("reads a backup from another place when one's copy can't be read, and offers no download of half of one", async () => {
+    write("part.stl", "original");
+    await connect().expect(201);
+    await connect({ folder: "second" }).expect(201);
+    const { id } = await backUp();
+    removeHere();
+    const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
+    s3.files.set(`thingport/sets/${id}/manifest.json.gz`, Buffer.from("not a manifest"));
+    await download().expect(200);
+    s3.files.delete(`second/sets/${id}/database.dump`);
+    expect((await download().expect(409)).body.code).toBe("damaged");
+  }, 60_000);
 
   it("keeps as many automatic ones there as here", async () => {
     await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
