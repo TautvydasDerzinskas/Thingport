@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>Thingport</Name>
+  <Repository>ghcr.io/thingport/thingport:1.10.1</Repository>
+  <Registry>https://github.com/Thingport/Thingport/pkgs/container/thingport</Registry>
+  <DefaultTagDescription>This exact version. It stays until you change the tag yourself.</DefaultTagDescription>
+  <Branch>
+    <Tag>1</Tag>
+    <TagDescription>The newest 1.x version. Unraid offers each update.</TagDescription>
+  </Branch>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Thingport/Thingport/issues</Support>
+  <Project>https://github.com/Thingport/Thingport</Project>
+  <Overview>Thingport is a self-hosted library for your 3D print models. It imports models from MakerWorld, Printables, Thingiverse, MyMiniFactory and more, keeps its own copies, and keeps your collections in sync.
+
+One container is all it needs. It runs its own database and makes its own sign-in secret, both kept in /app/data, so there is nothing else to set up. Back up both appdata folders. The first account you register becomes the admin.
+
+FlareSolverr is optional: it gets imports past Cloudflare checks on some model sites. Install FlareSolverr from Community Applications, then enter http://YOUR-SERVER-IP:8191/v1 in Thingport under Administration, Connections, FlareSolverr. Use the server's IP address, as container names don't resolve on Unraid's default bridge network.
+
+Already running Thingport as a Compose stack? Stay on it. This app starts with a new, empty database and would not show your existing library.</Overview>
+  <Category>Productivity: Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/unraid/icon.png</Icon>
+  <ExtraParams>--restart=unless-stopped --stop-timeout=30</ExtraParams>
+  <Config Name="Web port" Target="8080" Default="8580" Mode="tcp" Description="The port you open Thingport on." Type="Port" Display="always" Required="true" Mask="false">8580</Config>
+  <Config Name="Data" Target="/app/data" Default="/mnt/user/appdata/thingport/data" Mode="rw" Description="Thingport's database and sign-in secret. Back this up together with Storage." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/thingport/data</Config>
+  <Config Name="Storage" Target="/app/storage" Default="/mnt/user/appdata/thingport/storage" Mode="rw" Description="Your models and their pictures. This grows with your library." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/thingport/storage</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="The user that owns the appdata folders. 99 is Unraid's nobody." Type="Variable" Display="always" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="The group that owns the appdata folders. 100 is Unraid's users." Type="Variable" Display="always" Required="true" Mask="false">100</Config>
+  <Config Name="Public URL" Target="PUBLIC_URL" Default="" Mode="" Description="Optional. The address people open Thingport on, e.g. http://192.168.1.20:8580 or https://things.example.com. Read on the first run only; after that, change it in Administration." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP host" Target="SMTP_HOST" Default="" Mode="" Description="Optional. The mail server Thingport sends email through. The SMTP settings here apply until an admin saves mail settings in Administration." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP port" Target="SMTP_PORT" Default="587" Mode="" Description="Optional. The mail server's port, usually 587, or 465 with SMTP secure on. Applies until an admin saves mail settings." Type="Variable" Display="advanced" Required="false" Mask="false">587</Config>
+  <Config Name="SMTP secure" Target="SMTP_SECURE" Default="false" Mode="" Description="Optional. true for a mail server that uses TLS from the start (port 465), otherwise false. Applies until an admin saves mail settings." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="SMTP user" Target="SMTP_USER" Default="" Mode="" Description="Optional. The mail server's user name. Applies until an admin saves mail settings." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="SMTP password" Target="SMTP_PASS" Default="" Mode="" Description="Optional. The mail server's password. Applies until an admin saves mail settings." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="SMTP from" Target="SMTP_FROM" Default="" Mode="" Description="Optional. The sender's address, e.g. thingport@example.com. Applies until an admin saves mail settings." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+</Container>

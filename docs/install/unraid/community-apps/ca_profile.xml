@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>We make Thingport, a self-hosted library for 3D print models, and maintain its Unraid template ourselves.</Profile>
+  <Icon>https://raw.githubusercontent.com/Thingport/Thingport/main/docs/install/unraid/icon.png</Icon>
+  <WebPage>https://thingport.net</WebPage>
+</CommunityApplications>
