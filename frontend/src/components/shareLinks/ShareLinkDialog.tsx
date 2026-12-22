@@ -222,8 +222,8 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
                   readOnly
                   value={shareLinkAddress(link)}
                   onFocus={(event) => event.target.select()}
-                  // Copied by hand counts too.
-                  onCopy={keep}
+                  // Copied by hand counts too. Neither way while a setting saves: the link may still allow more than shown.
+                  onCopy={(event) => (saving ? event.preventDefault() : keep())}
                   inputProps={{ "aria-label": t("models:shareLinks.address") }}
                   sx={{ px: 1.5, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.8rem" }}
                 />
@@ -233,7 +233,7 @@ export default function ShareLinkDialog({ printId, title, onClose, onChanged, on
               <Button
                 variant="contained"
                 disableElevation
-                disabled={!link}
+                disabled={!link || saving}
                 onClick={() => void copy()}
                 startIcon={copied ? <CheckIcon /> : <ContentCopyIcon />}
                 sx={{ borderRadius: 0, flexShrink: 0, minWidth: 120 }}
