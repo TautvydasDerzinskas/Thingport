@@ -201,7 +201,21 @@ export async function walkTar(
     tooLarge = () => new TarFormatError("The archive unpacks to too much"),
   }: { maxBytes?: number; tooLarge?: () => Error } = {},
 ): Promise<void> {
-  const opened = await openTar(filePath);
+  await walkOpened(await openTar(filePath), onEntry, unpackLimit, tooLarge);
+}
+
+/** walkTar for an archive that's still coming, uncompressed: each entry is handed over as soon as it's here. */
+export async function walkTarStream(stream: Readable, onEntry: Parameters<typeof walkTar>[1]): Promise<void> {
+  const tooLarge = () => new TarFormatError(DAMAGED);
+  await walkOpened({ stream, destroy: () => stream.destroy() }, onEntry, Number.POSITIVE_INFINITY, tooLarge);
+}
+
+async function walkOpened(
+  opened: { stream: Readable; destroy: () => void },
+  onEntry: Parameters<typeof walkTar>[1],
+  unpackLimit: number,
+  tooLarge: () => Error,
+): Promise<void> {
   const reader = new ByteReader(opened.stream, unpackLimit, tooLarge);
   const truncated = () => new TarFormatError("The archive ends partway through a file");
   try {

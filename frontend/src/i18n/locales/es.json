@@ -592,6 +592,7 @@
         "backupDone_one": "Copia terminada: {{count}} modelo está a salvo",
         "backupDone_many": "Copia terminada: {{count}} modelos están a salvo",
         "backupDone_other": "Copia terminada: {{count}} modelos están a salvo",
+        "restoreFailed": "Una restauración ha fallado. Nada ha cambiado",
         "backupFailed": "Una copia de seguridad ha fallado",
         "migrateDone_one": "Migración terminada: vino {{count}} modelo",
         "migrateDone_many": "Migración terminada: vinieron {{count}} de modelos",
@@ -2505,6 +2506,8 @@
           "backup_created": "Creó una copia de seguridad",
           "backup_downloaded": "Descargó una copia de seguridad",
           "backup_deleted": "Eliminó una copia de seguridad",
+          "backup_uploaded": "Recuperó un archivo de copia de seguridad",
+          "backup_restored": "Restauró una copia de seguridad",
           "backup_settings_changed": "Cambió los ajustes de las copias de seguridad",
           "migration_export_read": "Copiada por otra instancia",
           "achievement_settings_changed": "Logros cambiados",
@@ -3380,7 +3383,8 @@
           "actions": "Acciones de la copia",
           "delete": "Eliminar",
           "deleteTitle": "¿Eliminar esta copia?",
-          "deleteConfirm": "Tu biblioteca y las demás copias no cambian."
+          "deleteConfirm": "Tu biblioteca y las demás copias no cambian.",
+          "restore": "Restaurar"
         },
         "errors": {
           "no_database": "La base de datos aún no está configurada.",
@@ -3393,7 +3397,39 @@
           "busy": "Ya se está haciendo una copia.",
           "in_use": "Esta copia se está usando. Inténtalo dentro de un momento.",
           "damaged": "Esta copia está dañada: le faltan archivos.",
-          "unexpected": "Algo ha salido mal. El registro del servidor dice más."
+          "unexpected": "Algo ha salido mal. El registro del servidor dice más.",
+          "not_a_backup": "Este no es un archivo de copia de Thingport.",
+          "already_here": "Esta copia ya está en la lista.",
+          "newer": "Esta copia es de un Thingport más nuevo. Actualiza antes esta instancia.",
+          "restore_failed": "No se ha podido restaurar la base de datos, así que nada ha cambiado. El registro del servidor indica por qué.",
+          "safety_failed": "No se ha podido copiar antes la biblioteca actual, así que nada ha cambiado.",
+          "files_left": "La copia se ha restaurado, pero algunos archivos no se han podido reponer. Thingport lo intentará de nuevo al reiniciarse.",
+          "upload_gone": "La subida se ha interrumpido. Elige el archivo de nuevo."
+        },
+        "restore": {
+          "title": "¿Restaurar todo?",
+          "goesBack": "Todo vuelve al {{time}}, con {{models}}. Lo que se añadió o cambió después desaparece.",
+          "signsOut": "Thingport se reinicia y todos vuelven a iniciar sesión.",
+          "safety": "Hacer antes una copia de la biblioteca actual",
+          "safetyHelp": "Para poder deshacerlo.",
+          "confirm": "Restaurar",
+          "fileTitle": "Restaurar desde un archivo",
+          "fileHelp": "Un .tar descargado de esta página, aquí o en otra instancia de Thingport. Se añade a la lista y nada cambia hasta que lo restaures.",
+          "fileText": "Recupera una copia que descargaste.",
+          "uploading": "{{done}} de {{total}}. Mantén esta página abierta.",
+          "checkingFile": "Comprobando el archivo…",
+          "choose": "Elegir archivo",
+          "added": "La copia está en la lista, lista para restaurar"
+        },
+        "restoring": {
+          "title": "Restaurando tu copia de seguridad",
+          "text": "Thingport no estará disponible un momento hacia el final. Esta página sigue sola.",
+          "safety": "Copiando la biblioteca actual",
+          "checking": "Comprobando la copia",
+          "files": "Copiando archivos",
+          "database": "Preparando cuentas y ajustes",
+          "restarting": "Colocándolo todo en su sitio",
+          "bytes": "{{done}} de {{total}}"
         }
       },
       "migrate": {

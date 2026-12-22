@@ -1,7 +1,17 @@
 import { Router } from "express";
 import { z } from "zod";
 import { createLog } from "../services/auditLog";
+import {
+  cancelUpload,
+  finishUpload,
+  PART_MAX_BYTES,
+  startUpload,
+  takePart,
+  uploadState,
+} from "../services/backup/archive";
 import { sendBackup } from "../services/backup/download";
+import { restoreProgress } from "../services/backup/gate";
+import { startRestore } from "../services/backup/restore";
 import {
   backupFolder,
   backupProgress,
@@ -73,6 +83,7 @@ router.get(
       settings: settingsOut(settings),
       folder,
       running: progressOut(),
+      restoring: restoreProgress(),
       error: state.error,
       backups: backups.map(toOut),
     });
@@ -81,7 +92,7 @@ router.get(
 
 // How far it is, for the page to ask every second or two without reading the folder.
 router.get("/progress", (_req, res) => {
-  res.json({ running: progressOut() });
+  res.json({ running: progressOut(), restoring: restoreProgress() });
 });
 
 // About how big a whole backup would be: apart, as a big library takes a while to measure.
@@ -139,6 +150,55 @@ router.get(
     const id = idOf(req.params.id);
     void createLog({ userId: req.userId!, action: "backup_downloaded", details: { id } });
     await sendBackup(res, id);
+  }),
+);
+
+// A downloaded backup, sent back in parts (services/backup/archive.ts).
+router.post(
+  "/uploads",
+  asyncHandler(async (req, res) => {
+    const { size } = parseBody(z.object({ size: z.number().int().positive() }), req.body);
+    res.status(201).json(await startUpload(size));
+  }),
+);
+
+router.get("/uploads/:id", (req, res) => {
+  res.json(uploadState(req.params.id));
+});
+
+router.put(
+  "/uploads/:id",
+  asyncHandler(async (req, res) => {
+    const { offset } = parseBody(z.object({ offset: z.coerce.number().int().nonnegative() }), req.query);
+    if (Number(req.headers["content-length"] ?? 0) > PART_MAX_BYTES) throw new HttpError(413, "The part is too large.");
+    res.json(await takePart(req.params.id, offset, req));
+  }),
+);
+
+router.post(
+  "/uploads/:id/finish",
+  asyncHandler(async (req, res) => {
+    const id = await finishUpload(req.params.id);
+    void createLog({ userId: req.userId!, action: "backup_uploaded", details: { id } });
+    res.json({ id });
+  }),
+);
+
+router.delete("/uploads/:id", (req, res) => {
+  cancelUpload(req.params.id);
+  res.status(204).end();
+});
+
+router.post(
+  "/:id/restore",
+  asyncHandler(async (req, res) => {
+    const id = idOf(req.params.id);
+    const { safety } = parseBody(z.object({ safety: z.boolean() }), req.body);
+    if (!(await openStore().then((store) => store.list())).some((backup) => backup.id === id)) {
+      throw new HttpError(404, "No such backup");
+    }
+    startRestore(id, { safety }, req.userId!);
+    res.status(202).json({ restoring: restoreProgress() });
   }),
 );
 

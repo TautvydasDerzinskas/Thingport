@@ -12,7 +12,9 @@ import { listFolder, makeFolder, removeTree } from "./storageFs";
  *  have no folder of their own. */
 export const STAGING_FOLDER = ".staging";
 export const BACKUPS_FOLDER = ".backups";
-const INTERNAL = new Set([STAGING_FOLDER, ".migrate", BACKUPS_FOLDER]);
+/** Where a restore keeps its files until they take their places (services/backup/restoreFiles.ts). */
+export const RESTORE_FOLDER = ".restore";
+const INTERNAL = new Set([STAGING_FOLDER, ".migrate", BACKUPS_FOLDER, RESTORE_FOLDER]);
 
 export const STAGING = path.join(STORAGE, STAGING_FOLDER);
 

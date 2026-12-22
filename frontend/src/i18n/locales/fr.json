@@ -592,6 +592,7 @@
         "backupDone_one": "Sauvegarde terminée : {{count}} modèle est en sécurité",
         "backupDone_many": "Sauvegarde terminée : {{count}} modèles sont en sécurité",
         "backupDone_other": "Sauvegarde terminée : {{count}} modèles sont en sécurité",
+        "restoreFailed": "Une restauration a échoué. Rien n'a changé",
         "backupFailed": "Une sauvegarde a échoué",
         "migrateDone_one": "Migration terminée : {{count}} modèle est venu",
         "migrateDone_many": "Migration terminée : {{count}} de modèles sont venus",
@@ -2505,6 +2506,8 @@
           "backup_created": "A créé une sauvegarde",
           "backup_downloaded": "A téléchargé une sauvegarde",
           "backup_deleted": "A supprimé une sauvegarde",
+          "backup_uploaded": "A importé un fichier de sauvegarde",
+          "backup_restored": "A restauré une sauvegarde",
           "backup_settings_changed": "A modifié les réglages des sauvegardes",
           "migration_export_read": "Copiée par une autre instance",
           "achievement_settings_changed": "Succès modifiés",
@@ -3380,7 +3383,8 @@
           "actions": "Actions de la sauvegarde",
           "delete": "Supprimer",
           "deleteTitle": "Supprimer cette sauvegarde ?",
-          "deleteConfirm": "Votre bibliothèque et les autres sauvegardes ne changent pas."
+          "deleteConfirm": "Votre bibliothèque et les autres sauvegardes ne changent pas.",
+          "restore": "Restaurer"
         },
         "errors": {
           "no_database": "La base de données n'est pas encore configurée.",
@@ -3393,7 +3397,39 @@
           "busy": "Une sauvegarde est déjà en cours.",
           "in_use": "Cette sauvegarde est en cours d'utilisation. Réessayez dans un instant.",
           "damaged": "Cette sauvegarde est endommagée : il lui manque des fichiers.",
-          "unexpected": "Une erreur s'est produite. Le journal du serveur en dit plus."
+          "unexpected": "Une erreur s'est produite. Le journal du serveur en dit plus.",
+          "not_a_backup": "Ce n'est pas un fichier de sauvegarde Thingport.",
+          "already_here": "Cette sauvegarde est déjà dans la liste.",
+          "newer": "Cette sauvegarde vient d'un Thingport plus récent. Mettez d'abord cette instance à jour.",
+          "restore_failed": "La base de données n'a pas pu être restaurée, donc rien n'a changé. Le journal du serveur dit pourquoi.",
+          "safety_failed": "La bibliothèque actuelle n'a pas pu être sauvegardée d'abord, donc rien n'a changé.",
+          "files_left": "La sauvegarde est restaurée, mais des fichiers n'ont pas pu être remis en place. Thingport réessaiera à son prochain démarrage.",
+          "upload_gone": "L'envoi a été interrompu. Choisissez à nouveau le fichier."
+        },
+        "restore": {
+          "title": "Tout restaurer ?",
+          "goesBack": "Tout revient à l'état du {{time}}, avec {{models}}. Ce qui a été ajouté ou modifié depuis disparaît.",
+          "signsOut": "Thingport redémarre, et chacun se reconnecte.",
+          "safety": "Sauvegarder d'abord la bibliothèque actuelle",
+          "safetyHelp": "Pour pouvoir revenir en arrière.",
+          "confirm": "Restaurer",
+          "fileTitle": "Restaurer depuis un fichier",
+          "fileHelp": "Un .tar téléchargé depuis cette page, ici ou sur une autre instance Thingport. Il rejoint la liste, et rien ne change tant que vous ne le restaurez pas.",
+          "fileText": "Reprenez une sauvegarde téléchargée.",
+          "uploading": "{{done}} sur {{total}}. Gardez cette page ouverte.",
+          "checkingFile": "Vérification du fichier…",
+          "choose": "Choisir un fichier",
+          "added": "La sauvegarde est dans la liste, prête à être restaurée"
+        },
+        "restoring": {
+          "title": "Restauration de votre sauvegarde",
+          "text": "Thingport sera injoignable un instant vers la fin. Cette page continue toute seule.",
+          "safety": "Sauvegarde de la bibliothèque actuelle",
+          "checking": "Vérification de la sauvegarde",
+          "files": "Copie des fichiers",
+          "database": "Préparation des comptes et des réglages",
+          "restarting": "Mise en place",
+          "bytes": "{{done}} sur {{total}}"
         }
       },
       "migrate": {

@@ -413,7 +413,7 @@ export const DOCS = [
     title: "Back up Thingport",
     nav: "Backups",
     description:
-      "Save every model, picture, account and setting in one file, let Thingport back itself up daily or weekly, keep backups on another disk, and restore one.",
+      "Save every model, picture, account and setting in one file, let Thingport back itself up daily or weekly, keep backups on another disk, and restore one from the page.",
   },
   {
     slug: "guides/migrate",

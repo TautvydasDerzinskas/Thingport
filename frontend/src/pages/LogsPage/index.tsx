@@ -110,6 +110,9 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   // Holds everyone's account.
   backup_downloaded: "warning",
   backup_deleted: "error",
+  backup_uploaded: "info",
+  // Everything goes back to the backup's moment.
+  backup_restored: "error",
   backup_settings_changed: "warning",
   migration_prepared: "default",
   migration_started: "warning",

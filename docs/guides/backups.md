@@ -69,8 +69,37 @@ A file that can't be read is left out, and the backup says how many were.
 
 ## Restore a backup
 
-You need the backup file, and a Thingport instance on the release that made it or a newer one: `manifest.json` in the
-file names the release. Unpack it first:
+Restoring takes everything back to the backup's moment: models, files, accounts and settings. What was added or changed
+since is gone, so Thingport offers to back up the current library first.
+
+1. Open **Administration → Backups** and click **Restore** beside a backup.
+2. Leave **Back up the current library first** on unless you're sure, and click **Restore**.
+3. The page shows each step. People can keep working while files are copied. For the last step Thingport is out of
+   reach for a moment, then it restarts and everyone signs in again.
+
+If anything goes wrong before that last step, nothing is changed and the page says why. If the server stops during it,
+Thingport finishes the restore at its next start.
+
+A backup from an older release is brought up to this one. One from a newer release is refused: update Thingport first.
+Models that were waiting to be published to a site when the backup was made aren't sent again.
+
+The restore needs room beside the library for the files that differ. Without Docker, or in a container with no
+`restart` policy, start Thingport again yourself once it stops.
+
+### From a downloaded file, or on a new server
+
+Click **Choose file** under **Restore from a file** and pick the `.tar`. It joins the list once every file in it is
+checked, and nothing changes until you click **Restore**. Keep the page open while it uploads.
+
+On a new server, install Thingport, make the first account, and do the same. That account is replaced by the ones in
+the backup, so sign in with yours from then.
+
+Have the backups folder itself? Mount it at `/app/backups` instead, and its backups are in the list.
+
+## Restore by hand
+
+When the page isn't an option, a backup file is still a plain archive. You need a Thingport instance on the release
+that made it or a newer one: `manifest.json` in the file names the release. Unpack it first:
 
 ```bash
 tar -xf thingport-backup-20261222-030000-ab12.tar

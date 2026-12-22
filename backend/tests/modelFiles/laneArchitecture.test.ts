@@ -88,6 +88,10 @@ const TIMER_SITES: Record<string, number> = {
   "services/aiAnthropicClient.ts": 2,
   "services/aiProviderClient.ts": 4,
   // The minute tick that starts an automatic backup when one is due.
+  // Ends an upload whose parts stopped coming.
+  "services/backup/archive.ts": 1,
+  // The process's end after a restore.
+  "services/backup/restore.ts": 1,
   "services/backup/schedule.ts": 1,
   "services/collectionSyncRunner.ts": 2,
   "services/consumeService.ts": 1,

@@ -78,6 +78,15 @@ export function newBackupId(at = new Date()): string {
   return `${day.replaceAll("-", "")}-${time.slice(0, 8).replaceAll(":", "")}-${tail.padStart(4, "0")}`;
 }
 
+/** Room left on the disk after a backup or a restore, as the library and the database share it more often than not. */
+export const SPARE_BYTES = 512 * 1024 * 1024;
+
+/** The bytes a folder's disk has free for this user; null where it can't say. */
+export async function freeBytes(folder: string): Promise<number | null> {
+  const stats = await fs.statfs(folder).catch(() => null);
+  return stats ? stats.bavail * stats.bsize : null;
+}
+
 export const isBackupId = (id: string): boolean => ID.test(id);
 
 /** The folder's paths. A database dump holds password hashes and sign-ins, so only the app's user may read any of it. */
@@ -154,10 +163,8 @@ export class BackupStore {
   async manifest(id: string): Promise<BackupManifest | null> {
     if (!isBackupId(id)) return null;
     try {
-      const read = manifestSchema.safeParse(
-        parseJson(await fs.readFile(path.join(this.setPath(id), "manifest.json"), "utf8")),
-      );
-      return read.success && read.data.info.id === id ? read.data : null;
+      const read = parseManifest(await fs.readFile(path.join(this.setPath(id), "manifest.json"), "utf8"));
+      return read?.info.id === id ? read : null;
     } catch (err) {
       if (isMissingError(err)) return null;
       throw err;
@@ -200,6 +207,12 @@ export class BackupStore {
     }
     return freed;
   }
+}
+
+/** A manifest's text, or null when it isn't one. */
+export function parseManifest(text: string): BackupManifest | null {
+  const read = manifestSchema.safeParse(parseJson(text));
+  return read.success ? read.data : null;
 }
 
 function parseJson(text: string): unknown {

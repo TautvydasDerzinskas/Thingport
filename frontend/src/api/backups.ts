@@ -37,6 +37,12 @@ export type BackupProgress = {
   total_bytes: number;
 };
 
+export type RestoreProgress = {
+  step: "safety" | "checking" | "files" | "database" | "placing" | "restarting";
+  bytes: number;
+  total_bytes: number;
+};
+
 export type BackupOverview = {
   settings: BackupSettings;
   folder: {
@@ -48,6 +54,7 @@ export type BackupOverview = {
     used_bytes: number;
   };
   running: BackupProgress | null;
+  restoring: RestoreProgress | null;
   /** Why the last backup failed, until one succeeds. */
   error: { code: string; message: string; at: string } | null;
   backups: Backup[];
@@ -64,12 +71,8 @@ export class BackupApiError extends Error {
   }
 }
 
-async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${apiBase()}/admin/backups${path}`, {
-    method,
-    headers: authHeaders(body === undefined ? undefined : { "Content-Type": "application/json" }),
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(`${apiBase()}/admin/backups${path}`, init);
   if (res.status === 401) throw new UnauthorizedError();
   if (!res.ok) {
     // Not JSON when a proxy in front of the backend answered.
@@ -82,6 +85,13 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+const send = <T>(path: string, method: string, body?: unknown): Promise<T> =>
+  request<T>(path, {
+    method,
+    headers: authHeaders(body === undefined ? undefined : { "Content-Type": "application/json" }),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
 export const backupsApi = {
   overview: () => send<BackupOverview>("", "GET"),
   progress: () => send<{ running: BackupProgress | null }>("/progress", "GET"),
@@ -90,8 +100,67 @@ export const backupsApi = {
   start: () => send<{ running: BackupProgress | null }>("", "POST"),
   cancel: () => send<void>("/cancel", "POST"),
   saveSettings: (settings: BackupSettings) => send<BackupSettings>("/settings", "PUT", settings),
+  restore: (id: string, options: { safety: boolean }) =>
+    send<{ restoring: RestoreProgress }>(`/${encodeURIComponent(id)}/restore`, "POST", options),
   remove: (id: string) => send<void>(`/${encodeURIComponent(id)}`, "DELETE"),
   /** A plain link, so the browser saves the file itself, whatever its size. */
   downloadUrl: (id: string): string =>
     `${apiBase()}/admin/backups/${encodeURIComponent(id)}/download?token=${encodeURIComponent(readToken() ?? "")}`,
 };
+
+/** How large a part of a backup file one request carries: under what a proxy in front lets through. */
+const PART_BYTES = 8 * 1024 * 1024;
+const PART_TRIES = 5;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Sends a downloaded backup back in parts, and returns the id it's listed under. A part the network cuts off goes on
+ *  from what the server has. */
+export async function uploadBackup(file: File, onSent: (bytes: number) => void, signal: AbortSignal): Promise<string> {
+  const { id } = await send<{ id: string }>("/uploads", "POST", { size: file.size });
+  const at = `/uploads/${encodeURIComponent(id)}`;
+  try {
+    let sent = 0;
+    let failures = 0;
+    while (sent < file.size) {
+      signal.throwIfAborted();
+      try {
+        const answer = await request<{ received: number }>(`${at}?offset=${sent}`, {
+          method: "PUT",
+          headers: authHeaders({ "Content-Type": "application/octet-stream" }),
+          body: file.slice(sent, sent + PART_BYTES),
+          signal,
+        });
+        sent = answer.received;
+        failures = 0;
+      } catch (err) {
+        // No code: the connection dropped, or a proxy answered. The reasons the server gives itself are final.
+        const retry =
+          !(err instanceof BackupApiError) || !err.code || err.code === "part_busy" || err.code === "wrong_offset";
+        if (signal.aborted || err instanceof UnauthorizedError || !retry || ++failures >= PART_TRIES) throw err;
+        await wait(1000 * failures);
+        sent = (await send<{ received: number }>(at, "GET").catch(() => ({ received: sent }))).received;
+      }
+      onSent(sent);
+    }
+    return (await send<{ id: string }>(`${at}/finish`, "POST")).id;
+  } catch (err) {
+    await send(at, "DELETE").catch(() => undefined);
+    throw err;
+  }
+}
+
+/** Where a restore is: running, over, or out of reach while the server starts again. Asked without signing in, as
+ *  nobody is told apart while the library is being replaced. */
+export async function restoreState(): Promise<{ restoring: RestoreProgress | null } | "away"> {
+  try {
+    const res = await fetch(`${apiBase()}/admin/backups/progress`, { headers: authHeaders(), cache: "no-store" });
+    // Signed out: it's done, and the sessions of before are gone.
+    if (res.status === 401) return { restoring: null };
+    const answer = (await res.json().catch(() => null)) as { restoring?: RestoreProgress | null } | null;
+    if (res.ok || (res.status === 503 && answer?.restoring)) return { restoring: answer?.restoring ?? null };
+    return "away";
+  } catch {
+    return "away";
+  }
+}

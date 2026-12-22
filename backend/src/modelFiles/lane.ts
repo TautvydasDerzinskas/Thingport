@@ -322,8 +322,10 @@ export async function pauseTurns(ms: number): Promise<(() => void) | null> {
   return null;
 }
 
-/** Tests only: lets turns in again after closeLanes. */
+/** Tests only: lets turns in again after closeLanes, or after a restore, which holds every model until the process
+ *  ends. */
 export function reopenLanesForTest(): void {
   if (!process.env.VITEST) throw new Error("Reopening the lanes is a test seam");
   closed = false;
+  paused = null;
 }
