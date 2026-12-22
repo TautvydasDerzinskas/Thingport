@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import { BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
-import { errorText, progressText, requestCode, scheduleText, weekdayName, zoneToSave } from "./parts";
+import { errorText, progressText, requestCode, scheduleText, settingsToSave, weekdayName } from "./parts";
 
 // Answers the key's end and its values, so what's asked for shows.
 const t = ((key: string, values?: object) =>
@@ -21,17 +21,25 @@ describe("the backup schedule in words", () => {
   });
 });
 
-describe("the time zone a schedule is saved in", () => {
+describe("the settings saved", () => {
   const here = "America/New_York";
+  const zone = (saved: BackupSettings, draft: BackupSettings) => settingsToSave(saved, draft, here).time_zone;
 
-  it("stays as it was when only how many are kept changed", () => {
-    expect(zoneToSave(settings, { ...settings, keep: 30 }, here)).toBe("Europe/Vilnius");
+  it("keep their time zone when only how many are kept changed", () => {
+    expect(zone(settings, { ...settings, keep: 30 })).toBe("Europe/Vilnius");
   });
 
-  it("is this computer's when the schedule is set or changed", () => {
-    expect(zoneToSave(settings, { ...settings, time: "04:00" }, here)).toBe(here);
-    expect(zoneToSave(settings, { ...settings, schedule: "weekly" }, here)).toBe(here);
-    expect(zoneToSave({ ...settings, schedule: "off" }, settings, here)).toBe(here);
+  it("are in this computer's when the schedule is set or changed", () => {
+    expect(zone(settings, { ...settings, time: "04:00" })).toBe(here);
+    expect(zone(settings, { ...settings, schedule: "weekly" })).toBe(here);
+    expect(zone({ ...settings, schedule: "off" }, settings)).toBe(here);
+  });
+
+  it("have a time even when it was cleared before turning them off", () => {
+    expect(settingsToSave(settings, { ...settings, schedule: "off", time: "" }, here)).toMatchObject({
+      schedule: "off",
+      time: "03:05",
+    });
   });
 });
 

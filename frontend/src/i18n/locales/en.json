@@ -576,6 +576,8 @@
         "bridgeUpdate": "Thingport Bridge {{version}} is available",
         "backupDone_one": "Backup finished: {{count}} model is safe",
         "backupDone_other": "Backup finished: {{count}} models are safe",
+        "backupIncomplete_one": "Backup finished: {{count}} file couldn't be read and isn't in it",
+        "backupIncomplete_other": "Backup finished: {{count}} files couldn't be read and aren't in it",
         "restoreFailed": "A restore failed. Nothing was changed",
         "backupFailed": "A backup failed",
         "migrateDone_one": "Migration finished: {{count}} model came over",

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { backupsEnded } from "../services/backup/busy";
 import { createLog } from "../services/auditLog";
 import {
   cancelUpload,
@@ -73,6 +74,8 @@ function progressOut() {
 router.get(
   "/",
   asyncHandler(async (_req, res) => {
+    // Read first, so one that ends meanwhile is seen at the page's next look.
+    const ended = backupsEnded();
     const [settings, state, folder, backups] = await Promise.all([
       readBackupSettings(),
       readBackupState(),
@@ -84,6 +87,7 @@ router.get(
       folder,
       running: progressOut(),
       restoring: restoreProgress(),
+      ended,
       error: state.error,
       backups: backups.map(toOut),
     });
@@ -92,7 +96,7 @@ router.get(
 
 // How far it is, for the page to ask every second or two without reading the folder.
 router.get("/progress", (_req, res) => {
-  res.json({ running: progressOut(), restoring: restoreProgress() });
+  res.json({ running: progressOut(), restoring: restoreProgress(), ended: backupsEnded() });
 });
 
 // About how big a whole backup would be: apart, as a big library takes a while to measure.

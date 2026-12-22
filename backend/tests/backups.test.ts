@@ -15,6 +15,7 @@ import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backu
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
 import { KnownFiles } from "../src/services/backup/snapshot";
 import { type BackupInfo, backupRoot, BackupStore } from "../src/services/backup/store";
+import { dumpDatabase } from "../src/services/backup/dump";
 import { holdMigrationBusy } from "../src/services/migrate/busy";
 import { prepareFromDump } from "../src/services/migrate/runs";
 import { TAR_END, tarHeader, tarPadding, tarSize } from "../src/utils/tarWriter";
@@ -277,6 +278,17 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     const manifest = (await (await openStore()).manifest(made.id))!;
     expect(manifest.unreadable).toEqual(["backup-test/locked.stl"]);
     expect(manifest.files.some((file) => file.path === "backup-test/fine.stl")).toBe(true);
+    const told = await prisma.notification.findFirst({ where: { userId: admin.id }, orderBy: { createdAt: "desc" } });
+    expect(told!.message).toEqual({ key: "backupIncomplete", values: { count: 1 } });
+  });
+
+  it("stops reading the dump when it's cancelled after pg_dump has ended", async () => {
+    const { signal } = new AbortController();
+    // As pg_dump would be stopped by a real one.
+    signal.throwIfAborted = () => {
+      throw new Error("cancelled");
+    };
+    await expect(dumpDatabase(path.join(tmp(), "database.dump"), signal)).rejects.toThrow("cancelled");
   });
 
   it("holds a picture replaced while the database was dumped, both the old one and the new", async () => {
@@ -464,6 +476,34 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     expect(left.filter((backup) => backup.trigger === "auto")).toHaveLength(3);
     expect(left.some((backup) => backup.id === byHand.id)).toBe(true);
   }, 60_000);
+
+  it("doesn't use a day up when a deletion takes the place as it's being recorded", async () => {
+    await changeBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily" }, new Date("2026-12-01T04:00:00Z"));
+    const save = prisma.setting.upsert;
+    let other: ReturnType<typeof beginBackup> = null;
+    const spy = vi.spyOn(prisma.setting, "upsert").mockImplementation(((args: Parameters<typeof save>[0]) => {
+      other ??= beginBackup();
+      return save(args);
+    }) as never);
+    try {
+      expect(await backupTick(new Date("2026-12-02T04:00:00Z"))).toBe(true);
+      await settleDetached();
+    } finally {
+      spy.mockRestore();
+      (other as ReturnType<typeof beginBackup>)?.done();
+    }
+    expect((await (await openStore()).list()).map((backup) => backup.trigger)).toEqual(["auto"]);
+  });
+
+  it("tells the page when one came and went between two looks", async () => {
+    const look = async () => (await request(app).get("/api/admin/backups/progress").set(as(admin)).expect(200)).body;
+    const { ended } = (await request(app).get("/api/admin/backups").set(as(admin)).expect(200)).body;
+    expect(await look()).toMatchObject({ running: null, ended });
+    await backUp();
+    const after = await look();
+    expect(after.running).toBeNull();
+    expect(after.ended).not.toBe(ended);
+  });
 
   it("downloads as one tar holding the storage folder and a dump that restores", async () => {
     write("a/part.stl", "solid part");

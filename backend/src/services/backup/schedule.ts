@@ -54,9 +54,9 @@ export async function backupTick(now = new Date()): Promise<boolean> {
   const slot = dueSlot(settings, now);
   const { slot: last } = await readBackupState();
   if ((last !== null && slot <= last) || backupBusy() || migrationBusy()) return false;
-  // Before it runs: one that fails is told to the admins, not tried again every minute.
-  await saveBackupSlot(slot);
-  startBackup(null);
+  // Saved before it's made, as one that fails is told to the admins, not tried again every minute; but only once it's
+  // sure to run, or a deletion that got in first would use the day up.
+  startBackup(null, () => saveBackupSlot(slot));
   return true;
 }
 

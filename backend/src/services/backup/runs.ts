@@ -181,13 +181,18 @@ async function prune(store: BackupStore, keep: number): Promise<void> {
   for (const { id } of automatic.slice(keep)) if (!inUse.has(id)) await store.remove(id);
 }
 
+function resultMessage(result: BackupInfo | BackupError) {
+  if (result instanceof BackupError) return { key: "backupFailed" };
+  if (result.unreadable) return { key: "backupIncomplete", values: { count: result.unreadable } };
+  return { key: "backupDone", values: { count: result.models } };
+}
+
 async function tell(userIds: string[], result: BackupInfo | BackupError): Promise<void> {
-  const failed = result instanceof BackupError;
   for (const userId of userIds) {
     await createNotification(userId, {
       type: "general",
-      title: failed ? "A backup failed" : "Backup finished",
-      message: failed ? { key: "backupFailed" } : { key: "backupDone", values: { count: result.models } },
+      title: result instanceof BackupError ? "A backup failed" : "Backup finished",
+      message: resultMessage(result),
       body: null,
       internalPath: "/admin-backups",
     }).catch((err: unknown) => log.warn("couldn't tell an admin about a backup", { error: err }));
@@ -195,8 +200,12 @@ async function tell(userIds: string[], result: BackupInfo | BackupError): Promis
 }
 
 /** Starts a backup, and returns once it's under way. `adminId` is who asked; an automatic one has none, and tells every
- *  admin when it fails. Refused while another is running, or a migration is. Resolves `finished` when it ends. */
-export function startBackup(adminId: string | null): { finished: Promise<BackupInfo | null> } {
+ *  admin when it fails. Refused while another is running, or a migration is. `first` is done before anything else, once
+ *  nothing can keep it from running. Resolves `finished` when it ends. */
+export function startBackup(
+  adminId: string | null,
+  first: () => Promise<void> = async () => undefined,
+): { finished: Promise<BackupInfo | null> } {
   if (migrationBusy()) throw new HttpError(409, "A migration is under way. Let it finish first.", "migrating");
   const place = beginBackup();
   if (!place) throw new HttpError(409, "A backup is running already.", "busy");
@@ -208,6 +217,7 @@ export function startBackup(adminId: string | null): { finished: Promise<BackupI
   startDetached("backup", async () => {
     let info: BackupInfo | null = null;
     try {
+      await first();
       const store = await openStore();
       const started = Date.now();
       try {

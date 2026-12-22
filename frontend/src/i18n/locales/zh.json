@@ -557,6 +557,7 @@
         "importRunFrom_other": "已从 {{site}} 导入 {{done}}/{{count}} 个模型",
         "bridgeUpdate": "Thingport Bridge {{version}} 已发布",
         "backupDone_other": "备份完成：{{count}} 个模型已安全保存",
+        "backupIncomplete_other": "备份完成：{{count}} 个文件无法读取，未包含在内",
         "restoreFailed": "恢复失败，未做任何更改",
         "backupFailed": "备份失败",
         "migrateDone_other": "迁移完成：迁入了 {{count}} 个模型",
