@@ -3538,7 +3538,7 @@
           "unchanged": "Nepakeistas",
           "encrypt": "Šifruoti slaptažodžiu",
           "encryptHelp": "Kopijas atvers tik žinantis slaptažodį.",
-          "encryptWarning": "Be slaptažodžio jų niekas neatkurs, net ir jūs.",
+          "encryptWarning": "Be slaptažodžio jų kitame serveryje niekas neatkurs, net ir jūs.",
           "password": "Slaptažodis",
           "passwordHelp": "Bent 8 simboliai. Laikykite jį ne šiame serveryje.",
           "show": "Rodyti slaptažodį",

@@ -41,10 +41,10 @@ export async function allBackups(places?: readonly BackupPlace[]): Promise<Place
   return [...found.values()].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
-/** Opens a backup where its manifest can be read, if it can anywhere; null when it's nowhere. */
+/** Opens a backup where all of it is, else where its manifest can be read; null when it's nowhere. */
 export async function openBackup(id: string, signal: AbortSignal): Promise<BackupSource | null> {
   const store = new BackupStore((await backupRoot()).path);
-  let unread: BackupSource | null = null;
+  const broken: BackupSource[] = [];
   let failure: unknown = null;
   if ((await store.list()).some((backup) => backup.id === id)) {
     const manifest = await store.manifest(id).catch((err: unknown) => {
@@ -73,8 +73,12 @@ export async function openBackup(id: string, signal: AbortSignal): Promise<Backu
         return true;
       },
     };
-    if (manifest) return source;
-    unread = source;
+    const whole = await source.whole().catch((err: unknown) => {
+      failure ??= err;
+      return false;
+    });
+    if (whole) return source;
+    broken.push(source);
   }
   const holding = (await readPlaces()).filter((place) => place.backups.some((backup) => backup.id === id));
   for (const place of holding) {
@@ -93,15 +97,18 @@ export async function openBackup(id: string, signal: AbortSignal): Promise<Backu
           manifest.files.every((file) => there.has(index, file)) &&
           (await there.hasDump(manifest, signal)),
       };
-      if (manifest) return source;
-      unread ??= source;
+      if (await source.whole()) return source;
+      broken.push(source);
     } catch (err) {
       signal.throwIfAborted();
       failure ??= err;
     }
   }
+  // What's left of one may do for a restore: files the library still has aren't read from it.
+  const left = broken.find(({ manifest }) => manifest);
+  if (left) return left;
   if (failure) throw failure;
-  return unread;
+  return broken[0] ?? null;
 }
 
 /** Brings a backup's dump to this server, as `file`. */

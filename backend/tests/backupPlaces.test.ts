@@ -9,7 +9,7 @@ import { STORAGE } from "../src/config";
 import { prisma, setActiveClient } from "../src/db";
 import { reopenLanesForTest, settleDetached } from "../src/modelFiles/lane";
 import { closeBackups, holdBackup, reopenBackupsForTest } from "../src/services/backup/busy";
-import { copyNow, copyProgress, placeWork, startCopies } from "../src/services/backup/copies";
+import { cancelCopies, copyNow, copyProgress, placeWork, startCopies } from "../src/services/backup/copies";
 import { newKey, Sealer, sealedSize, unlockKey } from "../src/services/backup/crypt";
 import { reopenGateForTest } from "../src/services/backup/gate";
 import { bytes, readAll } from "../src/services/backup/place";
@@ -91,7 +91,9 @@ beforeAll(async () => {
   await signIn();
 });
 beforeEach(clear);
-afterEach(() => {
+afterEach(async () => {
+  // One a failed test left waiting would hold up all the tests after it.
+  await cancelCopies();
   reopenGateForTest();
   reopenLanesForTest();
   reopenBackupsForTest();
@@ -571,6 +573,20 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     removeHere();
     const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
     s3.files.set(`thingport/sets/${id}/manifest.json.gz`, Buffer.from("not a manifest"));
+    await download().expect(200);
+    s3.files.delete(`second/sets/${id}/database.dump`);
+    expect((await download().expect(409)).body.code).toBe("damaged");
+  }, 60_000);
+
+  it("reads a backup from where all of it is", async () => {
+    write("part.stl", "original");
+    await connect().expect(201);
+    await connect({ folder: "second" }).expect(201);
+    const { id } = await backUp();
+    const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
+    fs.rmSync((await openStore()).dumpPath(id));
+    await download().expect(200);
+    s3.files.delete(`thingport/sets/${id}/database.dump`);
     await download().expect(200);
     s3.files.delete(`second/sets/${id}/database.dump`);
     expect((await download().expect(409)).body.code).toBe("damaged");
