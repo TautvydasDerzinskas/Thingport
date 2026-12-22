@@ -10,7 +10,7 @@ import { createApp } from "../src/app";
 import { BACKUP_DIR, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { pauseTurns, settleDetached, withModel } from "../src/modelFiles/lane";
-import { backupBusy, beginBackup, stopBackup } from "../src/services/backup/busy";
+import { backupBusy, beginBackup, closeBackups, reopenBackupsForTest, stopBackup } from "../src/services/backup/busy";
 import { backupFolder, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
 import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backup/schedule";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
@@ -688,5 +688,19 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     const { finished } = startBackup(admin.id);
     expect(stopBackup()).toBe(true);
     expect(await finished).toBeNull();
+  });
+
+  it("isn't started once the server is stopping, and stays due for the next start", async () => {
+    await changeBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily" }, new Date("2026-12-01T04:00:00Z"));
+    const due = new Date("2026-12-02T04:00:00Z");
+    closeBackups();
+    try {
+      expect(await backupTick(due)).toBe(false);
+      expect(() => startBackup(admin.id)).toThrow("running already");
+    } finally {
+      reopenBackupsForTest();
+    }
+    expect(await backupTick(due)).toBe(true);
+    await settleDetached();
   });
 });

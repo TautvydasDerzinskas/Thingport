@@ -334,12 +334,15 @@ export async function dropBuilt(): Promise<void> {
   await runPsql(new AbortController().signal, ({ write }) => write(DROP_SCHEMA));
 }
 
+/** What writing to a program that has ended fails with: which one goes by the system and the moment. */
+const INPUT_CLOSED = new Set(["EPIPE", "ENOTCONN", "ECONNRESET"]);
+
 async function send(sink: Writable, chunk: string | Buffer, gone: Promise<never>): Promise<void> {
   if (sink.destroyed) return gone;
   if (sink.write(chunk)) return;
   await Promise.race([once(sink, "drain"), gone]).catch((err: NodeJS.ErrnoException) => {
     // It closed its input as it ended: what it said is the reason.
-    if (err.code === "EPIPE") return gone;
+    if (INPUT_CLOSED.has(err.code ?? "")) return gone;
     throw err;
   });
 }
