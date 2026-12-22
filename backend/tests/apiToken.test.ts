@@ -182,6 +182,7 @@ describe("scopeForPath", () => {
     expect(scopeForPath("/print/abc/collections")).toBe("collections");
     expect(scopeForPath("/dashboard/featured")).toBe("dashboard");
     expect(scopeForPath("/activity")).toBe("activity");
+    expect(scopeForPath("/me/new-year/2027")).toBe("activity");
     expect(scopeForPath("/plate/p1/thumb.jpg")).toBe("images");
     expect(scopeForPath("/preview-image/i1/file.jpg")).toBe("images");
     expect(scopeForPath("/print/m1/plate/p1/file/Benchy%20v2.stl")).toBe("files");

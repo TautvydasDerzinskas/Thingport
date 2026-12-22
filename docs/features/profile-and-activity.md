@@ -73,6 +73,7 @@ don't count towards those badges.
 On your first visit in January, or at midnight if you have Thingport open, a window with fireworks wishes you a happy
 New Year and shows the year that ended: how many models you imported, uploaded and created (with a
 [tool](../guides/tools.md) or in [Studio](../guides/studio.md)), and the one you downloaded most. It goes by your
-device's time zone and shows once a year. A notification in the bell opens it again.
+device's time zone and shows once a year. A notification in the bell opens it again. The
+[Homepage](dashboard.md) opened on its own doesn't show it: it waits until you open the app.
 
 While achievements are on, it comes with that year's badge.

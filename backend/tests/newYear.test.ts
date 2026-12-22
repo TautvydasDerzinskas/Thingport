@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
@@ -127,11 +127,21 @@ describe("the greeting", () => {
     expect((await newYearSummary(user.id, 2027, "UTC")).badge).toBe(false);
   });
 
-  it("answers as the calendar says, and reopens by year", async () => {
-    const first = await request(app).post("/api/me/new-year").set(auth()).send({ tz: "Europe/Vilnius" });
-    expect(first.status).toBe(200);
-    expect(first.body.greeting?.year ?? null).toBe(greetingYear("Europe/Vilnius"));
-    expect((await request(app).post("/api/me/new-year").set(auth()).send({})).body.greeting).toBeNull();
+  it("is asked for on a visit in January, and reopens by year", async () => {
+    // Only the clock: the database and the server keep their timers.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-31T22:30:00Z") });
+    onTestFinished(() => void vi.useRealTimers());
+    // Signed in by this clock, so the session is a fresh one.
+    user = await register();
+    const ask = async (tz?: string) => {
+      const res = await request(app).post("/api/me/new-year").set(auth()).send({ tz });
+      expect(res.status).toBe(200);
+      return res.body.greeting;
+    };
+    // February already in Vilnius, still January in UTC, which is what no time zone means.
+    expect(await ask("Europe/Vilnius")).toBeNull();
+    expect(await ask()).toMatchObject({ year: 2027, imported: 0, badge: true });
+    expect(await ask()).toBeNull();
 
     const again = await request(app).get("/api/me/new-year/2027?tz=Nowhere/Real").set(auth());
     expect(again.status).toBe(200);
