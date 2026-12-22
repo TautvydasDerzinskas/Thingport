@@ -94,3 +94,14 @@ export function progressText(
     share: progress.total_bytes ? Math.min(100, (progress.bytes / progress.total_bytes) * 100) : null,
   };
 }
+
+/** The zone a schedule is saved in: `here`, this computer's, whose clock its time was set by, as the server's is most
+ *  often on UTC. One whose time wasn't changed stays in the zone it was set in. */
+export function zoneToSave(saved: BackupSettings, draft: BackupSettings, here: string): string {
+  const same =
+    saved.schedule !== "off" &&
+    saved.schedule === draft.schedule &&
+    saved.time === draft.time &&
+    saved.weekday === draft.weekday;
+  return same ? saved.time_zone : here;
+}

@@ -109,19 +109,20 @@ export default function BackupsPage({ onUnauthorized }: Props) {
 
   const running = overview?.running ?? null;
   const busy = running !== null;
+  const loaded = overview !== null;
   React.useEffect(
     () =>
       repeat(
         async (stopped) => {
           const { running: next } = await backupsApi.progress();
           if (stopped()) return;
-          // Started or ended: the list, the folder and the last error changed with it.
-          if (Boolean(next) !== busy) await load();
+          // Started or ended: the list, the folder and the last error changed with it. Or it couldn't be read before.
+          if (Boolean(next) !== busy || !loaded) await load();
           else if (next) setOverview((previous) => previous && { ...previous, running: next });
         },
         busy ? POLL_MS : IDLE_POLL_MS,
       ),
-    [busy, load],
+    [busy, loaded, load],
   );
 
   React.useEffect(() => {

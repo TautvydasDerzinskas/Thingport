@@ -17,7 +17,7 @@ import { BACKUP_KEEP_OPTIONS, backupsApi, type BackupOverview, type BackupSettin
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
 import { formatBytes } from "../MigratePage/parts";
-import { BACKUP_GUIDE, errorText, k, requestCode, weekdayName } from "./parts";
+import { BACKUP_GUIDE, errorText, k, requestCode, weekdayName, zoneToSave } from "./parts";
 
 type Props = {
   settings: BackupSettings;
@@ -58,9 +58,8 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
     setSaving(true);
     setError(null);
     try {
-      // The time is the one on this computer's clock: the server's is most often on UTC.
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      onSaved(await backupsApi.saveSettings({ ...draft, time_zone: timeZone }));
+      const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      onSaved(await backupsApi.saveSettings({ ...draft, time_zone: zoneToSave(settings, draft, here) }));
       onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();

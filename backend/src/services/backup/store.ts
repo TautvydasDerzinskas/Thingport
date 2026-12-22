@@ -60,13 +60,14 @@ const manifestSchema = z.object({
 });
 export type BackupManifest = z.infer<typeof manifestSchema>;
 
-/** The folder backups are kept in: the one mounted for them, else one inside storage. The storage folder itself isn't
- *  one: a backup leaves out the folder backups are in, which would be the whole library. */
+/** The folder backups are kept in: the one mounted for them, else storage's own. Storage or another folder in it isn't
+ *  one: what's there is taken for the library's, and a backup leaves out the folder backups are in. */
 export async function backupRoot(): Promise<{ path: string; mounted: boolean }> {
   const inside = { path: path.join(STORAGE, BACKUPS_FOLDER), mounted: false };
   try {
     if (!(await fs.stat(BACKUP_DIR)).isDirectory()) return inside;
-    if ((await fs.realpath(BACKUP_DIR)) === (await fs.realpath(STORAGE))) return inside;
+    const [backups, storage] = await Promise.all([fs.realpath(BACKUP_DIR), fs.realpath(STORAGE)]);
+    if (`${backups}${path.sep}`.startsWith(`${storage}${path.sep}`)) return inside;
     return { path: BACKUP_DIR, mounted: true };
   } catch (err) {
     if (isMissingError(err)) return inside;
@@ -132,6 +133,20 @@ export class BackupStore {
       }
     }
     return found;
+  }
+
+  /** What the backups take: each object once, and every backup's own dump. */
+  async usedBytes(): Promise<number> {
+    let used = 0;
+    for (const size of (await this.objects()).values()) used += size;
+    for (const id of await listFolder(path.join(this.root, "sets"))) {
+      if (!isBackupId(id)) continue;
+      used += await fs.stat(this.dumpPath(id)).then(
+        (stat) => stat.size,
+        () => 0,
+      );
+    }
+    return used;
   }
 
   /** Puts a written temporary file in place as the object it holds. */
