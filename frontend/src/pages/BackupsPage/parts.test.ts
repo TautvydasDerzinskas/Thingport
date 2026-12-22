@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
-import { BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
-import { errorText, progressText, requestCode, scheduleText, settingsToSave, weekdayName } from "./parts";
+import { type Backup, BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
+import { errorText, madeSince, progressText, requestCode, scheduleText, settingsToSave, weekdayName } from "./parts";
 
 // Answers the key's end and its values, so what's asked for shows.
 const t = ((key: string, values?: object) =>
@@ -45,6 +45,20 @@ describe("the settings saved", () => {
       schedule: "off",
       time: "03:05",
     });
+  });
+});
+
+describe("the backup a page made", () => {
+  const [older, made] = ["1", "2"].map((id) => ({ id }) as Backup);
+
+  it("is the one that wasn't there before", () => {
+    expect(madeSince([older], [made, older])).toBe(made);
+    expect(madeSince([], [made])).toBe(made);
+  });
+
+  it("is none when it was cancelled elsewhere, rather than the one before", () => {
+    expect(madeSince([older], [older])).toBeNull();
+    expect(madeSince([], [])).toBeNull();
   });
 });
 

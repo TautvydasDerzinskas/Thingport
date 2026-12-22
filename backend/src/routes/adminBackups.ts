@@ -74,8 +74,9 @@ function progressOut() {
 router.get(
   "/",
   asyncHandler(async (_req, res) => {
-    // Read first, so one that ends meanwhile is seen at the page's next look.
+    // Read first, so one that ends meanwhile still shows as running, and the page looks again: the list may be of before.
     const ended = backupsEnded();
+    const running = progressOut();
     const [settings, state, folder, backups] = await Promise.all([
       readBackupSettings(),
       readBackupState(),
@@ -85,7 +86,7 @@ router.get(
     res.json({
       settings: settingsOut(settings),
       folder,
-      running: progressOut(),
+      running,
       restoring: restoreProgress(),
       ended,
       error: state.error,
