@@ -28,6 +28,7 @@ const fileSchema = z.object({
   size: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   mtimeNs: z.string().regex(/^-?\d+$/),
+  dev: z.string(),
   ino: z.string(),
   ctimeNs: z.string(),
 });
@@ -59,16 +60,18 @@ const manifestSchema = z.object({
 });
 export type BackupManifest = z.infer<typeof manifestSchema>;
 
-/** The folder backups are kept in: the one mounted for them, else one inside storage. */
+/** The folder backups are kept in: the one mounted for them, else one inside storage. The storage folder itself isn't
+ *  one: a backup leaves out the folder backups are in, which would be the whole library. */
 export async function backupRoot(): Promise<{ path: string; mounted: boolean }> {
-  const mounted = await fs.stat(BACKUP_DIR).then(
-    (stat) => stat.isDirectory(),
-    (err: unknown) => {
-      if (isMissingError(err)) return false;
-      throw err;
-    },
-  );
-  return mounted ? { path: BACKUP_DIR, mounted } : { path: path.join(STORAGE, BACKUPS_FOLDER), mounted };
+  const inside = { path: path.join(STORAGE, BACKUPS_FOLDER), mounted: false };
+  try {
+    if (!(await fs.stat(BACKUP_DIR)).isDirectory()) return inside;
+    if ((await fs.realpath(BACKUP_DIR)) === (await fs.realpath(STORAGE))) return inside;
+    return { path: BACKUP_DIR, mounted: true };
+  } catch (err) {
+    if (isMissingError(err)) return inside;
+    throw err;
+  }
 }
 
 /** A new backup's id: when it was made, and enough to tell two of one second apart. */

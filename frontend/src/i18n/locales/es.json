@@ -3695,6 +3695,7 @@
         "errors": {
           "outside": "Indica una ruta dentro de {{root}}: los archivos de la instancia antigua solo se leen de ahí.",
           "busy": "Ya hay una migración en curso.",
+          "backing_up": "Se está haciendo una copia de seguridad. Inicia la migración cuando termine.",
           "storage_move": "Se están moviendo los archivos de los modelos. Empieza la migración cuando termine.",
           "settling": "El servidor aún está resolviendo las migraciones que tenía en curso antes de reiniciarse. Inténtalo de nuevo en un minuto.",
           "plain_dump": "Es un volcado SQL plano. Haz uno con el formato propio de pg_dump: pg_dump -Fc.",

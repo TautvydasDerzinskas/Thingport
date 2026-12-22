@@ -93,11 +93,14 @@ These commands **replace the instance's database**. Run them from the folder wit
 ```bash
 BACKUP=./thingport-backup-20261222-030000-ab12
 
+# Can the dump be read? If this prints no list of tables, stop here: nothing has been changed yet.
+docker compose run --rm --no-deps -T --entrypoint pg_restore thingport --list < "$BACKUP/database.dump" | grep "TABLE DATA"
+
 docker compose stop thingport
 
-# The database: emptied, then filled from the backup.
+# The database: emptied, then filled from the backup. pg_restore is Thingport's own, as the db container's may be older.
 docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public"'
-docker compose exec -T db sh -c 'pg_restore --exit-on-error --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP/database.dump"
+docker compose run --rm --no-deps -T --entrypoint sh thingport -c 'pg_restore --exit-on-error --no-owner --no-privileges -d "${DATABASE_URL%%\?*}"' < "$BACKUP/database.dump"
 
 # The files, then their owner: use your PUID:PGID.
 docker compose cp "$BACKUP/storage/." thingport:/app/storage/

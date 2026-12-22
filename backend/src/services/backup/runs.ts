@@ -13,7 +13,7 @@ import { beginBackup, stopBackup } from "./busy";
 import { dumpDatabase } from "./dump";
 import { asBackupError, BackupError } from "./errors";
 import { readBackupSettings, saveBackupError } from "./settings";
-import { copyFiles, findFiles, KnownFiles } from "./snapshot";
+import { copyFiles, findFiles, KnownFiles, unfiledRuns } from "./snapshot";
 import { type BackupInfo, type BackupManifest, BackupStore, backupRoot, newBackupId } from "./store";
 
 // Making a backup. The files are copied while people go on working, again and again until little is left to copy. Then
@@ -101,7 +101,7 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
   const objects = await store.objects();
   const last = (await store.list())[0];
   const known = new KnownFiles((last && (await store.manifest(last.id))?.files) ?? [], objects);
-  let found = await findFiles(store.root, signal);
+  let found = await findFiles(store.root, signal, await unfiledRuns());
 
   const missing = found.files.reduce((sum, file) => sum + (known.sha256(file) ? 0 : file.size), 0);
   const free = await freeBytes(store.root);
@@ -126,7 +126,7 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
     });
     added += pass.addedBytes;
     if ((passes > 1 && pass.copiedBytes <= LAST_PASS_BYTES) || passes >= MAX_PASSES) break;
-    found = await findFiles(store.root, signal);
+    found = await findFiles(store.root, signal, await unfiledRuns());
   }
 
   if (progress) progress = { ...progress, step: "database" };
@@ -145,7 +145,7 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
     info.createdAt = new Date().toISOString();
     models = await prisma.print.count();
     database = await dumpDatabase(path.join(partial, "database.dump"), signal);
-    pass = await copyFiles(store, await findFiles(store.root, signal), known, objects, signal);
+    pass = await copyFiles(store, await findFiles(store.root, signal, await unfiledRuns()), known, objects, signal);
   } finally {
     release();
   }

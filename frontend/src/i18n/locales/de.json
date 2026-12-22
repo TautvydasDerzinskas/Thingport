@@ -3524,6 +3524,7 @@
         "errors": {
           "outside": "Gib einen Pfad innerhalb von {{root}} an: Die Dateien der alten Instanz werden nur von dort gelesen.",
           "busy": "Es läuft bereits eine Migration.",
+          "backing_up": "Ein Backup läuft. Starte die Migration danach.",
           "storage_move": "Modelldateien werden gerade verschoben. Starte die Migration, wenn das fertig ist.",
           "settling": "Der Server schließt noch die Migrationen ab, die vor seinem Neustart liefen. Versuche es in einer Minute erneut.",
           "plain_dump": "Das ist ein reiner SQL-Dump. Erstelle einen im Custom-Format von pg_dump: pg_dump -Fc.",

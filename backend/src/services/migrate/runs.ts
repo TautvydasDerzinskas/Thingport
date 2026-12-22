@@ -9,6 +9,7 @@ import { createLog } from "../auditLog";
 import { createNotification } from "../notificationService";
 import { discardPrintOrThrow } from "../printCreation";
 import { currentStorageMove } from "../storageMoveService";
+import { backupBusy } from "../backup/busy";
 import { holdMigrationBusy } from "./busy";
 import { MigrateError, MigrateHttpError, storedError } from "./errors";
 import { readSourceHistory } from "./history";
@@ -120,6 +121,10 @@ function claim(id: string, kind: Active["kind"], step: RunProgress["step"]): Act
   if (discarding.has(id)) throw new HttpError(409, "A migration is under way already.", "busy");
   if (currentStorageMove()?.running) {
     throw new HttpError(409, "Model files are being moved. Start the migration once that's done.", "storage_move");
+  }
+  // Its models come outside the turns a backup holds, so their files and rows could be of two moments.
+  if (backupBusy()) {
+    throw new HttpError(409, "A backup is running. Start the migration once it's done.", "backing_up");
   }
   const state: Active = {
     id,
