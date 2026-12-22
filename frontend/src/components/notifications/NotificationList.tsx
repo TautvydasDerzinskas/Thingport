@@ -22,10 +22,12 @@ import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import FolderSharedOutlinedIcon from "@mui/icons-material/FolderSharedOutlined";
 import EmojiEventsOutlinedIcon from "@mui/icons-material/EmojiEventsOutlined";
+import CelebrationOutlinedIcon from "@mui/icons-material/CelebrationOutlined";
 import HandymanOutlinedIcon from "@mui/icons-material/HandymanOutlined";
 import { matchLanguage } from "../../constants/languages";
 import { useTools } from "../../hooks/useTools";
 import type { Notification, NotificationType } from "../../api/notifications";
+import NewYearNotification from "../newYear/NewYearNotification";
 import { isNew } from "./useNotificationFeed";
 import { notificationTitle, toolNotificationTitle, toolNotificationTone } from "./notificationTitle";
 
@@ -43,6 +45,7 @@ const TYPE_STYLE: Record<NotificationType, { Icon: typeof SyncIcon; color: Palet
   federation: { Icon: HubOutlinedIcon, color: "success" },
   share: { Icon: FolderSharedOutlinedIcon, color: "primary" },
   achievement: { Icon: EmojiEventsOutlinedIcon, color: "warning" },
+  celebration: { Icon: CelebrationOutlinedIcon, color: "warning" },
   tool: { Icon: HandymanOutlinedIcon, color: "primary" },
   general: { Icon: NotificationsNoneIcon, color: null },
 };
@@ -135,6 +138,7 @@ function NotificationRow({
   const { Icon } = TYPE_STYLE[notification.type] ?? TYPE_STYLE.general;
   const color = colorOf(notification);
   const clickable = Boolean(notification.internal_path);
+  const newYear = notification.message?.key === "newYear" ? Number(notification.message.values?.year) : NaN;
 
   return (
     <Box
@@ -164,60 +168,69 @@ function NotificationRow({
           display: "flex",
           alignItems: "flex-start",
           gap: 1.5,
-          p: 1.25,
-          pr: 5,
+          ...(newYear ? {} : { p: 1.25, pr: 5 }),
           borderRadius: 1.5,
           cursor: clickable ? "pointer" : "default",
           outline: "none",
           "&:focus-visible": { boxShadow: (theme) => `0 0 0 2px ${theme.palette.primary.main}` },
         }}
       >
-        <Box
-          sx={(theme) => ({
-            width: 36,
-            height: 36,
-            flexShrink: 0,
-            borderRadius: "50%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: typeColor(theme, color),
-            bgcolor: alpha(typeColor(theme, color), 0.14),
-          })}
-        >
-          <Icon sx={{ fontSize: 19 }} />
-        </Box>
-        <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
-          <Typography variant="body2" fontWeight={highlighted ? 700 : 500} sx={{ wordBreak: "break-word" }}>
-            {notification.type === "tool" && notification.message?.key === "tool" ? (
-              <ToolTitle notification={notification} />
-            ) : (
-              notificationTitle(notification, t)
-            )}
-          </Typography>
-          {notification.body && (
-            <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-word" }}>
-              {notification.body}
-            </Typography>
-          )}
-          <Stack direction="row" alignItems="center" spacing={1.5}>
-            <Typography variant="caption" color="text.disabled">
-              {timeLabel(notification.created_at, t, locale)}
-            </Typography>
-            {notification.external_url && (
-              <Link
-                href={notification.external_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(event) => event.stopPropagation()}
-                sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, fontSize: 12 }}
-              >
-                {linkHost(notification.external_url) ?? t("notifications.viewSource")}
-                <OpenInNewIcon sx={{ fontSize: 12 }} />
-              </Link>
-            )}
-          </Stack>
-        </Stack>
+        {newYear ? (
+          <NewYearNotification
+            year={newYear}
+            title={notificationTitle(notification, t)}
+            time={timeLabel(notification.created_at, t, locale)}
+          />
+        ) : (
+          <>
+            <Box
+              sx={(theme) => ({
+                width: 36,
+                height: 36,
+                flexShrink: 0,
+                borderRadius: "50%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: typeColor(theme, color),
+                bgcolor: alpha(typeColor(theme, color), 0.14),
+              })}
+            >
+              <Icon sx={{ fontSize: 19 }} />
+            </Box>
+            <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+              <Typography variant="body2" fontWeight={highlighted ? 700 : 500} sx={{ wordBreak: "break-word" }}>
+                {notification.type === "tool" && notification.message?.key === "tool" ? (
+                  <ToolTitle notification={notification} />
+                ) : (
+                  notificationTitle(notification, t)
+                )}
+              </Typography>
+              {notification.body && (
+                <Typography variant="caption" color="text.secondary" sx={{ wordBreak: "break-word" }}>
+                  {notification.body}
+                </Typography>
+              )}
+              <Stack direction="row" alignItems="center" spacing={1.5}>
+                <Typography variant="caption" color="text.disabled">
+                  {timeLabel(notification.created_at, t, locale)}
+                </Typography>
+                {notification.external_url && (
+                  <Link
+                    href={notification.external_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => event.stopPropagation()}
+                    sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, fontSize: 12 }}
+                  >
+                    {linkHost(notification.external_url) ?? t("notifications.viewSource")}
+                    <OpenInNewIcon sx={{ fontSize: 12 }} />
+                  </Link>
+                )}
+              </Stack>
+            </Stack>
+          </>
+        )}
       </Box>
       <Tooltip title={t("notifications.delete")}>
         <IconButton
@@ -225,7 +238,14 @@ function NotificationRow({
           size="small"
           aria-label={t("notifications.delete")}
           onClick={() => onDelete(notification)}
-          sx={{ position: "absolute", top: 6, right: 6, transition: "opacity 120ms" }}
+          sx={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            transition: "opacity 120ms",
+            // On the greeting's night sky, in either theme.
+            ...(newYear ? { color: "common.white" } : {}),
+          }}
         >
           <CloseIcon sx={{ fontSize: 16 }} />
         </IconButton>

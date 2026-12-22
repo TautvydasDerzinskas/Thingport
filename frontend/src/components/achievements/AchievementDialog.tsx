@@ -34,6 +34,7 @@ const GLOW: Record<Material, string> = {
   diamond: "rgba(79, 220, 247, 0.4)",
   holo: "rgba(255, 110, 199, 0.35)",
   secret: "rgba(0, 184, 0, 0.35)",
+  festive: "rgba(255, 61, 139, 0.35)",
 };
 
 const isOwn = (item: Achievement): item is OwnAchievement => "count" in item;

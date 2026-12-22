@@ -17,7 +17,9 @@ export type BadgeCounter =
   | { kind: "synced" }
   | { kind: "syncSources" }
   | { kind: "regular" }
-  | { kind: "secret" };
+  | { kind: "secret" }
+  /** Given with the New Year greeting (services/newYearService.ts), a badge a year. */
+  | { kind: "newYear" };
 
 export type BadgeDef = {
   id: string;
@@ -74,8 +76,20 @@ export const BADGES: readonly BadgeDef[] = [
 
 const BY_ID = new Map(BADGES.map((badge) => [badge.id, badge]));
 
+/** The first year the greeting was there to give a badge with. */
+export const FIRST_NEW_YEAR = 2027;
+export const newYearBadge = (year: number) => `new-year:${year}`;
+
+/** A year's badge, which has no row in BADGES: there's one more every year. */
+function newYearDef(id: string): BadgeDef | undefined {
+  const year = /^new-year:(\d{4})$/.exec(id)?.[1];
+  return year && Number(year) >= FIRST_NEW_YEAR
+    ? { id, thresholds: [1], counter: { kind: "newYear" }, rank: 2 }
+    : undefined;
+}
+
 export function badgeDef(id: string): BadgeDef | undefined {
-  return BY_ID.get(id);
+  return BY_ID.get(id) ?? newYearDef(id);
 }
 
 /** Where a badge at `tier` sorts: higher first, a secret last. */

@@ -575,6 +575,7 @@
       "clearUnreadConfirm": "Supprimer toutes les notifications non lues ? Cette action est irréversible.",
       "clearSystemConfirm": "Supprimer toutes les notifications système ? Elles ne seront plus envoyées. Cette action est irréversible.",
       "messages": {
+        "newYear": "Bonne année {{year}} !",
         "importFailed": "Impossible d’importer un modèle",
         "alreadyInLibrary": "« {{name}} » est déjà dans votre bibliothèque",
         "imported": "« {{name}} » importé",
@@ -6274,6 +6275,24 @@
         "done": "Terminé"
       }
     },
+    "newYear": {
+      "title": "Bonne année, {{name}} !",
+      "titleNoName": "Bonne année !",
+      "wish": "Nous vous souhaitons la paix, et de la force pour tout ce que {{year}} apportera.",
+      "yours": "Votre année {{year}} dans Thingport",
+      "imported": "Importés",
+      "uploaded": "Téléversés",
+      "created": "Créés",
+      "topDownload": "Votre modèle le plus téléchargé",
+      "downloads_one": "{{count}} téléchargement",
+      "downloads_many": "{{count}} téléchargements",
+      "downloads_other": "{{count}} téléchargements",
+      "empty": "Rien de nouveau dans votre bibliothèque en {{year}}. C'est l'année idéale pour la remplir.",
+      "badge": "Nouveau badge : {{name}}",
+      "start": "Commencer {{year}}",
+      "reopen": "Revoyez votre année {{year}} dans Thingport",
+      "loadFailed": "Impossible d'ouvrir les vœux du Nouvel An."
+    },
     "achievements": {
       "title": "Succès",
       "help": "Des badges pour ce que cette personne a fait dans Thingport. Seuls ceux obtenus sont affichés.",
@@ -6303,16 +6322,22 @@
         "platinum": "Platine",
         "diamond": "Diamant",
         "holo": "Holographique",
-        "secret": "Secret"
+        "secret": "Secret",
+        "festive": "Festif"
       },
       "groups": {
         "milestones": "Étapes",
         "sites": "Sites",
         "tools": "Outils",
         "making": "Studio et synchronisation",
+        "celebrations": "Fêtes",
         "secrets": "Secrets"
       },
       "badges": {
+        "newYear": {
+          "name": "Nouvel An {{year}}",
+          "rule": "Ouvrez Thingport en janvier {{year}}"
+        },
         "downloads": {
           "name": "Téléchargeur",
           "rule_one": "Téléchargez un modèle",

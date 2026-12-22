@@ -14,6 +14,7 @@ export type NotificationType =
   | "federation"
   | "share"
   | "achievement"
+  | "celebration"
   | "tool"
   | "general";
 

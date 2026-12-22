@@ -26,6 +26,7 @@ import { ConfirmProvider, useConfirm } from "../ConfirmProvider";
 import { ToastProvider, useToast } from "../ToastProvider";
 import AchievementWatcher from "../achievements/AchievementWatcher";
 import { ProviderAboutProvider } from "../providerAbout/ProviderAboutProvider";
+import NewYearGreeting from "../newYear/NewYearGreeting";
 import { WhatsNewProvider } from "../whatsNew/WhatsNewProvider";
 import { PageHeaderContext, type PageHeader } from "./PageHeaderContext";
 import { NavigationHistoryProvider, useSmartBack } from "./NavigationHistoryContext";
@@ -194,6 +195,8 @@ function AppLayoutShell({
 }: ShellProps) {
   const { t } = useTranslation(["app", "common"]);
   const confirm = useConfirm();
+  // The New Year greeting has the screen.
+  const [greeting, setGreeting] = React.useState(false);
   const signedInId = user?.id;
   React.useEffect(() => {
     if (!signedInId) return;
@@ -353,7 +356,9 @@ function AppLayoutShell({
               {/* Comes up on its own when a look at the library finds models with no files left. */}
               <MissingFilesDialog />
               {/* Tells the user about a badge they've just earned, while achievements are on. */}
-              <AchievementWatcher />
+              <AchievementWatcher hold={greeting} />
+              {/* Fireworks and the past year, on the first visit in January. */}
+              {user && <NewYearGreeting user={user} onShowing={setGreeting} />}
               {openedTool && (
                 <React.Suspense fallback={null}>
                   <ToolWindow tool={openedTool.tool} onClose={closeTool} onUnauthorized={onUnauthorized} />

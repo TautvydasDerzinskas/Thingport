@@ -40,7 +40,8 @@ export function toastFor(
 const myModels = (badge?: string) =>
   badge ? `/authors/self?achievement=${encodeURIComponent(badge)}` : "/authors/self?achievements=all";
 
-export default function AchievementWatcher() {
+/** `hold`: something else has the screen (the New Year greeting), so what's found waits until it's gone. */
+export default function AchievementWatcher({ hold }: { hold: boolean }) {
   const { t } = useTranslation("app");
   const toast = useToast();
   const navigate = useNavigate();
@@ -77,9 +78,9 @@ export default function AchievementWatcher() {
     }
   }, [requests]);
 
-  // With no reveal open, what's held is toasted.
+  // With no reveal open or waiting, what's held is toasted.
   useEffect(() => {
-    if (reveals.length) return;
+    if (reveals.length || hold) return;
     const toastNow = toastFor(toastLater);
     if (!toastNow) return;
     setToastLater([]);
@@ -102,7 +103,7 @@ export default function AchievementWatcher() {
       action: { label: t("achievements.view"), onClick: () => navigate(myModels(item.id)) },
       autoHideMs: 8000,
     });
-  }, [navigate, reveals.length, t, toast, toastLater]);
+  }, [hold, navigate, reveals.length, t, toast, toastLater]);
 
   useEffect(() => {
     if (!on) return;
@@ -140,7 +141,7 @@ export default function AchievementWatcher() {
 
   return (
     <AchievementReveal
-      achievement={on ? (reveals[0] ?? null) : null}
+      achievement={on && !hold ? (reveals[0] ?? null) : null}
       onClose={() => setReveals((before) => before.slice(1))}
     />
   );

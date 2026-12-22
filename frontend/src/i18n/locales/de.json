@@ -563,6 +563,7 @@
       "clearUnreadConfirm": "Alle ungelesenen Benachrichtigungen löschen? Das kann nicht rückgängig gemacht werden.",
       "clearSystemConfirm": "Alle Systembenachrichtigungen löschen? Sie werden nicht erneut gesendet. Das kann nicht rückgängig gemacht werden.",
       "messages": {
+        "newYear": "Frohes neues Jahr {{year}}!",
         "importFailed": "Ein Modell konnte nicht importiert werden",
         "alreadyInLibrary": "„{{name}}“ ist schon in deiner Bibliothek",
         "imported": "„{{name}}“ importiert",
@@ -6014,6 +6015,23 @@
         "done": "Fertig"
       }
     },
+    "newYear": {
+      "title": "Frohes neues Jahr, {{name}}!",
+      "titleNoName": "Frohes neues Jahr!",
+      "wish": "Wir wünschen dir Frieden und Stärke für alles, was {{year}} bringt.",
+      "yours": "Dein {{year}} in Thingport",
+      "imported": "Importiert",
+      "uploaded": "Hochgeladen",
+      "created": "Erstellt",
+      "topDownload": "Dein am häufigsten heruntergeladenes Modell",
+      "downloads_one": "{{count}} Download",
+      "downloads_other": "{{count}} Downloads",
+      "empty": "{{year}} kam nichts Neues in deine Bibliothek. Dieses Jahr ist ideal, um sie zu füllen.",
+      "badge": "Neues Abzeichen: {{name}}",
+      "start": "{{year}} starten",
+      "reopen": "Sieh dir dein {{year}} in Thingport an",
+      "loadFailed": "Der Neujahrsgruß konnte nicht geöffnet werden."
+    },
     "achievements": {
       "title": "Erfolge",
       "help": "Abzeichen für das, was diese Person in Thingport gemacht hat. Es werden nur die erreichten angezeigt.",
@@ -6041,16 +6059,22 @@
         "platinum": "Platin",
         "diamond": "Diamant",
         "holo": "Holografisch",
-        "secret": "Geheim"
+        "secret": "Geheim",
+        "festive": "Festlich"
       },
       "groups": {
         "milestones": "Meilensteine",
         "sites": "Plattformen",
         "tools": "Tools",
         "making": "Studio & Synchronisierung",
+        "celebrations": "Feste",
         "secrets": "Geheimnisse"
       },
       "badges": {
+        "newYear": {
+          "name": "Neujahr {{year}}",
+          "rule": "Besuche Thingport im Januar {{year}}"
+        },
         "downloads": {
           "name": "Downloader",
           "rule_one": "Lade ein Modell herunter",
