@@ -17,7 +17,7 @@ import { BACKUP_KEEP_OPTIONS, backupsApi, type BackupOverview, type BackupSettin
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
 import { formatBytes } from "../MigratePage/parts";
-import { BACKUP_GUIDE, errorText, k, requestCode, settingsToSave, weekdayName } from "./parts";
+import { BACKUP_GUIDE, errorText, k, localZone, requestCode, settingsToSave, weekdayName } from "./parts";
 
 type Props = {
   settings: BackupSettings;
@@ -53,13 +53,13 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
   const [error, setError] = React.useState<string | null>(null);
   const change = (patch: Partial<BackupSettings>) => setDraft((previous) => ({ ...previous, ...patch }));
   const off = draft.schedule === "off";
+  const toSave = settingsToSave(settings, draft, localZone());
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      onSaved(await backupsApi.saveSettings(settingsToSave(settings, draft, here)));
+      onSaved(await backupsApi.saveSettings(toSave));
       onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -104,6 +104,9 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
           )}
           {!off && (
             <Row label={t(k("settings.time"))}>
+              <Typography variant="caption" color="text.secondary">
+                {toSave.time_zone}
+              </Typography>
               <TextField
                 type="time"
                 size="small"

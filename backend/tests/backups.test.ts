@@ -128,7 +128,8 @@ describe("holding every model", () => {
     const release = await pausing;
     expect(release).not.toBeNull();
     await first;
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    // Everything that can run by now has: a turn that isn't held needs no more than this.
+    await new Promise((resolve) => setImmediate(resolve));
     expect(order).toEqual(["first"]);
     release!();
     await second;
