@@ -69,6 +69,23 @@ export function sslEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/** What pg_dump and psql need to reach the live database, as safely as the live connection does, and nothing else of
+ *  this process's. Null when there's no database set. */
+export function liveDatabaseEnv(appName: string): NodeJS.ProcessEnv | null {
+  const live = liveDatabaseServer();
+  if (!live) return null;
+  return {
+    ...baseEnv(),
+    ...sslEnv(),
+    PGHOST: live.host.replace(/^\[|\]$/g, ""),
+    PGPORT: String(live.port),
+    PGUSER: live.user,
+    PGPASSWORD: live.password,
+    PGDATABASE: live.database,
+    PGAPPNAME: appName,
+  };
+}
+
 function url(user: string, password: string, database: string, extra = ""): string {
   const { host, port } = server();
   const ssl = liveSsl().toString();

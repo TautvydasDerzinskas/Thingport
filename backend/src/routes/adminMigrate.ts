@@ -6,6 +6,7 @@ import multer from "multer";
 import { z } from "zod";
 import { createExportToken, exportTokenState, revokeExportToken } from "../services/migrate/export";
 import {
+  assertNoBackup,
   assertSettled,
   changeFolder,
   getRun,
@@ -95,10 +96,11 @@ router.get(
 // From another Thingport instance: its database dump, uploaded or as a path on this server, and its storage folder.
 router.post(
   "/thingport",
-  // Before the upload is written: settling clears the folder uploads go to.
+  // Before the upload is written: settling clears the folder uploads go to, and a backup would turn it away after.
   (_req, _res, next) => {
     try {
       assertSettled();
+      assertNoBackup();
       next();
     } catch (err) {
       next(err);

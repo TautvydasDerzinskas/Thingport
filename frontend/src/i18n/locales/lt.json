@@ -596,6 +596,15 @@
         "importRunFrom_many": "{{site}}: importuota {{done}} iš {{count}} modelio",
         "importRunFrom_other": "{{site}}: importuota {{done}} iš {{count}} modelių",
         "bridgeUpdate": "Yra nauja Thingport Bridge versija {{version}}",
+        "backupDone_one": "Kopija sukurta: išsaugotas {{count}} modelis",
+        "backupDone_few": "Kopija sukurta: išsaugoti {{count}} modeliai",
+        "backupDone_many": "Kopija sukurta: išsaugota {{count}} modelio",
+        "backupDone_other": "Kopija sukurta: išsaugota {{count}} modelių",
+        "backupIncomplete_one": "Kopija sukurta: {{count}} failo nepavyko nuskaityti, jo kopijoje nėra",
+        "backupIncomplete_few": "Kopija sukurta: {{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
+        "backupIncomplete_many": "Kopija sukurta: {{count}} failo nepavyko nuskaityti, jo kopijoje nėra",
+        "backupIncomplete_other": "Kopija sukurta: {{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
+        "backupFailed": "Nepavyko sukurti atsarginės kopijos",
         "migrateDone_one": "Perkėlimas baigtas: perkeltas {{count}} modelis",
         "migrateDone_few": "Perkėlimas baigtas: perkelti {{count}} modeliai",
         "migrateDone_many": "Perkėlimas baigtas: perkelta {{count}} modelio",
@@ -2523,6 +2532,10 @@
           "migration_started": "Pradėtas perkėlimas",
           "migration_export_created": "Sukurtas perkėlimo raktas",
           "migration_export_revoked": "Atšauktas perkėlimo raktas",
+          "backup_created": "Sukūrė atsarginę kopiją",
+          "backup_downloaded": "Atsisiuntė atsarginę kopiją",
+          "backup_deleted": "Ištrynė atsarginę kopiją",
+          "backup_settings_changed": "Pakeitė atsarginių kopijų nustatymus",
           "migration_export_read": "Nukopijuotas kito egzemplioriaus",
           "achievement_settings_changed": "Pakeisti pasiekimai",
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
@@ -3349,6 +3362,90 @@
           "loadFailed": "Nepavyko įkelti pasiekimų nustatymo."
         }
       },
+      "backups": {
+        "heading": "Atsarginės kopijos",
+        "loadFailed": "Nepavyko įkelti atsarginių kopijų.",
+        "failed": "Nepavyko sukurti atsarginės kopijos ({{time}}).",
+        "ready": "Atsarginė kopija paruošta",
+        "file": {
+          "title": "Vienas kopijos failas",
+          "help": "Pirmoji kopija apima viską. Vėlesnės prideda tik naujus ir pakeistus failus, bet kiekviena yra išsami.",
+          "text": "Visi modeliai, nuotraukos, paskyros ir nustatymai viename faile, kurį galite laikyti saugioje vietoje.",
+          "about": "Apie {{size}}",
+          "create": "Sukurti failą"
+        },
+        "auto": {
+          "title": "Automatinės kopijos",
+          "text": "Kopijuoja naujus ir pakeistus modelius į šio serverio aplanką.",
+          "on": "Įjungta",
+          "off": "Išjungta",
+          "dailyAt": "Kasdien {{time}}",
+          "weeklyAt": "Kas savaitę: {{day}}, {{time}}",
+          "keeps": "Saugoma: {{number}}",
+          "settings": "Nustatymai",
+          "setUp": "Nustatyti"
+        },
+        "settings": {
+          "schedule": "Tvarkaraštis",
+          "scheduleHelp": "Kol kuriama kopija, galima dirbti toliau.",
+          "off": "Išjungta",
+          "daily": "Kasdien",
+          "weekly": "Kas savaitę",
+          "day": "Diena",
+          "time": "Laikas",
+          "keep": "Kiek kopijų saugoti",
+          "keepHelp": "Senesnės automatinės kopijos ištrinamos. Jūsų sukurtos lieka, kol jas ištrinsite.",
+          "folder": "Aplankas",
+          "folderHelp": "Kopijose yra paskyros ir prisijungimai prie modelių svetainių, todėl laikykite jas privačiai.",
+          "free": "Laisva {{size}}."
+        },
+        "sameDisk": {
+          "text": "Kopijos yra tame pačiame diske kaip ir biblioteka, todėl diskui sugedus prarastumėte abi.",
+          "action": "Naudoti kitą diską"
+        },
+        "running": {
+          "looking": "Ieškoma naujų ir pakeistų failų…",
+          "files": "Kuriama kopija…",
+          "database": "Išsaugomos paskyros ir nustatymai…",
+          "count": "Failai: {{done}} iš {{total}}",
+          "bytes": "{{done}} iš {{total}}.",
+          "leave": "Galite palikti šį puslapį."
+        },
+        "list": {
+          "models_one": "{{count}} modelis",
+          "models_few": "{{count}} modeliai",
+          "models_many": "{{count}} modelio",
+          "models_other": "{{count}} modelių",
+          "unreadable_one": "{{count}} failo nepavyko nuskaityti, jo kopijoje nėra",
+          "unreadable_few": "{{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
+          "unreadable_many": "{{count}} failo nepavyko nuskaityti, jo kopijoje nėra",
+          "unreadable_other": "{{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
+          "manual": "Sukurta rankiniu būdu",
+          "auto": "Automatinė",
+          "complete": "Išsami",
+          "added": "Pridėta {{size}}",
+          "used": "Užima {{size}}",
+          "empty": "Atsarginių kopijų dar nėra",
+          "download": "Atsisiųsti",
+          "actions": "Kopijos veiksmai",
+          "delete": "Ištrinti",
+          "deleteTitle": "Ištrinti šią kopiją?",
+          "deleteConfirm": "Biblioteka ir kitos kopijos nepasikeis."
+        },
+        "errors": {
+          "no_database": "Duomenų bazė dar nenustatyta.",
+          "no_dump_tool": "Serveryje nėra „pg_dump“, kuris išsaugo duomenų bazę.",
+          "dump_failed": "Nepavyko išsaugoti duomenų bazės. Priežastis nurodyta serverio žurnale.",
+          "no_space": "Diskas, kuriame laikomos kopijos, pilnas.",
+          "not_writable": "Thingport negali rašyti į kopijų aplanką.",
+          "models_busy": "Modeliai visą laiką buvo keičiami. Bandykite, kai bus ramiau.",
+          "migrating": "Vyksta perkėlimas. Bandykite, kai jis baigsis.",
+          "busy": "Kopija jau kuriama.",
+          "in_use": "Ši kopija naudojama. Bandykite po akimirkos.",
+          "damaged": "Ši kopija sugadinta: trūksta dalies failų.",
+          "unexpected": "Įvyko klaida. Daugiau informacijos rasite serverio žurnale."
+        }
+      },
       "migrate": {
         "heading": "Perkėlimas",
         "thingport": {
@@ -3691,6 +3788,7 @@
         "errors": {
           "outside": "Nurodykite kelią aplanke {{root}}: seno egzemplioriaus failai skaitomi tik iš ten.",
           "busy": "Perkėlimas jau vyksta.",
+          "backing_up": "Kuriama atsarginė kopija. Bandykite dar kartą, kai ji bus baigta.",
           "storage_move": "Modelių failai perkeliami. Pradėkite perkėlimą, kai tai baigsis.",
           "settling": "Serveris dar tvarko perkėlimus, kurie vyko prieš jam persikraunant. Bandykite po minutės.",
           "plain_dump": "Tai paprasta SQL kopija. Padarykite ją pg_dump savuoju formatu: pg_dump -Fc.",

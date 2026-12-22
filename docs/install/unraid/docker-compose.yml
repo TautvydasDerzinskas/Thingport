@@ -85,6 +85,8 @@ services:
       # - /mnt/user/appdata/thingport/consume:/app/consume
       # Optional: another Thingport instance's database dump and storage folder, read by Administration -> Migrate.
       # - /mnt/user/appdata/thingport/migrate:/app/migrate:ro
+      # Optional: a folder for backups (Administration -> Backups), best on another disk than the library.
+      # - /mnt/user/appdata/thingport/backups:/app/backups
     networks:
       - app-net
     labels:

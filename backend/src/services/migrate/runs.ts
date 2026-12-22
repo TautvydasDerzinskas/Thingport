@@ -9,6 +9,7 @@ import { createLog } from "../auditLog";
 import { createNotification } from "../notificationService";
 import { discardPrintOrThrow } from "../printCreation";
 import { currentStorageMove } from "../storageMoveService";
+import { backupBusy } from "../backup/busy";
 import { holdMigrationBusy } from "./busy";
 import { MigrateError, MigrateHttpError, storedError } from "./errors";
 import { readSourceHistory } from "./history";
@@ -121,6 +122,7 @@ function claim(id: string, kind: Active["kind"], step: RunProgress["step"]): Act
   if (currentStorageMove()?.running) {
     throw new HttpError(409, "Model files are being moved. Start the migration once that's done.", "storage_move");
   }
+  assertNoBackup();
   const state: Active = {
     id,
     kind,
@@ -130,6 +132,12 @@ function claim(id: string, kind: Active["kind"], step: RunProgress["step"]): Act
   };
   active = state;
   return state;
+}
+
+/** Turns a run away during a backup: its models come, and a discard files them, outside the turns a backup holds, so
+ *  their files and rows could be of two moments. */
+export function assertNoBackup(): void {
+  if (backupBusy()) throw new HttpError(409, "A backup is running. Try again once it's done.", "backing_up");
 }
 
 /** Turns a run away while the last process's are being settled. */
@@ -150,6 +158,7 @@ function assertFree(): void {
   if (currentStorageMove()?.running) {
     throw new HttpError(409, "Model files are being moved. Start the migration once that's done.", "storage_move");
   }
+  assertNoBackup();
 }
 
 /** Gives the slot back, if it's still this run's. Called as soon as the run's status says it's over, so whoever sees
@@ -768,6 +777,7 @@ async function executeManyfold(state: Active, remote: ManyfoldRemote, options: M
  *  stopped part-way left in its folder go where they belong first. */
 export async function removeRun(id: string): Promise<void> {
   assertSettled();
+  assertNoBackup();
   if (discarding.has(id)) throw new HttpError(409, "A migration is under way already.", "busy");
   // Held before the first await and through the cleanup: a Start that came in meanwhile would otherwise find the run
   // still "ready" and merge from a working copy that's being dropped. A database switch is turned away too, or the

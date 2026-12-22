@@ -66,6 +66,8 @@ services:
       # - /path/to/consume:/app/consume
       # Optional: another Thingport instance's database dump and storage folder, read by Administration -> Migrate.
       # - /path/to/old-thingport:/app/migrate:ro
+      # Optional: a folder for backups (Administration -> Backups), best on another disk than the library.
+      # - /path/to/backups:/app/backups
     networks:
       - app-net
 

@@ -407,6 +407,15 @@ export const DOCS = [
       "Turn connected instances on, connect to another instance, answer requests and look after partners, step by step, a home instance behind its router included.",
   },
   {
+    slug: "guides/backups",
+    source: "docs/guides/backups.md",
+    group: "Administration",
+    title: "Back up Thingport",
+    nav: "Backups",
+    description:
+      "Save every model, picture, account and setting in one file, let Thingport back itself up daily or weekly, keep backups on another disk, and restore one.",
+  },
+  {
     slug: "guides/migrate",
     source: "docs/guides/migrate.md",
     group: "Administration",

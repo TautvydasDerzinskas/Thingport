@@ -830,6 +830,7 @@ const SHOTS = [
   },
   { name: "53_admin_social", run: (page) => open(page, "/admin-social") },
   { name: "54_admin_migrate", run: (page) => open(page, "/admin-migrate") },
+  { name: "66_admin_backups", run: (page) => open(page, "/admin-backups") },
   {
     name: "55_configuration_printer",
     run: async (page) => {

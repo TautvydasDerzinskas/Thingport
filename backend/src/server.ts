@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { API_PORT } from "./config";
 import "./db"; // ensures storage directories exist before we start serving
 import { startConsumeWatcher } from "./services/consumeService";
+import { startBackupScheduler } from "./services/backup/schedule";
 import { startCollectionSyncScheduler } from "./services/collectionSyncRunner";
 import {
   holdImportWorker,
@@ -80,6 +81,7 @@ async function boot(): Promise<void> {
     console.log(`Thingport API listening on port ${API_PORT}`);
     startConsumeWatcher();
     startCollectionSyncScheduler();
+    startBackupScheduler();
     startNotificationCleanup();
     startSystemNotificationSync();
     // Only where an admin turned connected instances on; elsewhere Fedify is never even loaded.

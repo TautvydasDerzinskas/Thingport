@@ -589,6 +589,13 @@
         "importRunFrom_many": "{{done}} sur {{count}} de modèles importés depuis {{site}}",
         "importRunFrom_other": "{{done}} sur {{count}} modèles importés depuis {{site}}",
         "bridgeUpdate": "Thingport Bridge {{version}} est disponible",
+        "backupDone_one": "Sauvegarde terminée : {{count}} modèle est en sécurité",
+        "backupDone_many": "Sauvegarde terminée : {{count}} modèles sont en sécurité",
+        "backupDone_other": "Sauvegarde terminée : {{count}} modèles sont en sécurité",
+        "backupIncomplete_one": "Sauvegarde terminée : {{count}} fichier illisible n'y est pas",
+        "backupIncomplete_many": "Sauvegarde terminée : {{count}} fichiers illisibles n'y sont pas",
+        "backupIncomplete_other": "Sauvegarde terminée : {{count}} fichiers illisibles n'y sont pas",
+        "backupFailed": "Une sauvegarde a échoué",
         "migrateDone_one": "Migration terminée : {{count}} modèle est venu",
         "migrateDone_many": "Migration terminée : {{count}} de modèles sont venus",
         "migrateDone_other": "Migration terminée : {{count}} modèles sont venus",
@@ -2498,6 +2505,10 @@
           "migration_started": "Migration lancée",
           "migration_export_created": "Jeton de migration créé",
           "migration_export_revoked": "Jeton de migration révoqué",
+          "backup_created": "A créé une sauvegarde",
+          "backup_downloaded": "A téléchargé une sauvegarde",
+          "backup_deleted": "A supprimé une sauvegarde",
+          "backup_settings_changed": "A modifié les réglages des sauvegardes",
           "migration_export_read": "Copiée par une autre instance",
           "achievement_settings_changed": "Succès modifiés",
           "storage_cleanup_started": "Libération d’espace lancée",
@@ -3306,6 +3317,88 @@
           "loadFailed": "Impossible de charger le réglage des succès."
         }
       },
+      "backups": {
+        "heading": "Sauvegardes",
+        "loadFailed": "Impossible de charger les sauvegardes.",
+        "failed": "La sauvegarde du {{time}} a échoué.",
+        "ready": "Votre sauvegarde est prête",
+        "file": {
+          "title": "Un seul fichier de sauvegarde",
+          "help": "La première sauvegarde copie tout. Les suivantes n'ajoutent que les fichiers nouveaux ou modifiés, mais chacune est complète.",
+          "text": "Tous les modèles, photos, comptes et réglages dans un fichier à garder en lieu sûr.",
+          "about": "Environ {{size}}",
+          "create": "Créer le fichier"
+        },
+        "auto": {
+          "title": "Sauvegardes automatiques",
+          "text": "Copie les modèles nouveaux ou modifiés dans un dossier de ce serveur.",
+          "on": "Activées",
+          "off": "Désactivées",
+          "dailyAt": "Tous les jours à {{time}}",
+          "weeklyAt": "Chaque semaine : {{day}}, {{time}}",
+          "keeps": "En garde {{number}}",
+          "settings": "Réglages",
+          "setUp": "Configurer"
+        },
+        "settings": {
+          "schedule": "Fréquence",
+          "scheduleHelp": "Chacun peut continuer à travailler pendant une sauvegarde.",
+          "off": "Jamais",
+          "daily": "Chaque jour",
+          "weekly": "Chaque semaine",
+          "day": "Jour",
+          "time": "Heure",
+          "keep": "Sauvegardes à garder",
+          "keepHelp": "Les sauvegardes automatiques plus anciennes sont supprimées. Celles que vous créez restent jusqu'à ce que vous les supprimiez.",
+          "folder": "Dossier",
+          "folderHelp": "Les sauvegardes contiennent les comptes et les connexions aux sites de modèles : gardez-les privées.",
+          "free": "{{size}} libres."
+        },
+        "sameDisk": {
+          "text": "Les sauvegardes sont sur le même disque que votre bibliothèque : une panne emporterait les deux.",
+          "action": "Utiliser un autre disque"
+        },
+        "running": {
+          "looking": "Recherche des fichiers nouveaux ou modifiés…",
+          "files": "Sauvegarde en cours…",
+          "database": "Enregistrement des comptes et des réglages…",
+          "count": "{{done}} fichiers sur {{total}}",
+          "bytes": "{{done}} sur {{total}}.",
+          "leave": "Vous pouvez quitter cette page."
+        },
+        "list": {
+          "models_one": "{{count}} modèle",
+          "models_many": "{{count}} modèles",
+          "models_other": "{{count}} modèles",
+          "unreadable_one": "{{count}} fichier illisible n'y est pas",
+          "unreadable_many": "{{count}} fichiers illisibles n'y sont pas",
+          "unreadable_other": "{{count}} fichiers illisibles n'y sont pas",
+          "manual": "Créée à la main",
+          "auto": "Automatique",
+          "complete": "Complète",
+          "added": "{{size}} ajoutés",
+          "used": "{{size}} utilisés",
+          "empty": "Aucune sauvegarde pour l'instant",
+          "download": "Télécharger",
+          "actions": "Actions de la sauvegarde",
+          "delete": "Supprimer",
+          "deleteTitle": "Supprimer cette sauvegarde ?",
+          "deleteConfirm": "Votre bibliothèque et les autres sauvegardes ne changent pas."
+        },
+        "errors": {
+          "no_database": "La base de données n'est pas encore configurée.",
+          "no_dump_tool": "Il manque au serveur pg_dump, qui enregistre la base de données.",
+          "dump_failed": "La base de données n'a pas pu être enregistrée. Le journal du serveur dit pourquoi.",
+          "no_space": "Le disque des sauvegardes est plein.",
+          "not_writable": "Thingport ne peut pas écrire dans le dossier des sauvegardes.",
+          "models_busy": "Des modèles changeaient sans arrêt. Réessayez à un moment plus calme.",
+          "migrating": "Une migration est en cours. Réessayez une fois qu'elle est finie.",
+          "busy": "Une sauvegarde est déjà en cours.",
+          "in_use": "Cette sauvegarde est en cours d'utilisation. Réessayez dans un instant.",
+          "damaged": "Cette sauvegarde est endommagée : il lui manque des fichiers.",
+          "unexpected": "Une erreur s'est produite. Le journal du serveur en dit plus."
+        }
+      },
       "migrate": {
         "heading": "Migrer",
         "thingport": {
@@ -3605,6 +3698,7 @@
         "errors": {
           "outside": "Indiquez un chemin dans {{root}} : les fichiers de l’ancienne instance ne sont lus que depuis cet endroit.",
           "busy": "Une migration est déjà en cours.",
+          "backing_up": "Une sauvegarde est en cours. Réessayez une fois qu'elle est finie.",
           "storage_move": "Les fichiers des modèles sont en cours de déplacement. Lancez la migration une fois que c’est fini.",
           "settling": "Le serveur règle encore les migrations qu’il menait avant de redémarrer. Réessayez dans une minute.",
           "plain_dump": "C’est un dump SQL brut. Faites-en un au format personnalisé de pg_dump : pg_dump -Fc.",

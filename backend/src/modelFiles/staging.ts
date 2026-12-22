@@ -8,9 +8,12 @@ import path from "node:path";
 import { STORAGE } from "../config";
 import { listFolder, makeFolder, removeTree } from "./storageFs";
 
-/** Storage's own folders, which hold no model's files: staging, and Migrate's uploads and runs. */
+/** Storage's own folders, which hold no model's files: staging, Migrate's uploads and runs, and the backups while they
+ *  have no folder of their own. */
 export const STAGING_FOLDER = ".staging";
-const INTERNAL = new Set([STAGING_FOLDER, ".migrate"]);
+export const MIGRATE_FOLDER = ".migrate";
+export const BACKUPS_FOLDER = ".backups";
+const INTERNAL = new Set([STAGING_FOLDER, MIGRATE_FOLDER, BACKUPS_FOLDER]);
 
 export const STAGING = path.join(STORAGE, STAGING_FOLDER);
 

@@ -589,6 +589,13 @@
         "importRunFrom_many": "{{done}} de {{count}} de modelos importados desde {{site}}",
         "importRunFrom_other": "{{done}} de {{count}} modelos importados desde {{site}}",
         "bridgeUpdate": "Thingport Bridge {{version}} ya está disponible",
+        "backupDone_one": "Copia terminada: {{count}} modelo está a salvo",
+        "backupDone_many": "Copia terminada: {{count}} modelos están a salvo",
+        "backupDone_other": "Copia terminada: {{count}} modelos están a salvo",
+        "backupIncomplete_one": "Copia terminada: {{count}} archivo no se pudo leer y no está incluido",
+        "backupIncomplete_many": "Copia terminada: {{count}} archivos no se pudieron leer y no están incluidos",
+        "backupIncomplete_other": "Copia terminada: {{count}} archivos no se pudieron leer y no están incluidos",
+        "backupFailed": "Una copia de seguridad ha fallado",
         "migrateDone_one": "Migración terminada: vino {{count}} modelo",
         "migrateDone_many": "Migración terminada: vinieron {{count}} de modelos",
         "migrateDone_other": "Migración terminada: vinieron {{count}} modelos",
@@ -2498,6 +2505,10 @@
           "migration_started": "Migración iniciada",
           "migration_export_created": "Token de migración creado",
           "migration_export_revoked": "Token de migración revocado",
+          "backup_created": "Creó una copia de seguridad",
+          "backup_downloaded": "Descargó una copia de seguridad",
+          "backup_deleted": "Eliminó una copia de seguridad",
+          "backup_settings_changed": "Cambió los ajustes de las copias de seguridad",
           "migration_export_read": "Copiada por otra instancia",
           "achievement_settings_changed": "Logros cambiados",
           "storage_cleanup_started": "Se empezó a liberar espacio",
@@ -3306,6 +3317,88 @@
           "loadFailed": "No se pudo cargar la configuración de logros."
         }
       },
+      "backups": {
+        "heading": "Copias de seguridad",
+        "loadFailed": "No se han podido cargar las copias de seguridad.",
+        "failed": "La copia de seguridad del {{time}} ha fallado.",
+        "ready": "Tu copia de seguridad está lista",
+        "file": {
+          "title": "Un archivo de copia",
+          "help": "La primera copia lo incluye todo. Las siguientes solo añaden archivos nuevos y modificados, pero cada una está completa.",
+          "text": "Todos los modelos, fotos, cuentas y ajustes en un archivo para guardar en un lugar seguro.",
+          "about": "Unos {{size}}",
+          "create": "Crear archivo"
+        },
+        "auto": {
+          "title": "Copias automáticas",
+          "text": "Copia los modelos nuevos y modificados a una carpeta de este servidor.",
+          "on": "Activadas",
+          "off": "Desactivadas",
+          "dailyAt": "Cada día a las {{time}}",
+          "weeklyAt": "Cada semana: {{day}}, {{time}}",
+          "keeps": "Conserva {{number}}",
+          "settings": "Ajustes",
+          "setUp": "Configurar"
+        },
+        "settings": {
+          "schedule": "Frecuencia",
+          "scheduleHelp": "Se puede seguir trabajando mientras se hace una copia.",
+          "off": "Nunca",
+          "daily": "Cada día",
+          "weekly": "Cada semana",
+          "day": "Día",
+          "time": "Hora",
+          "keep": "Copias que conservar",
+          "keepHelp": "Las copias automáticas más antiguas se eliminan. Las que creas tú se quedan hasta que las elimines.",
+          "folder": "Carpeta",
+          "folderHelp": "Las copias contienen cuentas e inicios de sesión en sitios de modelos, así que mantenlas en privado.",
+          "free": "{{size}} libres."
+        },
+        "sameDisk": {
+          "text": "Las copias están en el mismo disco que tu biblioteca: si falla, perderás ambas.",
+          "action": "Usar otro disco"
+        },
+        "running": {
+          "looking": "Buscando archivos nuevos y modificados…",
+          "files": "Haciendo la copia…",
+          "database": "Guardando cuentas y ajustes…",
+          "count": "{{done}} de {{total}} archivos",
+          "bytes": "{{done}} de {{total}}.",
+          "leave": "Puedes salir de esta página."
+        },
+        "list": {
+          "models_one": "{{count}} modelo",
+          "models_many": "{{count}} modelos",
+          "models_other": "{{count}} modelos",
+          "unreadable_one": "{{count}} archivo no se pudo leer y no está incluido",
+          "unreadable_many": "{{count}} archivos no se pudieron leer y no están incluidos",
+          "unreadable_other": "{{count}} archivos no se pudieron leer y no están incluidos",
+          "manual": "Creada a mano",
+          "auto": "Automática",
+          "complete": "Completa",
+          "added": "{{size}} añadidos",
+          "used": "{{size}} en uso",
+          "empty": "Aún no hay copias de seguridad",
+          "download": "Descargar",
+          "actions": "Acciones de la copia",
+          "delete": "Eliminar",
+          "deleteTitle": "¿Eliminar esta copia?",
+          "deleteConfirm": "Tu biblioteca y las demás copias no cambian."
+        },
+        "errors": {
+          "no_database": "La base de datos aún no está configurada.",
+          "no_dump_tool": "Al servidor le falta pg_dump, que guarda la base de datos.",
+          "dump_failed": "No se ha podido guardar la base de datos. El registro del servidor indica por qué.",
+          "no_space": "El disco de las copias está lleno.",
+          "not_writable": "Thingport no puede escribir en la carpeta de copias.",
+          "models_busy": "Los modelos no dejaban de cambiar. Inténtalo en un momento más tranquilo.",
+          "migrating": "Hay una migración en curso. Inténtalo cuando termine.",
+          "busy": "Ya se está haciendo una copia.",
+          "in_use": "Esta copia se está usando. Inténtalo dentro de un momento.",
+          "damaged": "Esta copia está dañada: le faltan archivos.",
+          "unexpected": "Algo ha salido mal. El registro del servidor dice más."
+        }
+      },
       "migrate": {
         "heading": "Migrar",
         "thingport": {
@@ -3605,6 +3698,7 @@
         "errors": {
           "outside": "Indica una ruta dentro de {{root}}: los archivos de la instancia antigua solo se leen de ahí.",
           "busy": "Ya hay una migración en curso.",
+          "backing_up": "Se está haciendo una copia de seguridad. Vuelve a intentarlo cuando termine.",
           "storage_move": "Se están moviendo los archivos de los modelos. Empieza la migración cuando termine.",
           "settling": "El servidor aún está resolviendo las migraciones que tenía en curso antes de reiniciarse. Inténtalo de nuevo en un minuto.",
           "plain_dump": "Es un volcado SQL plano. Haz uno con el formato propio de pg_dump: pg_dump -Fc.",

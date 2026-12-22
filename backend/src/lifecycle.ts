@@ -5,6 +5,7 @@
 import type { Server } from "node:http";
 import { prisma } from "./db";
 import { closeLanes } from "./modelFiles/lane";
+import { closeBackups } from "./services/backup/busy";
 import { stopLinks } from "./federation/links";
 
 const DEFAULT_GRACE_MS = 8000;
@@ -33,6 +34,8 @@ export async function shutDown(
   // long poll down its link is answered at once, rather than hold the stop for its 10 s.
   server.closeIdleConnections();
   stopLinks();
+  // Before the lanes: it may be holding every model, and the turns waiting for it.
+  closeBackups();
   const { drained, cut } = await closeLanes(graceMs);
   if (!drained) console.warn(`Stopped before the turns of ${cut.join(", ")} finished; the next start settles them`);
   const left = Math.max(0, graceMs - (Date.now() - started));

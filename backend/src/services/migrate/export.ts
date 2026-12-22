@@ -7,8 +7,7 @@ import { STORAGE } from "../../config";
 import { prisma } from "../../db";
 import { fileState, isMissingError } from "../../modelFiles/storageFs";
 import { createLog } from "../auditLog";
-import { liveDatabaseServer } from "../databaseSettingsService";
-import { sslEnv } from "./postgres";
+import { liveDatabaseEnv } from "./postgres";
 import { isAbsent } from "./sourceFiles";
 
 // Letting another Thingport instance copy this one online; services/migrate/remote.ts is the other side. An admin makes
@@ -147,23 +146,10 @@ export async function storageFolder(relative: string, limit = FOLDER_LIMIT): Pro
 /** Streams this instance's database as a pg_dump custom-format archive. The answer starts with the dump's first bytes,
  *  so a pg_dump that can't start says why instead of sending an empty file. */
 export function streamDump(res: Response): void {
-  const live = liveDatabaseServer();
-  if (!live) {
+  const env = liveDatabaseEnv("thingport-migrate-export");
+  if (!env) {
     res.status(500).json({ detail: "This instance's database connection isn't set.", code: "no_database" });
     return;
-  }
-  const env: NodeJS.ProcessEnv = {
-    // As safely as the live connection reaches it.
-    ...sslEnv(),
-    PGHOST: live.host.replace(/^\[|\]$/g, ""),
-    PGPORT: String(live.port),
-    PGUSER: live.user,
-    PGPASSWORD: live.password,
-    PGDATABASE: live.database,
-    PGAPPNAME: "thingport-migrate-export",
-  };
-  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ"]) {
-    if (process.env[key] !== undefined) env[key] = process.env[key];
   }
   const child = spawn(process.env.PG_DUMP_PATH || "pg_dump", ["-Fc"], { env, stdio: ["ignore", "pipe", "pipe"] });
   let started = false;
