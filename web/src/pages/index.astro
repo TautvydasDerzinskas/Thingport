@@ -2,7 +2,6 @@
 import { Image, getImage } from "astro:assets";
 import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import FeaturedOn from "../components/FeaturedOn.astro";
 import Icon from "../components/Icon.astro";
 import { communityItems } from "../lib/community";
 import { LINKS, PROVIDER_NAMES, SITE_NAME } from "../lib/site.mjs";
@@ -733,8 +732,6 @@ const arrowRight = "M9 5l7 7-7 7";
         </div>
       </div>
     </section>
-
-    <FeaturedOn />
   </div>
 </BaseLayout>
 
