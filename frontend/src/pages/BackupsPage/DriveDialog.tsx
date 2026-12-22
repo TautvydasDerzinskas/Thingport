@@ -118,7 +118,9 @@ const OpenGoogle = ({
  *  self-hosted app share one, gives Thingport its file, turns Drive on and signs in. */
 export default function DriveDialog({ place, onSaved, onClose, onBack, onUnauthorized }: Props) {
   const { t } = useTranslation(["app", "common"]);
-  const [step, setStep] = React.useState<Step>(place ? 3 : 0);
+  /** A place there is only has to be signed in to again, unless it's the client that Google refuses. */
+  const [first] = React.useState<Step>(!place ? 0 : place.error?.code === "drive_project" ? 1 : 3);
+  const [step, setStep] = React.useState<Step>(first);
   const [client, setClient] = React.useState({ client_id: "", client_secret: "" });
   const [project, setProject] = React.useState<string | null>(null);
   const [fileName, setFileName] = React.useState<string | null>(null);
@@ -212,7 +214,7 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
     if (step < 3) go((step + 1) as Step);
     else void save();
   };
-  const back = place || step === 0 ? (onBack ?? onClose) : () => go((step - 1) as Step);
+  const back = step === first ? (onBack ?? onClose) : () => go((step - 1) as Step);
   const name = STEPS[step];
   const list = (keys: string[]) => (
     <Box component="ol" sx={{ m: 0, pl: 2.5, "& li": { py: 0.25 } }}>
@@ -271,7 +273,7 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
               </Box>
             )}
             <Typography variant="subtitle1" component="h3" fontWeight={600} sx={{ mt: "0 !important" }}>
-              {t(k(place ? "drive.again" : `drive.${name}Title`))}
+              {t(k(place && step === 3 ? "drive.again" : `drive.${name}Title`))}
             </Typography>
             {problem && (
               <Alert

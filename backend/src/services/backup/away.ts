@@ -160,17 +160,35 @@ export class AwayRun {
   }
 }
 
-/** Deletes the backups here that every place they go to has, once none is to stay here. */
+const LOOK_MS = 60_000;
+
+/** The ids of the backups in a place, asked now: one deleted there by hand is still in what's remembered of it, so
+ *  that's put right too, and it's copied again. */
+async function idsThere(place: BackupPlace): Promise<Set<string>> {
+  const found = await placeStore(place).list(place.backups, AbortSignal.timeout(LOOK_MS));
+  const ids = new Set(found.map(({ id }) => id));
+  const lost = new Set(place.backups.map(({ id }) => id).filter((id) => !ids.has(id)));
+  if (lost.size) {
+    await changePlace(place.id, ({ backups }) => ({ backups: backups.filter(({ id }) => !lost.has(id)) }));
+  }
+  return ids;
+}
+
+/** Deletes the backups here that every place they go to has, once none is to stay here. Throws, deleting none, when a
+ *  place can't be asked. */
 export async function clearHere(): Promise<void> {
   const places = await awayPlaces();
   if (!places.length) return;
   const store = new BackupStore((await backupRoot()).path);
   const everywhere = (id: string) => places.every(({ backups }) => backups.some((backup) => backup.id === id));
   if (!(await store.list()).some(({ id }) => everywhere(id) && !isHeld(id))) return;
+  const there: Set<string>[] = [];
+  for (const place of places) there.push(await idsThere(place));
+  const isThere = (id: string) => there.every((ids) => ids.has(id));
   const slot = beginBackup();
   if (!slot) return;
   try {
-    for (const { id } of await store.list()) if (everywhere(id) && !isHeld(id)) await store.remove(id);
+    for (const { id } of await store.list()) if (isThere(id) && !isHeld(id)) await store.remove(id);
     await store.collect();
   } finally {
     slot.done();

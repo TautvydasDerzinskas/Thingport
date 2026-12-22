@@ -334,6 +334,26 @@ describe.skipIf(!hasPgTools)("backups not kept on the server", () => {
     await signIn();
   }, 90_000);
 
+  it("stay here when the Drive hasn't got them any more, or can't be asked", async () => {
+    write("part.stl", "original");
+    await connect();
+    await backUp();
+    for (const [id, { name }] of drive.files) if (name.startsWith("sets/")) drive.files.delete(id);
+    drive.before = () => ({ status: 403, reason: "storageQuotaExceeded" });
+    await saveSettings({ keep_here: false }).expect(200);
+    await settleDetached();
+    expect(here("sets")).toBeGreaterThan(0);
+    drive.before = null;
+    await clearHere();
+    expect(here("sets")).toBeGreaterThan(0);
+    expect((await place()).backups).toEqual([]);
+    // It's copied there again, and goes from here then.
+    await copyNow();
+    await settleDetached();
+    await clearHere();
+    expect([infos().length, here("sets")]).toEqual([1, 0]);
+  }, 60_000);
+
   it("needs no room for the library here", async () => {
     write("big.stl", crypto.randomBytes(5 * MB));
     await connect();

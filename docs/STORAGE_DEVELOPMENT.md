@@ -361,7 +361,7 @@ below, in the same pull request, with the test that pins it.
   a place lacks are sent straight from storage, each checked against its SHA-256, before the backup is made; it then
   copies only what changed since, and its set is sent before anything here is dropped. It takes the place a backup runs
   in and holds the copying off, which would clear files no backup names yet; what a failed one sent stays for the next
-  (`seeding`). A backup here is deleted only when every place that's on has it. Pinned by "backups not kept on the
+  (`seeding`). A backup here is deleted only when every place that's on has it, asked right before. Pinned by "backups not kept on the
   server" in `tests/backupDrive.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
