@@ -323,7 +323,7 @@ export async function pauseTurns(ms: number, signal?: AbortSignal): Promise<(() 
     if (paused === held) paused = null;
     resume();
   };
-  if (await turnsEnded(ms, signal)) return release;
+  if ((await turnsEnded(ms, signal)) && !signal?.aborted) return release;
   release();
   return null;
 }

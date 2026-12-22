@@ -335,7 +335,8 @@ below, in the same pull request, with the test that pins it.
   `tests/backups.test.ts`.
 - **Backups are storage's own.** With no folder mounted for them they're in `.backups`, an internal folder like
   `.staging`: no model's path goes there, clean-up and the storage browser skip it, and a backup leaves out all of
-  them. A backup's files are named by their SHA-256 and shared between backups, so one is deleted only when every
+  them, but for the `.migrate` folders of runs whose models couldn't be filed: rows still name the files there
+  (`unfiledRuns`). A backup's files are named by their SHA-256 and shared between backups, so one is deleted only when every
   backup's manifest could be read and none names it. Pinned by `tests/backups.test.ts` and
   `tests/modelFiles/staging.test.ts`.
 - **A restore is all or nothing.** Its files are copied to `.restore` and its database built in a schema of its own

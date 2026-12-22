@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -10,7 +11,7 @@ import { BACKUP_DIR, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { pauseTurns, settleDetached, withModel } from "../src/modelFiles/lane";
 import { backupBusy, beginBackup, stopBackup } from "../src/services/backup/busy";
-import { backupFolder, backupProgress, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
+import { backupFolder, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
 import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backup/schedule";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
 import { KnownFiles } from "../src/services/backup/snapshot";
@@ -28,16 +29,20 @@ const hold = vi.hoisted(() => {
   process.env.FILE_STORAGE += "-backups";
   // Never a real one, which pruning would delete from: there's no such folder, so they go in the storage above.
   process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}-no-such-folder`;
-  /** What the next pauseTurns does instead, when it's set. */
-  return { instead: null as null | (() => null) };
+  /** For the pause a backup takes: what's done instead of it, what's waited for before it, and a call once it waits. */
+  return {} as { instead?: () => null; first?: () => Promise<void>; waiting?: () => void };
 });
 vi.mock("../src/modelFiles/lane", async (original) => {
   const lane = await original<typeof import("../src/modelFiles/lane")>();
-  return {
-    ...lane,
-    pauseTurns: async (ms: number, signal?: AbortSignal) =>
-      hold.instead ? hold.instead() : lane.pauseTurns(ms, signal),
+  const pauseHere = async (ms: number, signal?: AbortSignal) => {
+    if (hold.instead) return hold.instead();
+    // Not awaited when there's none: the pause is taken in the same step as it's asked for.
+    if (hold.first) await hold.first();
+    const paused = lane.pauseTurns(ms, signal);
+    hold.waiting?.();
+    return paused;
   };
+  return { ...lane, pauseTurns: pauseHere };
 });
 
 // Backups (src/services/backup): what one holds, that the next takes only what changed, and that the database and the
@@ -309,7 +314,9 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     signal.throwIfAborted = () => {
       throw new Error("cancelled");
     };
-    await expect(dumpDatabase(path.join(tmp(), "database.dump"), signal)).rejects.toThrow("cancelled");
+    await expect(dumpDatabase(path.join(tmp(), "database.dump"), signal, async () => true)).rejects.toThrow(
+      "cancelled",
+    );
   });
 
   it("holds a picture replaced while the database was dumped, both the old one and the new", async () => {
@@ -421,17 +428,55 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     await request(app).post("/api/admin/backups/cancel").set(as(admin)).expect(409);
   });
 
+  it("stops the database's dump before it takes the room kept free", async () => {
+    const dir = tmp();
+    const tool = path.join(dir, "pg_dump");
+    // Never ends by itself.
+    fs.writeFileSync(tool, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+    vi.stubEnv("PG_DUMP_PATH", tool);
+    try {
+      const { signal } = new AbortController();
+      const dumped = dumpDatabase(path.join(dir, "database.dump"), signal, async () => false);
+      await expect(dumped).rejects.toMatchObject({ code: "no_space" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("isn't started without room for a dump as big as the last", async () => {
+    await backUp();
+    const real = await fs.promises.statfs(STORAGE);
+    // Just the room kept free, and none for the dump: no file has changed.
+    const statfs = vi.spyOn(fsPromises, "statfs");
+    statfs.mockResolvedValue({ ...real, bsize: 1, bavail: 512 * 1024 * 1024 + 1 } as never);
+    try {
+      expect(await startBackup(admin.id).finished).toBeNull();
+      const { error } = await readBackupState();
+      expect(error).toMatchObject({ code: "no_space" });
+      expect(error!.message).toContain("bytes more");
+    } finally {
+      statfs.mockRestore();
+    }
+  });
+
+  it("holds nothing when it's cancelled before the pause, though no turn is under way", async () => {
+    expect(await pauseTurns(1_000, AbortSignal.abort())).toBeNull();
+    await withModel("cancel-3", "after", async () => undefined);
+  });
+
   it("lets models change again at once when it's cancelled while it waits for a long turn", async () => {
     let end!: () => void;
     const slow = withModel("cancel-1", "slow", () => new Promise<void>((resolve) => (end = resolve)));
     try {
+      const waiting = new Promise<void>((resolve) => (hold.waiting = resolve));
       const { finished } = startBackup(admin.id);
-      await vi.waitFor(() => expect(backupProgress()?.step).toBe("database"), 10_000);
+      await waiting;
       stopBackup();
       expect(await finished).toBeNull();
       await withModel("cancel-2", "after", async () => undefined);
       expect((await readBackupState()).error).toBeNull();
     } finally {
+      delete hold.waiting;
       end();
       await slow;
     }
@@ -449,25 +494,27 @@ describe.skipIf(!hasPgTools)("making backups", () => {
       expect(await startBackup(admin.id).finished).toBeNull();
       expect((await readBackupState()).error).toMatchObject({ code: "models_busy" });
     } finally {
-      hold.instead = null;
+      delete hold.instead;
     }
   });
 
   it("still shows as running when it ends while the page's list is read, as the list may be of before", async () => {
-    const dir = tmp();
-    const [tool, go] = [path.join(dir, "pg_dump"), path.join(dir, "go")];
-    fs.writeFileSync(tool, `#!/bin/sh\nwhile [ ! -e '${go}' ]; do sleep 0.02; done\nexec pg_dump "$@"\n`, {
-      mode: 0o755,
-    });
-    vi.stubEnv("PG_DUMP_PATH", tool);
+    let go!: () => void;
+    const gate = new Promise<void>((resolve) => (go = resolve));
     try {
+      // Held before its pause: it has read the list for itself by then.
+      const there = new Promise<void>((resolve) => {
+        hold.first = () => {
+          resolve();
+          return gate;
+        };
+      });
       const { finished } = startBackup(admin.id);
-      // Dumping: it has read the list for itself.
-      await vi.waitFor(() => expect(backupProgress()?.step).toBe("database"), 10_000);
+      await there;
       const list = BackupStore.prototype.list;
       vi.spyOn(BackupStore.prototype, "list").mockImplementationOnce(async function (this: BackupStore) {
         const before = await list.call(this);
-        fs.writeFileSync(go, "");
+        go();
         await finished;
         return before;
       });
@@ -475,7 +522,8 @@ describe.skipIf(!hasPgTools)("making backups", () => {
       expect(body.backups).toEqual([]);
       expect(body.running).not.toBeNull();
     } finally {
-      vi.unstubAllEnvs();
+      go();
+      delete hold.first;
       vi.restoreAllMocks();
     }
   });
