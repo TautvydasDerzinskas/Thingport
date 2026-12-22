@@ -132,7 +132,10 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
   const partial = store.partialPath(info.id);
   await fs.mkdir(partial, { mode: 0o700 });
   const release = await pauseTurns(PAUSE_MS);
-  if (!release) throw new BackupError("models_busy", "Models' files were being saved the whole time.");
+  if (!release) {
+    signal.throwIfAborted();
+    throw new BackupError("models_busy", "Models' files were being saved the whole time.");
+  }
   let database: BackupManifest["database"];
   let models: number;
   let pass: Pass;

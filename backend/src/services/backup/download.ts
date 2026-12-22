@@ -31,6 +31,8 @@ export async function sendBackup(res: Response, id: string): Promise<void> {
         mode: 0o600,
         source: store.dumpPath(id),
       },
+      // There even when it's empty, as the steps for restoring by hand copy it.
+      { name: `${folder}/storage/`, size: 0, mtime: made, mode: 0o755, source: Buffer.alloc(0) },
       ...manifest.files.map((file) => ({
         name: `${folder}/storage/${file.path}`,
         size: file.size,

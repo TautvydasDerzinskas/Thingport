@@ -4,9 +4,10 @@
 const BLOCK = 512;
 const USTAR_MAX_SIZE = 0o77777777777;
 
+/** A name ending in "/" is a folder. */
 export type TarFile = { name: string; size: number; mtime: Date; mode?: number };
 
-function header(name: string, size: number, mtime: Date, mode: number, type: "0" | "x"): Buffer {
+function header(name: string, size: number, mtime: Date, mode: number, type: "0" | "5" | "x"): Buffer {
   const block = Buffer.alloc(BLOCK);
   const octal = (value: number, at: number, length: number) =>
     block.write(value.toString(8).padStart(length - 1, "0"), at, length - 1, "ascii");
@@ -47,7 +48,7 @@ export function tarHeader(file: TarFile): Buffer {
   if (file.size > USTAR_MAX_SIZE) records.push(paxRecord("size", String(file.size)));
   // A reader without pax sees this name, cut to fit; one with it, the record's.
   const short = plain ? file.name : file.name.replace(/[^\x20-\x7e]/g, "_").slice(-100);
-  const own = header(short, file.size, file.mtime, mode, "0");
+  const own = header(short, file.size, file.mtime, mode, file.name.endsWith("/") ? "5" : "0");
   if (!records.length) return own;
   const body = Buffer.concat(records);
   return Buffer.concat([

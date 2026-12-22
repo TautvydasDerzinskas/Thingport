@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import Box from "@mui/material/Box";
 import { alpha } from "@mui/material/styles";
-import { BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
+import { type Backup, BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
 import { formatBytes } from "../MigratePage/parts";
 
 export const k = (key: string) => `adminSettings.backups.${key}`;
@@ -109,4 +109,10 @@ export function settingsToSave(saved: BackupSettings, draft: BackupSettings, her
     saved.time === draft.time &&
     saved.weekday === draft.weekday;
   return { ...draft, time: draft.time || saved.time, time_zone: same ? saved.time_zone : here };
+}
+
+/** The backup made since `before` was listed; null when there's none, as when it was cancelled in another tab. */
+export function madeSince(before: Backup[], now: Backup[]): Backup | null {
+  const known = new Set(before.map(({ id }) => id));
+  return now.find(({ id }) => !known.has(id)) ?? null;
 }

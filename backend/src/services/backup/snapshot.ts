@@ -109,7 +109,11 @@ export class KnownFiles {
         same.ino === file.ino &&
         same.ctimeNs === file.ctimeNs;
       if (unchanged) known = same;
-    } else known = this.byInode.get(inodeKey(file));
+    } else {
+      // Not by ctime, which the rename changed. One edited in place with its mtime put back, then renamed, would pass:
+      // telling it apart means reading every renamed file, which after a storage move is the whole library.
+      known = this.byInode.get(inodeKey(file));
+    }
     return known && this.objects.get(known.sha256) === file.size ? known.sha256 : null;
   }
 }

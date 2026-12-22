@@ -23,7 +23,17 @@ import { useToast } from "../../components/ToastProvider";
 import { formatBytes, repeat } from "../MigratePage/parts";
 import BackupRow from "./BackupRow";
 import BackupSettingsDialog from "./BackupSettingsDialog";
-import { BACKUP_GUIDE, errorText, IconTile, k, localZone, progressText, requestCode, scheduleText } from "./parts";
+import {
+  BACKUP_GUIDE,
+  errorText,
+  IconTile,
+  k,
+  localZone,
+  madeSince,
+  progressText,
+  requestCode,
+  scheduleText,
+} from "./parts";
 
 const POLL_MS = 1500;
 /** With nothing running, now and then: an automatic backup may start while the page is open. */
@@ -85,8 +95,8 @@ export default function BackupsPage({ onUnauthorized }: Props) {
 
   /** Counts the overviews asked for, so one that answers after a later one is dropped. */
   const asked = React.useRef(0);
-  /** Whether this page's own backup is under way, to offer its file once it's made. */
-  const startedHere = React.useRef(false);
+  /** Whether this page's own backup is under way, to offer its file once it's made: the backups there were before it. */
+  const startedHere = React.useRef<Backup[] | null>(null);
   const load = React.useCallback(async () => {
     const mine = ++asked.current;
     try {
@@ -128,8 +138,8 @@ export default function BackupsPage({ onUnauthorized }: Props) {
 
   React.useEffect(() => {
     if (!startedHere.current || !overview || overview.running) return;
-    startedHere.current = false;
-    const made = overview.backups[0];
+    const made = madeSince(startedHere.current, overview.backups);
+    startedHere.current = null;
     if (overview.error || !made) return;
     showToast({
       message: t(k("ready")),
@@ -154,15 +164,16 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   const start = () => {
     setStarting(true);
     void act(async () => {
+      const before = overview?.backups ?? [];
       await backupsApi.start();
-      startedHere.current = true;
+      startedHere.current = before;
       await load();
     }).finally(() => setStarting(false));
   };
 
   const cancel = () =>
     void act(async () => {
-      startedHere.current = false;
+      startedHere.current = null;
       await backupsApi.cancel().catch((err: unknown) => {
         // It ended just before.
         if (requestCode(err) !== "not_running") throw err;

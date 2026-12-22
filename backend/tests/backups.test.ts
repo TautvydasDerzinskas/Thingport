@@ -10,7 +10,7 @@ import { BACKUP_DIR, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { pauseTurns, settleDetached, withModel } from "../src/modelFiles/lane";
 import { backupBusy, beginBackup, stopBackup } from "../src/services/backup/busy";
-import { backupFolder, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
+import { backupFolder, backupProgress, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
 import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backup/schedule";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
 import { KnownFiles } from "../src/services/backup/snapshot";
@@ -24,10 +24,16 @@ import { hasPgTools } from "./migrateFixture";
 
 // Storage of its own: a backup copies all of it, and the suite's other files leave thousands of files in theirs. Set
 // before anything loads config.ts, which reads it once.
-vi.hoisted(() => {
+const hold = vi.hoisted(() => {
   process.env.FILE_STORAGE += "-backups";
   // Never a real one, which pruning would delete from: there's no such folder, so they go in the storage above.
   process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}-no-such-folder`;
+  /** What the next pauseTurns does instead, when it's set. */
+  return { instead: null as null | (() => null) };
+});
+vi.mock("../src/modelFiles/lane", async (original) => {
+  const lane = await original<typeof import("../src/modelFiles/lane")>();
+  return { ...lane, pauseTurns: async (ms: number) => (hold.instead ? hold.instead() : lane.pauseTurns(ms)) };
 });
 
 // Backups (src/services/backup): what one holds, that the next takes only what changed, and that the database and the
@@ -163,6 +169,16 @@ describe("the tar a backup is downloaded as", () => {
     execFileSync("tar", ["-xf", "t.tar"], { cwd: dir });
     for (const file of files) expect(fs.statSync(path.join(dir, file.name)).size).toBe(file.size);
     expect(fs.statSync(path.join(dir, "short.txt")).mtime).toEqual(files[0].mtime);
+  });
+
+  it("has a folder even when there's nothing in it", () => {
+    const dir = tmp();
+    const empty = tarHeader({ name: "backup/storage/", size: 0, mtime: new Date(), mode: 0o755 });
+    // Said by its type: not every tar goes by the slash.
+    expect(empty.toString("latin1", 156, 157)).toBe("5");
+    fs.writeFileSync(path.join(dir, "t.tar"), Buffer.concat([empty, TAR_END]));
+    execFileSync("tar", ["-xf", "t.tar"], { cwd: dir });
+    expect(fs.readdirSync(path.join(dir, "backup/storage"))).toEqual([]);
   });
 
   it("says a size past 8 GB in a pax record", () => {
@@ -401,6 +417,49 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     await request(app).post("/api/admin/backups/cancel").set(as(admin)).expect(409);
   });
 
+  it("isn't a failure when it's cancelled as the wait for the models runs out", async () => {
+    hold.instead = () => {
+      stopBackup();
+      return null;
+    };
+    try {
+      expect(await startBackup(admin.id).finished).toBeNull();
+      expect((await readBackupState()).error).toBeNull();
+      hold.instead = () => null;
+      expect(await startBackup(admin.id).finished).toBeNull();
+      expect((await readBackupState()).error).toMatchObject({ code: "models_busy" });
+    } finally {
+      hold.instead = null;
+    }
+  });
+
+  it("still shows as running when it ends while the page's list is read, as the list may be of before", async () => {
+    const dir = tmp();
+    const [tool, go] = [path.join(dir, "pg_dump"), path.join(dir, "go")];
+    fs.writeFileSync(tool, `#!/bin/sh\nwhile [ ! -e '${go}' ]; do sleep 0.02; done\nexec pg_dump "$@"\n`, {
+      mode: 0o755,
+    });
+    vi.stubEnv("PG_DUMP_PATH", tool);
+    try {
+      const { finished } = startBackup(admin.id);
+      // Dumping: it has read the list for itself.
+      await vi.waitFor(() => expect(backupProgress()?.step).toBe("database"), 10_000);
+      const list = BackupStore.prototype.list;
+      vi.spyOn(BackupStore.prototype, "list").mockImplementationOnce(async function (this: BackupStore) {
+        const before = await list.call(this);
+        fs.writeFileSync(go, "");
+        await finished;
+        return before;
+      });
+      const { body } = await request(app).get("/api/admin/backups").set(as(admin)).expect(200);
+      expect(body.backups).toEqual([]);
+      expect(body.running).not.toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("says why it failed until one succeeds, and tells the admin", async () => {
     process.env.PG_DUMP_PATH = "/nonexistent/pg_dump";
     try {
@@ -524,6 +583,8 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, "b.tar"), tar);
     execFileSync("tar", ["-xf", "b.tar"], { cwd: dir });
+    const entries = execFileSync("tar", ["-tf", "b.tar"], { cwd: dir, encoding: "utf8" }).split("\n");
+    expect(entries).toContain(`thingport-backup-${made.id}/storage/`);
     const folder = path.join(dir, `thingport-backup-${made.id}`);
     expect(fs.readFileSync(path.join(folder, "storage/backup-test/a/part.stl"), "utf8")).toBe("solid part");
     const names = fs.readdirSync(path.join(folder, "storage/backup-test")).map((name) => name.normalize("NFC"));
