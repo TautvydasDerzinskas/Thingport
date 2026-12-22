@@ -3372,7 +3372,8 @@
           "database": "Guardando cuentas y ajustes…",
           "count": "{{done}} de {{total}} archivos",
           "bytes": "{{done}} de {{total}}.",
-          "leave": "Puedes salir de esta página."
+          "leave": "Puedes salir de esta página.",
+          "sending": "Enviando a los lugares elegidos…"
         },
         "list": {
           "models_one": "{{count}} modelo",
@@ -3427,7 +3428,15 @@
           "place_password_needed": "Las copias que hay allí están cifradas. Escribe su contraseña.",
           "place_password": "Esa no es la contraseña de las copias que hay allí.",
           "place_not_encrypted": "Las copias que hay allí no están cifradas. Desactiva el cifrado o elige otra carpeta.",
-          "place_address": "Eso no es una dirección."
+          "place_address": "Eso no es una dirección.",
+          "drive_signed_out": "Google cerró la sesión de Thingport. Inicia sesión de nuevo.",
+          "drive_project": "Google no acepta el ID o el secreto del proyecto. Descarga su archivo otra vez.",
+          "drive_off": "Google Drive no está activado en tu proyecto. Actívalo, espera un minuto e inténtalo de nuevo.",
+          "drive_refused": "Google no dio acceso a Drive. Abre Google otra vez y permítelo.",
+          "drive_address": "Esa no es la dirección donde terminó el inicio de sesión. Empieza por http://localhost.",
+          "drive_expired": "Este inicio de sesión ha caducado. Abre Google otra vez y pega la dirección nueva.",
+          "drive_folder_gone": "La carpeta no está en este Google Drive. Puede estar en la papelera o ser de otra cuenta o proyecto.",
+          "nowhere": "Las copias tienen que guardarse en algún sitio. Activa antes otro lugar."
         },
         "restore": {
           "title": "¿Restaurar todo?",
@@ -3503,7 +3512,40 @@
           "connected": "Conectado. A partir de ahora las copias se envían a {{place}}.",
           "connectedFound_one": "Conectado. Se encontró {{count}} copia allí",
           "connectedFound_many": "Conectado. Se encontraron {{count}} copias allí",
-          "connectedFound_other": "Conectado. Se encontraron {{count}} copias allí"
+          "connectedFound_other": "Conectado. Se encontraron {{count}} copias allí",
+          "driveText": "Tu propio Drive. Thingport solo ve los archivos que crea.",
+          "bucketText": "Amazon, Cloudflare R2, Backblaze B2 o tu propio servidor.",
+          "kindTitle": "¿Dónde guardar las copias?",
+          "notHere": "Las copias nuevas no se quedan en este servidor, y las que hay se borran cuando todos los lugares las tienen. Al restaurar se descargan."
+        },
+        "drive": {
+          "again": "Iniciar sesión de nuevo",
+          "step": "Paso {{step}} de {{steps}}",
+          "projectTitle": "Crea tu proyecto de Google",
+          "project1": "Abre la configuración rápida de Google e inicia sesión con la cuenta cuyo Drive quieres usar.",
+          "project2": "Elige <b>Desktop app</b>, acepta las condiciones y haz clic en <b>Continue</b>.",
+          "project3": "Haz clic en <b>Download JSON</b>.",
+          "projectOpen": "Abrir configuración rápida",
+          "fileTitle": "Dale el archivo a Thingport",
+          "fileText": "Es el archivo que acabas de descargar. Permite a este servidor pedir acceso a Google, y se queda aquí.",
+          "drop": "Suelta el archivo aquí",
+          "choose": "Elige el archivo o suéltalo aquí",
+          "fileWrong": "Este no es el archivo de Google. Su nombre empieza por client_secret.",
+          "webWrong": "Este archivo es de una aplicación web. Crea un cliente de tipo Desktop app.",
+          "client_id": "ID de cliente",
+          "client_secret": "Secreto de cliente",
+          "paste": "Pegar el ID y el secreto",
+          "enableTitle": "Activa Google Drive",
+          "enableText": "Haz clic en <b>Enable</b> en la página que se abre. Ya está en tu proyecto.",
+          "enableOpen": "Abrir la API de Google Drive",
+          "signInTitle": "Inicia sesión",
+          "signIn1": "Abre Google y permite el acceso.",
+          "signIn2": "La última página no se cargará. Copia su dirección y pégala aquí.",
+          "signInOpen": "Abrir Google",
+          "noPage": "No se puede acceder a este sitio",
+          "noPageText": "Es lo normal. Copia la dirección de arriba.",
+          "address": "Dirección copiada",
+          "next": "Siguiente"
         }
       },
       "migrate": {

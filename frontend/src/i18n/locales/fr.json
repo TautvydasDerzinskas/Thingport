@@ -3372,7 +3372,8 @@
           "database": "Enregistrement des comptes et des réglages…",
           "count": "{{done}} fichiers sur {{total}}",
           "bytes": "{{done}} sur {{total}}.",
-          "leave": "Vous pouvez quitter cette page."
+          "leave": "Vous pouvez quitter cette page.",
+          "sending": "Envoi vers les emplacements…"
         },
         "list": {
           "models_one": "{{count}} modèle",
@@ -3427,7 +3428,15 @@
           "place_password_needed": "Les sauvegardes qui s'y trouvent sont chiffrées. Saisissez leur mot de passe.",
           "place_password": "Ce n'est pas le mot de passe des sauvegardes qui s'y trouvent.",
           "place_not_encrypted": "Les sauvegardes qui s'y trouvent ne sont pas chiffrées. Désactivez le chiffrement ou choisissez un autre dossier.",
-          "place_address": "Ce n'est pas une adresse."
+          "place_address": "Ce n'est pas une adresse.",
+          "drive_signed_out": "Google a déconnecté Thingport. Reconnectez-vous.",
+          "drive_project": "Google refuse l'ID ou le code secret du projet. Téléchargez à nouveau son fichier.",
+          "drive_off": "Google Drive n'est pas activé pour votre projet. Activez-le, attendez une minute et réessayez.",
+          "drive_refused": "Google n'a pas donné accès à Drive. Ouvrez à nouveau Google et autorisez-le.",
+          "drive_address": "Ce n'est pas l'adresse où la connexion s'est terminée. Elle commence par http://localhost.",
+          "drive_expired": "Cette connexion a expiré. Ouvrez à nouveau Google et collez la nouvelle adresse.",
+          "drive_folder_gone": "Le dossier n'est pas dans ce Google Drive. Il est peut-être dans la corbeille, ou créé avec un autre compte ou projet.",
+          "nowhere": "Les sauvegardes doivent être conservées quelque part. Activez d'abord un autre emplacement."
         },
         "restore": {
           "title": "Tout restaurer ?",
@@ -3503,7 +3512,40 @@
           "connected": "Connecté. Les sauvegardes sont désormais copiées vers {{place}}.",
           "connectedFound_one": "Connecté. {{count}} sauvegarde trouvée",
           "connectedFound_many": "Connecté. {{count}} sauvegardes trouvées",
-          "connectedFound_other": "Connecté. {{count}} sauvegardes trouvées"
+          "connectedFound_other": "Connecté. {{count}} sauvegardes trouvées",
+          "driveText": "Votre propre Drive. Thingport ne voit que les fichiers qu'il crée.",
+          "bucketText": "Amazon, Cloudflare R2, Backblaze B2 ou votre propre serveur.",
+          "kindTitle": "Où envoyer les sauvegardes ?",
+          "notHere": "Les nouvelles sauvegardes ne restent pas sur ce serveur, et celles d'ici sont supprimées dès que chaque emplacement les a. La restauration les télécharge."
+        },
+        "drive": {
+          "again": "Se reconnecter",
+          "step": "Étape {{step}} sur {{steps}}",
+          "projectTitle": "Créez votre projet Google",
+          "project1": "Ouvrez la configuration rapide de Google et connectez-vous avec le compte dont vous voulez utiliser le Drive.",
+          "project2": "Choisissez <b>Desktop app</b>, acceptez les conditions et cliquez sur <b>Continue</b>.",
+          "project3": "Cliquez sur <b>Download JSON</b>.",
+          "projectOpen": "Ouvrir la configuration rapide",
+          "fileTitle": "Donnez le fichier à Thingport",
+          "fileText": "C'est le fichier que vous venez de télécharger. Il permet à ce serveur de demander l'accès à Google, et reste ici.",
+          "drop": "Déposez le fichier ici",
+          "choose": "Choisissez le fichier ou déposez-le ici",
+          "fileWrong": "Ce n'est pas le fichier de Google. Son nom commence par client_secret.",
+          "webWrong": "Ce fichier est celui d'une application web. Créez un client de type Desktop app.",
+          "client_id": "ID client",
+          "client_secret": "Code secret du client",
+          "paste": "Coller plutôt l'ID et le code secret",
+          "enableTitle": "Activez Google Drive",
+          "enableText": "Cliquez sur <b>Enable</b> sur la page qui s'ouvre. Votre projet y est déjà choisi.",
+          "enableOpen": "Ouvrir l'API Google Drive",
+          "signInTitle": "Connectez-vous",
+          "signIn1": "Ouvrez Google et autorisez l'accès.",
+          "signIn2": "La dernière page ne se charge pas. Copiez son adresse et collez-la ici.",
+          "signInOpen": "Ouvrir Google",
+          "noPage": "Ce site est inaccessible",
+          "noPageText": "C'est normal. Copiez l'adresse ci-dessus.",
+          "address": "Adresse copiée",
+          "next": "Suivant"
         }
       },
       "migrate": {

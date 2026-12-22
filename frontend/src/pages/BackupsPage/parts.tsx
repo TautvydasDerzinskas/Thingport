@@ -61,6 +61,14 @@ const KNOWN_ERRORS = new Set([
   "place_password",
   "place_not_encrypted",
   "place_address",
+  "drive_signed_out",
+  "drive_project",
+  "drive_off",
+  "drive_refused",
+  "drive_address",
+  "drive_expired",
+  "drive_folder_gone",
+  "nowhere",
 ]);
 
 /** What went wrong, translated where it's one of the server's known reasons. */
@@ -103,6 +111,17 @@ export function progressText(
   locale: string,
 ): { title: string; count: string | null; detail: string; share: number | null } {
   const title = t(k(`running.${progress.step}`));
+  if (progress.step === "sending") {
+    return {
+      title,
+      count: t(k("restoring.bytes"), {
+        done: formatBytes(progress.bytes, locale),
+        total: formatBytes(progress.total_bytes, locale),
+      }),
+      detail: t(k("running.leave")),
+      share: progress.total_bytes ? Math.min(100, (progress.bytes / progress.total_bytes) * 100) : null,
+    };
+  }
   if (progress.step !== "files") return { title, count: null, detail: t(k("running.leave")), share: null };
   const number = new Intl.NumberFormat(locale);
   return {

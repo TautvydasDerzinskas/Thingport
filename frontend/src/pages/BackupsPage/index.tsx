@@ -12,7 +12,6 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import BackupOutlinedIcon from "@mui/icons-material/BackupOutlined";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import CloudOutlinedIcon from "@mui/icons-material/CloudOutlined";
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import {
@@ -37,7 +36,11 @@ import RestoreDialog from "./RestoreDialog";
 import RestoreFile from "./RestoreFile";
 import RestoringCard from "./RestoringCard";
 import { errorText, IconTile, k, localZone, madeSince, progressText, requestCode, scheduleText } from "./parts";
-import { placeName } from "./places";
+import AddPlaceDialog from "./AddPlaceDialog";
+import { PlaceIcon, placeName } from "./places";
+
+const needsSignIn = (place: BackupPlace) =>
+  place.error?.code === "drive_signed_out" || place.error?.code === "drive_project";
 
 const POLL_MS = 1500;
 /** With nothing running, now and then: an automatic backup may start while the page is open. */
@@ -139,6 +142,8 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [settingUp, setSettingUp] = React.useState(false);
+  /** The Google Drive to sign in to again. */
+  const [signingIn, setSigningIn] = React.useState<BackupPlace | null>(null);
   const [asking, setAsking] = React.useState<Backup | null>(null);
   const [restoring, setRestoring] = React.useState<{ progress: RestoreProgress; safety: boolean } | null>(null);
 
@@ -340,8 +345,20 @@ export default function BackupsPage({ onUnauthorized }: Props) {
             key={place.id}
             severity="warning"
             action={
-              <Button color="inherit" size="small" onClick={() => copyAgain(place)}>
-                {t(k(place.error?.code === "place_taken" ? "places.takeOver" : "copying.again"))}
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => (needsSignIn(place) ? setSigningIn(place) : copyAgain(place))}
+              >
+                {t(
+                  k(
+                    needsSignIn(place)
+                      ? "drive.again"
+                      : place.error?.code === "place_taken"
+                        ? "places.takeOver"
+                        : "copying.again",
+                  ),
+                )}
               </Button>
             }
           >
@@ -406,7 +423,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
                 <Chip size="small" variant="outlined" label={t(k("auto.keeps"), { number: settings.keep })} />
               </>
             )}
-            {places.length > 0 && (
+            {places.length > 0 && (settings?.keep_here ?? true) && (
               <Chip size="small" variant="outlined" icon={<DnsOutlinedIcon />} label={t(k("places.server"))} />
             )}
             {places
@@ -417,7 +434,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
                   size="small"
                   variant="outlined"
                   color={place.error ? "warning" : "default"}
-                  icon={<CloudOutlinedIcon />}
+                  icon={<PlaceIcon place={place} />}
                   label={placeName(t, place)}
                 />
               ))}
@@ -499,6 +516,14 @@ export default function BackupsPage({ onUnauthorized }: Props) {
       </Stack>
 
       {asking && <RestoreDialog backup={asking} busy={starting} onRestore={restore} onClose={() => setAsking(null)} />}
+      {signingIn && (
+        <AddPlaceDialog
+          place={signingIn}
+          onSaved={() => void load()}
+          onClose={() => setSigningIn(null)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {settingUp && overview && (
         <BackupSettingsDialog
           settings={overview.settings}

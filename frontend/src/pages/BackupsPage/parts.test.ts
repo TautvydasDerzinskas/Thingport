@@ -7,7 +7,14 @@ import { errorText, madeSince, progressText, requestCode, scheduleText, settings
 const t = ((key: string, values?: object) =>
   [key.replace("adminSettings.backups.", ""), ...Object.values(values ?? {})].join("|")) as unknown as TFunction;
 
-const settings: BackupSettings = { schedule: "daily", time: "03:05", weekday: 1, time_zone: "Europe/Vilnius", keep: 7 };
+const settings: BackupSettings = {
+  schedule: "daily",
+  time: "03:05",
+  weekday: 1,
+  time_zone: "Europe/Vilnius",
+  keep: 7,
+  keep_here: true,
+};
 const progress: BackupProgress = { step: "files", files: 1200, total_files: 4800, bytes: 0, total_bytes: 0 };
 
 describe("the backup schedule in words", () => {

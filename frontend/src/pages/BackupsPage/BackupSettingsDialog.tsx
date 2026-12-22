@@ -22,7 +22,7 @@ import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
-import PlaceDialog from "./PlaceDialog";
+import AddPlaceDialog from "./AddPlaceDialog";
 import { placeName } from "./places";
 import SaveTo from "./SaveTo";
 import { errorText, k, localZone, requestCode, settingsToSave, weekdayName } from "./parts";
@@ -78,7 +78,8 @@ export default function BackupSettingsDialog({
   const [error, setError] = React.useState<string | null>(null);
   const change = (patch: Partial<BackupSettings>) => setDraft((previous) => ({ ...previous, ...patch }));
   const off = draft.schedule === "off";
-  const toSave = settingsToSave(settings, draft, localZone());
+  const somewhere = places.some((place) => switched[place.id] ?? place.enabled);
+  const toSave = settingsToSave(settings, { ...draft, keep_here: draft.keep_here || !somewhere }, localZone());
 
   const save = async () => {
     setSaving(true);
@@ -178,6 +179,8 @@ export default function BackupSettingsDialog({
           <SaveTo
             folder={folder}
             places={places}
+            keepHere={draft.keep_here}
+            onKeepHere={(keep) => change({ keep_here: keep })}
             isOn={(place) => switched[place.id] ?? place.enabled}
             onSwitch={(place, on) => setSwitched((previous) => ({ ...previous, [place.id]: on }))}
             onAdd={() => setEditing(null)}
@@ -196,7 +199,7 @@ export default function BackupSettingsDialog({
         </Button>
       </DialogActions>
       {editing !== undefined && (
-        <PlaceDialog
+        <AddPlaceDialog
           place={editing}
           onSaved={(place) => {
             showToast({
