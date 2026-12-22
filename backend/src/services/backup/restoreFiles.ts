@@ -54,6 +54,18 @@ export function isStoragePath(relative: string): boolean {
   );
 }
 
+/** Whether files at these paths can all be in storage at once: each a path of storage's, and none in another. */
+export function canHold(files: readonly { path: string }[]): boolean {
+  const paths = new Set(files.map((file) => file.path));
+  return files.every(({ path: at }) => {
+    if (!isStoragePath(at)) return false;
+    for (let end = at.lastIndexOf("/"); end > 0; end = at.lastIndexOf("/", end - 1)) {
+      if (paths.has(at.slice(0, end))) return false;
+    }
+    return true;
+  });
+}
+
 export async function sha256Of(file: string, signal?: AbortSignal): Promise<string> {
   const hash = crypto.createHash("sha256");
   await pipeline(createReadStream(file, { highWaterMark: 1 << 20 }), hash, { signal });

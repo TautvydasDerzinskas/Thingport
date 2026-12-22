@@ -128,10 +128,30 @@ const wait = (ms: number, signal: AbortSignal) =>
     else signal.addEventListener("abort", stop, { once: true });
   });
 
+/** What `work` comes to, or the abort's reason as soon as it's aborted; `work` itself goes on. */
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal) =>
+  new Promise<T>((resolve, reject) => {
+    work.then(resolve, reject);
+    const stop = () => reject(signal.reason as Error);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+
+/** How long ending an upload may keep the page waiting. */
+const DROP_MS = 3000;
+
+/** Tells the server an upload is over, so it's free for another. */
+const dropUpload = (id: string) => send(`/uploads/${encodeURIComponent(id)}`, "DELETE").catch(() => undefined);
+
 /** Sends a downloaded backup back in parts, and returns the id it's listed under. A part the network cuts off goes on
  *  from what the server has. */
 export async function uploadBackup(file: File, onSent: (bytes: number) => void, signal: AbortSignal): Promise<string> {
-  const { id } = await send<{ id: string }>("/uploads", "POST", { size: file.size });
+  const begun = send<{ id: string }>("/uploads", "POST", { size: file.size });
+  const { id } = await untilAborted(begun, signal).catch((err: unknown) => {
+    // Cancelled before its id came: dropped once it does, as the server takes one at a time.
+    void begun.then((late) => dropUpload(late.id)).catch(() => undefined);
+    throw err;
+  });
   const at = `/uploads/${encodeURIComponent(id)}`;
   try {
     let sent = 0;
@@ -161,7 +181,7 @@ export async function uploadBackup(file: File, onSent: (bytes: number) => void, 
     }
     return (await send<{ id: string }>(`${at}/finish`, "POST", undefined, signal)).id;
   } catch (err) {
-    await send(at, "DELETE").catch(() => undefined);
+    await Promise.race([dropUpload(id), new Promise((resolve) => setTimeout(resolve, DROP_MS))]);
     throw err;
   }
 }

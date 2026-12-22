@@ -4,11 +4,12 @@ import path from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { createLogger } from "../../logger";
 import { startDetached } from "../../modelFiles/lane";
+import { syncEntry } from "../../modelFiles/storageFs";
 import { HttpError } from "../../utils/fileUtils";
 import { TarFormatError, walkTarStream } from "../../utils/tarReader";
 import { beginBackup } from "./busy";
 import { asBackupError, BackupError } from "./errors";
-import { isStoragePath, sha256Of } from "./restoreFiles";
+import { canHold, sha256Of } from "./restoreFiles";
 import { openStore } from "./runs";
 import { type BackupManifest, type BackupStore, freeBytes, parseManifest, SPARE_BYTES } from "./store";
 
@@ -148,6 +149,8 @@ export function uploadState(id: string): { received: number } {
 export async function finishUpload(id: string): Promise<string> {
   const upload = find(id);
   if (upload.received !== upload.size) throw new HttpError(409, "The file isn't all here yet.", "wrong_offset");
+  // The last part's request may have been cut off with all of it here, before it could say so.
+  if (!upload.sink.writableEnded) upload.sink.end();
   const result = await upload.finished;
   if ("error" in result) throw failure(result.error);
   return result.backup;
@@ -183,7 +186,7 @@ async function readBackup(store: BackupStore, stream: Readable): Promise<string>
       if ((await body.copyTo(temp, MANIFEST_MAX_BYTES)) === null) throw new BackupError("not_a_backup", "Too large.");
       manifest = parseManifest(await fs.readFile(temp, "utf8"));
       await fs.rm(temp, { force: true });
-      if (!manifest || !manifest.files.every((file) => isStoragePath(file.path))) {
+      if (!manifest || !canHold(manifest.files)) {
         throw new BackupError("not_a_backup", "The file's manifest can't be read.");
       }
       const { id } = manifest.info;
@@ -205,6 +208,8 @@ async function readBackup(store: BackupStore, stream: Readable): Promise<string>
     const target = database ? path.join(store.partialPath(manifest.info.id), "database.dump") : store.tempPath();
     await body.copyTo(target, expected.size);
     if ((await sha256Of(target)) !== expected.sha256) throw damaged(entry.name);
+    // On the disk before the backup is listed.
+    await syncEntry(target);
     if (database) dumped = true;
     else {
       await store.placeObject(target, expected.sha256);

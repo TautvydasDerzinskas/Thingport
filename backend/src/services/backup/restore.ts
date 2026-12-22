@@ -12,7 +12,7 @@ import { beginBackup } from "./busy";
 import { backupMigrations, buildDatabase, dropBuilt, RESTORED_KEY, swapDatabase } from "./database";
 import { asBackupError, BackupError } from "./errors";
 import { closeGate, restoreProgress, setRestoreProgress } from "./gate";
-import { carryOut, finishFiles, isStoragePath, leftRestores, RestoreStaging, sha256Of } from "./restoreFiles";
+import { canHold, carryOut, finishFiles, leftRestores, RestoreStaging, sha256Of } from "./restoreFiles";
 import { holdBackup, openStore, startBackup } from "./runs";
 import { saveBackupError } from "./settings";
 
@@ -99,8 +99,8 @@ async function restore(id: string, signal: AbortSignal, adminId: string): Promis
   const store = await openStore();
   const manifest = await store.manifest(id);
   if (!manifest) throw new BackupError("damaged", "The backup's manifest can't be read.");
-  if (!manifest.files.every((file) => isStoragePath(file.path))) {
-    throw new BackupError("damaged", "The backup names files outside the storage folder.");
+  if (!canHold(manifest.files)) {
+    throw new BackupError("damaged", "The backup names files that can't be in the storage folder.");
   }
   const total = manifest.files.reduce((sum, file) => sum + file.size, 0);
   setRestoreProgress({ step: "checking", bytes: 0, total_bytes: 0 });

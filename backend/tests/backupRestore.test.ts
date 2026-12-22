@@ -21,7 +21,13 @@ import {
 } from "../src/services/backup/database";
 import { reopenGateForTest, restoreProgress } from "../src/services/backup/gate";
 import { restoreEnd, settleRestores, startRestore } from "../src/services/backup/restore";
-import { carryOut, isStoragePath, type RestorePlan, RestoreStaging } from "../src/services/backup/restoreFiles";
+import {
+  canHold,
+  carryOut,
+  isStoragePath,
+  type RestorePlan,
+  RestoreStaging,
+} from "../src/services/backup/restoreFiles";
 import { openStore, startBackup } from "../src/services/backup/runs";
 import { readBackupState } from "../src/services/backup/settings";
 import type { BackupInfo } from "../src/services/backup/store";
@@ -152,6 +158,16 @@ describe("paths in a backup", () => {
     for (const bad of [".migrate/uploads/x", ".migrate/x", ".migrate/../x"]) expect(isStoragePath(bad)).toBe(false);
     for (const bad of ["../x", "a/../../x", "/etc/passwd", "a//b", "", ".backups/x", ".restore/x", "a\\..\\b", "a\0"])
       expect(isStoragePath(bad)).toBe(false);
+  });
+});
+
+describe("files of a backup", () => {
+  it("can't be in one another", () => {
+    const hold = (...paths: string[]) => canHold(paths.map((at) => ({ path: at })));
+    expect(hold("a/b.stl", "a/c/d.stl", "a/b.stl.png", "ab")).toBe(true);
+    expect(hold("a/b/c.stl", "a")).toBe(false);
+    expect(hold("a/b", "a/b/c.stl")).toBe(false);
+    expect(hold("../a")).toBe(false);
   });
 });
 
@@ -524,6 +540,36 @@ describe.skipIf(!hasPgTools)("bringing back a backup file", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     await part(id, file.length - 512, file.subarray(file.length - 512)).expect(200);
     expect((await finish(id).expect(200)).body.id).toBe(backup);
+  }, 60_000);
+
+  it("takes a file whose last part was cut off once all of it was here", async () => {
+    write("part.stl", "solid part");
+    const { id: backup } = await backUp();
+    const file = await download(backup);
+    await request(app).delete(`/api/admin/backups/${backup}`).set(as(admin)).expect(204);
+    const id = await begin(file.length);
+    const cutOff = Readable.from(
+      (async function* () {
+        yield file;
+        throw new Error("aborted");
+      })(),
+    );
+    await expect(takePart(id, 0, cutOff)).rejects.toThrow("aborted");
+    expect((await finish(id).expect(200)).body.id).toBe(backup);
+  }, 20_000);
+
+  it("refuses one whose files are in one another", async () => {
+    write("a", "same");
+    write("b", "same");
+    const { id: backup } = await backUp();
+    const file = await download(backup);
+    await request(app).delete(`/api/admin/backups/${backup}`).set(as(admin)).expect(204);
+    // The manifest's "restore-test/b" made "restore-test", which "restore-test/a" is in; its length kept by a space.
+    const made = Buffer.from(file.toString("latin1").replace('"restore-test/b"', '"restore-test"  '), "latin1");
+    expect(made.equals(file)).toBe(false);
+    const id = await begin(made.length);
+    await part(id, 0, made);
+    expect((await finish(id).expect(409)).body.code).toBe("not_a_backup");
   }, 60_000);
 
   it("replaces a damaged copy of a file it has already", async () => {
