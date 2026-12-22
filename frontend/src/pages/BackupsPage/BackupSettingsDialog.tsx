@@ -17,7 +17,7 @@ import { BACKUP_KEEP_OPTIONS, backupsApi, type BackupOverview, type BackupSettin
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
 import { formatBytes } from "../MigratePage/parts";
-import { BACKUP_GUIDE, errorText, k, requestCode, weekdayName, zoneToSave } from "./parts";
+import { BACKUP_GUIDE, errorText, k, requestCode, settingsToSave, weekdayName } from "./parts";
 
 type Props = {
   settings: BackupSettings;
@@ -59,7 +59,7 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
     setError(null);
     try {
       const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      onSaved(await backupsApi.saveSettings({ ...draft, time_zone: zoneToSave(settings, draft, here) }));
+      onSaved(await backupsApi.saveSettings(settingsToSave(settings, draft, here)));
       onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
@@ -143,7 +143,7 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
         <Button onClick={onClose} disabled={saving}>
           {t("common:cancel")}
         </Button>
-        <Button variant="contained" onClick={() => void save()} disabled={saving || !draft.time}>
+        <Button variant="contained" onClick={() => void save()} disabled={saving || (!off && !draft.time)}>
           {t("common:save")}
         </Button>
       </DialogActions>

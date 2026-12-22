@@ -95,13 +95,14 @@ export function progressText(
   };
 }
 
-/** The zone a schedule is saved in: `here`, this computer's, whose clock its time was set by, as the server's is most
- *  often on UTC. One whose time wasn't changed stays in the zone it was set in. */
-export function zoneToSave(saved: BackupSettings, draft: BackupSettings, here: string): string {
+/** What the settings dialog saves. The time zone is `here`, this computer's, whose clock the time was set by, as the
+ *  server's is most often on UTC; a schedule whose time wasn't changed stays in the zone it was set in. Turned off with
+ *  its time cleared, it keeps the one it had. */
+export function settingsToSave(saved: BackupSettings, draft: BackupSettings, here: string): BackupSettings {
   const same =
     saved.schedule !== "off" &&
     saved.schedule === draft.schedule &&
     saved.time === draft.time &&
     saved.weekday === draft.weekday;
-  return same ? saved.time_zone : here;
+  return { ...draft, time: draft.time || saved.time, time_zone: same ? saved.time_zone : here };
 }

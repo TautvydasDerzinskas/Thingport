@@ -40,6 +40,7 @@ export async function dumpDatabase(file: string, signal: AbortSignal): Promise<{
   const hash = crypto.createHash("sha256");
   let size = 0;
   for await (const chunk of createReadStream(file) as AsyncIterable<Buffer>) {
+    signal.throwIfAborted();
     hash.update(chunk);
     size += chunk.length;
   }

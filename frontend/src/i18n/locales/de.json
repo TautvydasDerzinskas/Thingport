@@ -576,6 +576,8 @@
         "bridgeUpdate": "Thingport Bridge {{version}} ist verfügbar",
         "backupDone_one": "Backup fertig: {{count}} Modell ist gesichert",
         "backupDone_other": "Backup fertig: {{count}} Modelle sind gesichert",
+        "backupIncomplete_one": "Backup fertig: {{count}} Datei war nicht lesbar und fehlt darin",
+        "backupIncomplete_other": "Backup fertig: {{count}} Dateien waren nicht lesbar und fehlen darin",
         "backupFailed": "Ein Backup ist fehlgeschlagen",
         "migrateDone_one": "Migration abgeschlossen: {{count}} Modell wurde übernommen",
         "migrateDone_other": "Migration abgeschlossen: {{count}} Modelle wurden übernommen",

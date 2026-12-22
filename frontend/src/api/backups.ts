@@ -48,6 +48,8 @@ export type BackupOverview = {
     used_bytes: number;
   };
   running: BackupProgress | null;
+  /** Another number each time a backup, or a deletion of one, has ended. */
+  ended: number;
   /** Why the last backup failed, until one succeeds. */
   error: { code: string; message: string; at: string } | null;
   backups: Backup[];
@@ -84,7 +86,7 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
 
 export const backupsApi = {
   overview: () => send<BackupOverview>("", "GET"),
-  progress: () => send<{ running: BackupProgress | null }>("/progress", "GET"),
+  progress: () => send<{ running: BackupProgress | null; ended: number }>("/progress", "GET"),
   /** How many models there are, and about how big a whole backup would be. */
   library: () => send<{ models: number; bytes: number }>("/library", "GET"),
   start: () => send<{ running: BackupProgress | null }>("", "POST"),
