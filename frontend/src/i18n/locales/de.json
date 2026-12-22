@@ -574,6 +574,9 @@
         "importRunFrom_one": "{{done}} von {{count}} Modell von {{site}} importiert",
         "importRunFrom_other": "{{done}} von {{count}} Modellen von {{site}} importiert",
         "bridgeUpdate": "Thingport Bridge {{version}} ist verfügbar",
+        "backupDone_one": "Backup fertig: {{count}} Modell ist gesichert",
+        "backupDone_other": "Backup fertig: {{count}} Modelle sind gesichert",
+        "backupFailed": "Ein Backup ist fehlgeschlagen",
         "migrateDone_one": "Migration abgeschlossen: {{count}} Modell wurde übernommen",
         "migrateDone_other": "Migration abgeschlossen: {{count}} Modelle wurden übernommen",
         "published": "Auf {{site}} veröffentlicht: {{title}}",
@@ -2400,6 +2403,10 @@
           "migration_started": "Migration gestartet",
           "migration_export_created": "Migrationstoken erstellt",
           "migration_export_revoked": "Migrationstoken widerrufen",
+          "backup_created": "Backup erstellt",
+          "backup_downloaded": "Backup heruntergeladen",
+          "backup_deleted": "Backup gelöscht",
+          "backup_settings_changed": "Backup-Einstellungen geändert",
           "migration_export_read": "Von einer anderen Instanz kopiert",
           "achievement_settings_changed": "Erfolge geändert",
           "storage_cleanup_started": "Speicherfreigabe gestartet",
@@ -3179,6 +3186,86 @@
           "infoOff": "Beim Einschalten bekommen alle, was sie schon erreicht hatten. Ausgeschaltet sind sie ausgeblendet und bleiben erhalten.",
           "saveFailed": "Die Einstellung für Erfolge konnte nicht gespeichert werden.",
           "loadFailed": "Die Einstellung für Erfolge konnte nicht geladen werden."
+        }
+      },
+      "backups": {
+        "heading": "Backups",
+        "loadFailed": "Die Backups konnten nicht geladen werden.",
+        "failed": "Das Backup vom {{time}} ist fehlgeschlagen.",
+        "ready": "Dein Backup ist fertig",
+        "file": {
+          "title": "Eine Backup-Datei",
+          "help": "Das erste Backup kopiert alles. Spätere ergänzen nur neue und geänderte Dateien, trotzdem ist jedes für sich vollständig.",
+          "text": "Alle Modelle, Fotos, Konten und Einstellungen in einer Datei, die du sicher aufbewahren kannst.",
+          "about": "Etwa {{size}}",
+          "create": "Datei erstellen"
+        },
+        "auto": {
+          "title": "Automatische Backups",
+          "text": "Kopiert neue und geänderte Modelle in einen Ordner auf diesem Server.",
+          "on": "An",
+          "off": "Aus",
+          "dailyAt": "Täglich um {{time}}",
+          "weeklyAt": "Wöchentlich: {{day}}, {{time}}",
+          "keeps": "Behält {{number}}",
+          "settings": "Einstellungen",
+          "setUp": "Einrichten"
+        },
+        "settings": {
+          "schedule": "Zeitplan",
+          "scheduleHelp": "Während ein Backup läuft, können alle weiterarbeiten.",
+          "off": "Aus",
+          "daily": "Täglich",
+          "weekly": "Wöchentlich",
+          "day": "Tag",
+          "time": "Uhrzeit",
+          "keep": "Backups behalten",
+          "keepHelp": "Ältere automatische Backups werden gelöscht. Selbst erstellte bleiben, bis du sie löschst.",
+          "folder": "Ordner",
+          "folderHelp": "Backups enthalten Konten und Anmeldungen bei Modellseiten. Halte sie also privat.",
+          "free": "{{size}} frei."
+        },
+        "sameDisk": {
+          "text": "Die Backups liegen auf derselben Festplatte wie deine Bibliothek. Fällt sie aus, ist beides weg.",
+          "action": "Andere Festplatte nutzen"
+        },
+        "running": {
+          "looking": "Neue und geänderte Dateien werden gesucht…",
+          "files": "Backup läuft…",
+          "database": "Konten und Einstellungen werden gesichert…",
+          "count": "{{done}} von {{total}} Dateien",
+          "bytes": "{{done}} von {{total}}.",
+          "leave": "Du kannst diese Seite verlassen."
+        },
+        "list": {
+          "models_one": "{{count}} Modell",
+          "models_other": "{{count}} Modelle",
+          "unreadable_one": "{{count}} Datei war nicht lesbar und fehlt darin",
+          "unreadable_other": "{{count}} Dateien waren nicht lesbar und fehlen darin",
+          "manual": "Von Hand erstellt",
+          "auto": "Automatisch",
+          "complete": "Vollständig",
+          "added": "{{size}} hinzugefügt",
+          "used": "{{size}} belegt",
+          "empty": "Noch keine Backups",
+          "download": "Herunterladen",
+          "actions": "Backup-Aktionen",
+          "delete": "Löschen",
+          "deleteTitle": "Dieses Backup löschen?",
+          "deleteConfirm": "Deine Bibliothek und die anderen Backups bleiben unverändert."
+        },
+        "errors": {
+          "no_database": "Die Datenbank ist noch nicht eingerichtet.",
+          "no_dump_tool": "Auf dem Server fehlt pg_dump, das die Datenbank sichert.",
+          "dump_failed": "Die Datenbank konnte nicht gesichert werden. Den Grund nennt das Serverprotokoll.",
+          "no_space": "Die Festplatte mit den Backups ist voll.",
+          "not_writable": "Thingport kann nicht in den Backup-Ordner schreiben.",
+          "models_busy": "Es wurden die ganze Zeit Modelle geändert. Versuche es, wenn weniger los ist.",
+          "migrating": "Eine Migration läuft. Versuche es danach noch einmal.",
+          "busy": "Es läuft bereits ein Backup.",
+          "in_use": "Dieses Backup wird gerade verwendet. Versuche es gleich noch einmal.",
+          "damaged": "Dieses Backup ist beschädigt: Einige Dateien fehlen.",
+          "unexpected": "Etwas ist schiefgelaufen. Mehr steht im Serverprotokoll."
         }
       },
       "migrate": {

@@ -3,6 +3,7 @@ import { removeModel } from "../modelFiles/removeModel";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { STORAGE } from "../config";
+import { BACKUPS_FOLDER } from "../modelFiles/staging";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { MANIFESTS } from "../providers/index.generated";
@@ -160,6 +161,8 @@ async function folderBytes(dir: string): Promise<number> {
   let total = 0;
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
+    // The backups say their own size, on their own page.
+    if (full === path.join(STORAGE, BACKUPS_FOLDER)) continue;
     if (entry.isDirectory()) total += await folderBytes(full);
     else if (entry.isFile())
       total += await fs.stat(full).then(

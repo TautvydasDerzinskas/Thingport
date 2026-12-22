@@ -30,6 +30,7 @@ export const STORAGE_SITES = [
   "migrate.export",
   "publish.file",
   "rename.look",
+  "backup.file",
   "journal.place",
   "journal.undo",
   "journal.remove",

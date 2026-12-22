@@ -4,6 +4,7 @@ import { setActiveClient } from "../db";
 import { createLogger } from "../logger";
 import { hasActiveCollectionSync } from "./collectionSyncRunner";
 import { liveRunnerIds } from "./importJobRunner";
+import { backupBusy } from "./backup/busy";
 import { migrationBusy } from "./migrate/busy";
 import { hasRunningImportTasks } from "./importTaskService";
 import {
@@ -156,6 +157,10 @@ export async function testAndSwitchDatabase(actorId: string, creds: PostgresCred
       if (migrationBusy()) {
         await candidate.$disconnect().catch(() => undefined);
         throw new Error("A migration is under way. Let it finish, then try again.");
+      }
+      if (backupBusy()) {
+        await candidate.$disconnect().catch(() => undefined);
+        throw new Error("A backup is running. Let it finish or cancel it, then try again.");
       }
       // A turn's next write would land in the new database, half its model's change in each.
       if (openTurnCount() > 0) {

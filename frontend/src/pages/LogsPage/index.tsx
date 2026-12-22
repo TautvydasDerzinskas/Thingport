@@ -106,6 +106,11 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   federation_blocked: "error",
   federation_unblocked: "default",
   federation_user_requested: "info",
+  backup_created: "success",
+  // Holds everyone's account.
+  backup_downloaded: "warning",
+  backup_deleted: "error",
+  backup_settings_changed: "warning",
   migration_prepared: "default",
   migration_started: "warning",
   migration_export_created: "warning",

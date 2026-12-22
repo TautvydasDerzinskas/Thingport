@@ -556,6 +556,8 @@
         "importRun_other": "已导入 {{done}}/{{count}} 个模型",
         "importRunFrom_other": "已从 {{site}} 导入 {{done}}/{{count}} 个模型",
         "bridgeUpdate": "Thingport Bridge {{version}} 已发布",
+        "backupDone_other": "备份完成：{{count}} 个模型已安全保存",
+        "backupFailed": "备份失败",
         "migrateDone_other": "迁移完成：迁入了 {{count}} 个模型",
         "published": "已在 {{site}} 发布：{{title}}",
         "publishDrafted": "{{title}} 的草稿已在 {{site}}",
@@ -2302,6 +2304,10 @@
           "migration_started": "开始迁移",
           "migration_export_created": "创建迁移令牌",
           "migration_export_revoked": "撤销迁移令牌",
+          "backup_created": "创建了备份",
+          "backup_downloaded": "下载了备份",
+          "backup_deleted": "删除了备份",
+          "backup_settings_changed": "更改了备份设置",
           "migration_export_read": "被另一个实例复制",
           "achievement_settings_changed": "更改成就设置",
           "storage_cleanup_started": "开始释放空间",
@@ -3056,6 +3062,84 @@
           "infoOff": "开启后，每个人都会获得自己已经达成的成就。关闭后，成就会被隐藏并保留。",
           "saveFailed": "无法保存成就设置。",
           "loadFailed": "无法加载成就设置。"
+        }
+      },
+      "backups": {
+        "heading": "备份",
+        "loadFailed": "无法加载备份。",
+        "failed": "{{time}} 的备份失败了。",
+        "ready": "备份已就绪",
+        "file": {
+          "title": "单个备份文件",
+          "help": "第一次备份会复制全部内容，之后只添加新增和更改的文件，但每个备份都是完整的。",
+          "text": "所有模型、照片、账户和设置都在一个文件中，可存放在安全的地方。",
+          "about": "约 {{size}}",
+          "create": "创建文件"
+        },
+        "auto": {
+          "title": "自动备份",
+          "text": "将新增和更改的模型复制到此服务器上的文件夹。",
+          "on": "开启",
+          "off": "关闭",
+          "dailyAt": "每天 {{time}}",
+          "weeklyAt": "每周：{{day}} {{time}}",
+          "keeps": "保留 {{number}} 个",
+          "settings": "设置",
+          "setUp": "开始设置"
+        },
+        "settings": {
+          "schedule": "计划",
+          "scheduleHelp": "备份进行时可以照常使用。",
+          "off": "关闭",
+          "daily": "每天",
+          "weekly": "每周",
+          "day": "星期",
+          "time": "时间",
+          "keep": "保留的备份数",
+          "keepHelp": "较旧的自动备份会被删除。您手动创建的备份会一直保留，直到您删除。",
+          "folder": "文件夹",
+          "folderHelp": "备份包含账户和模型网站的登录信息，请妥善保管。",
+          "free": "剩余 {{size}}。"
+        },
+        "sameDisk": {
+          "text": "备份与模型库在同一块磁盘上，磁盘损坏时两者都会丢失。",
+          "action": "使用其他磁盘"
+        },
+        "running": {
+          "looking": "正在查找新增和更改的文件…",
+          "files": "正在备份…",
+          "database": "正在保存账户和设置…",
+          "count": "{{done}} / {{total}} 个文件",
+          "bytes": "{{done}} / {{total}}。",
+          "leave": "您可以离开此页面。"
+        },
+        "list": {
+          "models_other": "{{count}} 个模型",
+          "unreadable_other": "{{count}} 个文件无法读取，未包含在内",
+          "manual": "手动创建",
+          "auto": "自动",
+          "complete": "完整",
+          "added": "新增 {{size}}",
+          "used": "已用 {{size}}",
+          "empty": "还没有备份",
+          "download": "下载",
+          "actions": "备份操作",
+          "delete": "删除",
+          "deleteTitle": "删除此备份？",
+          "deleteConfirm": "您的模型库和其他备份不受影响。"
+        },
+        "errors": {
+          "no_database": "数据库尚未设置。",
+          "no_dump_tool": "服务器上没有用于保存数据库的 pg_dump。",
+          "dump_failed": "无法保存数据库，原因请查看服务器日志。",
+          "no_space": "存放备份的磁盘已满。",
+          "not_writable": "Thingport 无法写入备份文件夹。",
+          "models_busy": "模型一直在更改，请在空闲时重试。",
+          "migrating": "迁移正在进行，请在完成后重试。",
+          "busy": "已有备份正在进行。",
+          "in_use": "此备份正在使用中，请稍后重试。",
+          "damaged": "此备份已损坏：缺少部分文件。",
+          "unexpected": "出了点问题，详情请查看服务器日志。"
         }
       },
       "migrate": {

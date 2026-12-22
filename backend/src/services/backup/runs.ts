@@ -1,0 +1,260 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { STORAGE } from "../../config";
+import { prisma } from "../../db";
+import { createLogger } from "../../logger";
+import { pauseTurns, startDetached } from "../../modelFiles/lane";
+import { HttpError } from "../../utils/fileUtils";
+import { createLog } from "../auditLog";
+import { migrationBusy } from "../migrate/busy";
+import { createNotification } from "../notificationService";
+import { getBackendVersion } from "../versionService";
+import { beginBackup, stopBackup } from "./busy";
+import { dumpDatabase } from "./dump";
+import { asBackupError, BackupError } from "./errors";
+import { readBackupSettings, saveBackupError } from "./settings";
+import { copyFiles, findFiles, KnownFiles } from "./snapshot";
+import { type BackupInfo, type BackupManifest, BackupStore, backupRoot, newBackupId } from "./store";
+
+// Making a backup. The files are copied while people go on working, again and again until little is left to copy. Then
+// every model is held still for a moment (pauseTurns) while the database is dumped and the last few changes copied, so
+// each file the dump names is in the backup, at the path the dump gives it.
+
+const log = createLogger("backup");
+
+/** Room left on the disk after a backup, as the library and the database share it more often than not. */
+const SPARE_BYTES = 512 * 1024 * 1024;
+/** What may be left to copy while every model is held. */
+const LAST_PASS_BYTES = 32 * 1024 * 1024;
+const MAX_PASSES = 5;
+const PAUSE_MS = 60_000;
+
+export type BackupStep = "looking" | "files" | "database";
+export type BackupProgress = {
+  step: BackupStep;
+  files: number;
+  totalFiles: number;
+  bytes: number;
+  totalBytes: number;
+};
+
+let progress: BackupProgress | null = null;
+export const backupProgress = (): BackupProgress | null => progress;
+
+// Backups being downloaded, each with how many times: those stay until sent.
+const inUse = new Map<string, number>();
+
+/** Keeps a backup from being deleted until the returned call. */
+export function holdBackup(id: string): () => void {
+  inUse.set(id, (inUse.get(id) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (inUse.get(id) ?? 1) - 1;
+    if (left > 0) inUse.set(id, left);
+    else inUse.delete(id);
+  };
+}
+
+export async function openStore(): Promise<BackupStore> {
+  return new BackupStore((await backupRoot()).path);
+}
+
+/** The bytes the folder's disk has free for this user; null where it can't say. */
+async function freeBytes(folder: string): Promise<number | null> {
+  const stats = await fs.statfs(folder).catch(() => null);
+  return stats ? stats.bavail * stats.bsize : null;
+}
+
+export type BackupFolder = {
+  path: string;
+  mounted: boolean;
+  /** On the disk storage is on, so one failing takes both. */
+  same_disk: boolean;
+  free_bytes: number | null;
+  used_bytes: number;
+};
+
+export async function backupFolder(): Promise<BackupFolder> {
+  const root = await backupRoot();
+  const store = new BackupStore(root.path);
+  const [here, storage, free, objects] = await Promise.all([
+    fs.stat(root.mounted ? root.path : STORAGE),
+    fs.stat(STORAGE),
+    freeBytes(root.mounted ? root.path : STORAGE),
+    store.objects(),
+  ]);
+  let used = 0;
+  for (const size of objects.values()) used += size;
+  return {
+    path: root.path,
+    mounted: root.mounted,
+    same_disk: here.dev === storage.dev,
+    free_bytes: free,
+    used_bytes: used,
+  };
+}
+
+async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: AbortSignal): Promise<BackupInfo> {
+  await store.prepare();
+  const objects = await store.objects();
+  const last = (await store.list())[0];
+  const known = new KnownFiles((last && (await store.manifest(last.id))?.files) ?? [], objects);
+  let found = await findFiles(store.root, signal);
+
+  const missing = found.files.reduce((sum, file) => sum + (known.sha256(file) ? 0 : file.size), 0);
+  const free = await freeBytes(store.root);
+  if (free !== null && missing + SPARE_BYTES > free) {
+    throw new BackupError("no_space", `The backup needs ${missing} bytes more, and the disk has ${free} free.`);
+  }
+
+  progress = {
+    step: "files",
+    files: 0,
+    totalFiles: found.files.length,
+    bytes: 0,
+    totalBytes: found.files.reduce((sum, file) => sum + file.size, 0),
+  };
+  let added = 0;
+  for (let passes = 1; ; passes++) {
+    const pass = await copyFiles(store, found, known, objects, signal, (file) => {
+      // Later passes go over the same files again: the first one's count stands.
+      if (passes > 1 || !progress) return;
+      progress.files += 1;
+      progress.bytes += file.size;
+    });
+    added += pass.addedBytes;
+    if ((passes > 1 && pass.copiedBytes <= LAST_PASS_BYTES) || passes >= MAX_PASSES) break;
+    found = await findFiles(store.root, signal);
+  }
+
+  if (progress) progress = { ...progress, step: "database" };
+  const info = { id: newBackupId(), createdAt: new Date().toISOString() };
+  const partial = store.partialPath(info.id);
+  await fs.mkdir(partial, { mode: 0o700 });
+  const release = await pauseTurns(PAUSE_MS);
+  if (!release) throw new BackupError("models_busy", "Models' files were being saved the whole time.");
+  let database: BackupManifest["database"];
+  let models: number;
+  let pass: Awaited<ReturnType<typeof copyFiles>>;
+  try {
+    signal.throwIfAborted();
+    // Migrate brings its models outside the turns held here.
+    if (migrationBusy()) throw new BackupError("migrating", "A migration is under way.");
+    info.createdAt = new Date().toISOString();
+    models = await prisma.print.count();
+    database = await dumpDatabase(path.join(partial, "database.dump"), signal);
+    pass = await copyFiles(store, await findFiles(store.root, signal), known, objects, signal);
+  } finally {
+    release();
+  }
+  added += pass.addedBytes;
+
+  const manifest: BackupManifest = {
+    info: {
+      format: 1,
+      ...info,
+      trigger,
+      version: getBackendVersion(),
+      models,
+      files: pass.files.length,
+      bytes: pass.files.reduce((sum, file) => sum + file.size, database.size),
+      addedBytes: added + database.size,
+      unreadable: pass.unreadable.length,
+    },
+    database,
+    files: pass.files,
+    unreadable: pass.unreadable,
+  };
+  signal.throwIfAborted();
+  await store.finish(manifest);
+  return manifest.info;
+}
+
+/** Deletes the oldest automatic backups past the number kept. One being downloaded waits for the next time. */
+async function prune(store: BackupStore, keep: number): Promise<void> {
+  const automatic = (await store.list()).filter((backup) => backup.trigger === "auto");
+  for (const { id } of automatic.slice(keep)) if (!inUse.has(id)) await store.remove(id);
+}
+
+async function tell(userIds: string[], result: BackupInfo | BackupError): Promise<void> {
+  const failed = result instanceof BackupError;
+  for (const userId of userIds) {
+    await createNotification(userId, {
+      type: "general",
+      title: failed ? "A backup failed" : "Backup finished",
+      message: failed ? { key: "backupFailed" } : { key: "backupDone", values: { count: result.models } },
+      body: null,
+      internalPath: "/admin-backups",
+    }).catch((err: unknown) => log.warn("couldn't tell an admin about a backup", { error: err }));
+  }
+}
+
+/** Starts a backup, and returns once it's under way. `adminId` is who asked; an automatic one has none, and tells every
+ *  admin when it fails. Refused while another is running, or a migration is. Resolves `finished` when it ends. */
+export function startBackup(adminId: string | null): { finished: Promise<BackupInfo | null> } {
+  if (migrationBusy()) throw new HttpError(409, "A migration is under way. Let it finish first.", "migrating");
+  const place = beginBackup();
+  if (!place) throw new HttpError(409, "A backup is running already.", "busy");
+  progress = { step: "looking", files: 0, totalFiles: 0, bytes: 0, totalBytes: 0 };
+  let settle!: (info: BackupInfo | null) => void;
+  const finished = new Promise<BackupInfo | null>((resolve) => {
+    settle = resolve;
+  });
+  startDetached("backup", async () => {
+    let info: BackupInfo | null = null;
+    try {
+      const store = await openStore();
+      const started = Date.now();
+      try {
+        info = await make(store, adminId ? "manual" : "auto", place.signal);
+      } finally {
+        // Its partial folder, and on a failure what it copied, which no backup names.
+        if (!info) await store.prepare().catch(() => undefined);
+        else if (!adminId) await prune(store, (await readBackupSettings()).keep);
+        await store.collect().catch((err: unknown) => log.warn("couldn't clear unused files", { error: err }));
+      }
+      log.info("backup made", { id: info.id, files: info.files, added: info.addedBytes, ms: Date.now() - started });
+      await saveBackupError(null);
+      if (adminId) {
+        void createLog({ userId: adminId, action: "backup_created", details: { id: info.id, models: info.models } });
+        await tell([adminId], info);
+      }
+    } catch (err) {
+      const error = asBackupError(err);
+      // Stopped by an admin, or by a stop of the server: nothing went wrong.
+      if (error.code === "stopped") return;
+      log.error("a backup failed", { code: error.code, error: err });
+      await saveBackupError({ code: error.code, message: error.message, at: new Date().toISOString() });
+      const admins = adminId
+        ? [adminId]
+        : (await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } })).map(({ id }) => id);
+      await tell(admins, error);
+    } finally {
+      progress = null;
+      place.done();
+      settle(info);
+    }
+  });
+  return { finished };
+}
+
+export function cancelBackup(): void {
+  if (!progress || !stopBackup()) throw new HttpError(409, "No backup is running.", "not_running");
+}
+
+export async function deleteBackup(id: string, adminId: string): Promise<void> {
+  const place = beginBackup();
+  if (!place) throw new HttpError(409, "A backup is running. Delete it once that's done.", "busy");
+  try {
+    const store = await openStore();
+    if (!(await store.list()).some((backup) => backup.id === id)) throw new HttpError(404, "No such backup");
+    if (inUse.has(id)) throw new HttpError(409, "It's being downloaded. Delete it once that's done.", "in_use");
+    await store.remove(id);
+    await store.collect();
+    void createLog({ userId: adminId, action: "backup_deleted", details: { id } });
+  } finally {
+    place.done();
+  }
+}

@@ -62,6 +62,7 @@ import {
   startQueueJob,
 } from "../services/importQueueService";
 import { toAdminImportJobOut, toAdminQueueJobOut, toImportJobItemOut } from "../dto";
+import backupsRouter from "./adminBackups";
 import migrateRouter from "./adminMigrate";
 
 // Mounted at /api/admin (app.ts), so these guards only see admin routes.
@@ -70,6 +71,7 @@ router.use(requireAuth);
 router.use(requireAdmin);
 
 router.use("/migrate", migrateRouter);
+router.use("/backups", backupsRouter);
 
 router.get(
   "/users",

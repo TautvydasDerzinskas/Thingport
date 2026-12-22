@@ -163,6 +163,8 @@ function useRouteChrome() {
   } else if (path.startsWith("/admin-captcha")) {
     title = t("adminSettings.captcha.heading");
     onBack = () => navigate("/admin");
+  } else if (path.startsWith("/admin-backups")) {
+    title = t("adminSettings.backups.heading");
   } else if (path.startsWith("/admin-migrate")) {
     title = t("adminSettings.migrate.heading");
     onBack = () => navigate("/admin");

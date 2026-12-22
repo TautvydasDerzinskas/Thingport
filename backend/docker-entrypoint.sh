@@ -33,6 +33,11 @@ if [ -d /app/consume ]; then
   chown "$PUID":"$PGID" /app/consume 2> /dev/null || true
 fi
 
+# Likewise the optional folder backups are kept in.
+if [ -d /app/backups ]; then
+  chown "$PUID":"$PGID" /app/backups 2> /dev/null || true
+fi
+
 if [ "${THINGPORT_SETUP:-}" = single ]; then
   # The one-container image (docker/Dockerfile): thingport-run.sh starts its database as the runtime user and applies
   # the migrations once it's up. Postgres only starts on a folder its user owns, and the secrets beside it are readable

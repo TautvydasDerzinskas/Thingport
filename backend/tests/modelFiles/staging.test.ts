@@ -47,6 +47,7 @@ describe("staging", () => {
   it.each([
     [".staging/boot/upload", true],
     [".migrate/run/file", true],
+    [".backups/objects/ab/abcd", true],
     ["u-1/Unassigned/Model/part.stl", false],
     ["staging/part.stl", false],
   ])("says whether %s is storage's own", (relative, internal) => {

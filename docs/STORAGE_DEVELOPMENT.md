@@ -325,6 +325,15 @@ below, in the same pull request, with the test that pins it.
   model's lane. **Lane 6:** a turn that throws frees its models.
 - **Lane 7: lanes first, then the claim.** A lane call inside `claim` throws `LaneNestingError`; a turn may take the
   claim. Pinned by `lane.test.ts`.
+- **Lane 9: a backup holds every model for a moment.** `pauseTurns` waits for the turns running or queued, keeps ones
+  asked for meanwhile until it's released, and holds nothing when they don't end in time. Only a backup takes it, for
+  the database's dump and the last changed files, so the two are of one moment; the copying before it holds nothing.
+  Pinned by "holding every model" in `tests/backups.test.ts`.
+- **Backups are storage's own.** With no folder mounted for them they're in `.backups`, an internal folder like
+  `.staging`: no model's path goes there, clean-up and the storage browser skip it, and a backup leaves out all of
+  them. A backup's files are named by their SHA-256 and shared between backups, so one is deleted only when every
+  backup's manifest could be read and none names it. Pinned by `tests/backups.test.ts` and
+  `tests/modelFiles/staging.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
   throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It

@@ -36,6 +36,9 @@ export class LanesClosedError extends HttpError {
 // Set once the process is stopping (closeLanes): turns asked for after it are refused.
 let closed = false;
 
+// Set while a backup holds every model still (pauseTurns): turns asked for meanwhile wait for it to resolve.
+let paused: Promise<void> | null = null;
+
 const TURN_WATCHDOG_MS = 10_000;
 
 /** Raises the models' revision in the transaction that changes them (Print.revision): in raw SQL, so updatedAt, which
@@ -126,6 +129,9 @@ export async function withModels<T>(
   fn: (lane: Lane) => Promise<T>,
 ): Promise<T> {
   refuseNesting(`${label} on ${printIds.join(", ")}`);
+  // Read through a call: pauseTurns sets it elsewhere, while this waits.
+  const held = () => paused;
+  while (held()) await held();
   if (closed) throw new LanesClosedError();
   const ids = [...new Set(printIds)].toSorted();
   if (!ids.length) throw new Error(`The ${label} turn names no model`);
@@ -281,13 +287,39 @@ export function bulkImport<T>(
  *  `drained` says whether they all did; `cut` names the models whose turns were still going. */
 export async function closeLanes(graceMs: number): Promise<{ drained: boolean; cut: string[] }> {
   closed = true;
-  const deadline = Date.now() + graceMs;
+  const drained = await turnsEnded(graceMs);
+  return { drained, cut: [...tails.keys()] };
+}
+
+/** Waits up to `ms` for every turn running or queued to end, and says whether they did. */
+async function turnsEnded(ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
   // Read through a call: the turns end elsewhere, while this waits.
   const busy = () => openTurns > 0;
   while (busy() && Date.now() < deadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, 25).unref());
   }
-  return { drained: openTurns === 0, cut: [...tails.keys()] };
+  return !busy();
+}
+
+/** Holds every model still (Lane 9): turns running or queued end first, and ones asked for from now wait until the
+ *  returned call. Null, with nothing held, when they don't end within `ms`, as when one waits on another asked for
+ *  since. For a backup, whose database and files must be of one moment; hold it for seconds, not for the copying. */
+export async function pauseTurns(ms: number): Promise<(() => void) | null> {
+  refuseNesting("Holding every model");
+  if (paused) throw new Error("Every model is held already");
+  let resume!: () => void;
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  paused = held;
+  const release = () => {
+    if (paused === held) paused = null;
+    resume();
+  };
+  if (await turnsEnded(ms)) return release;
+  release();
+  return null;
 }
 
 /** Tests only: lets turns in again after closeLanes. */

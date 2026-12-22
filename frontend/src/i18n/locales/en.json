@@ -574,6 +574,9 @@
         "importRunFrom_one": "Imported {{done}} of {{count}} model from {{site}}",
         "importRunFrom_other": "Imported {{done}} of {{count}} models from {{site}}",
         "bridgeUpdate": "Thingport Bridge {{version}} is available",
+        "backupDone_one": "Backup finished: {{count}} model is safe",
+        "backupDone_other": "Backup finished: {{count}} models are safe",
+        "backupFailed": "A backup failed",
         "migrateDone_one": "Migration finished: {{count}} model came over",
         "migrateDone_other": "Migration finished: {{count}} models came over",
         "published": "Published on {{site}}: {{title}}",
@@ -2400,6 +2403,10 @@
           "migration_started": "Migration started",
           "migration_export_created": "Migration token created",
           "migration_export_revoked": "Migration token revoked",
+          "backup_created": "Made a backup",
+          "backup_downloaded": "Downloaded a backup",
+          "backup_deleted": "Deleted a backup",
+          "backup_settings_changed": "Changed the backup settings",
           "migration_export_read": "Copied by another instance",
           "achievement_settings_changed": "Achievements changed",
           "storage_cleanup_started": "Started freeing space",
@@ -3179,6 +3186,86 @@
           "infoOff": "Turned on, everyone gets what they'd earned already. Turned off, they're hidden and kept.",
           "saveFailed": "Couldn't save the achievements setting.",
           "loadFailed": "Couldn't load the achievements setting."
+        }
+      },
+      "backups": {
+        "heading": "Backups",
+        "loadFailed": "Couldn't load the backups.",
+        "failed": "The backup of {{time}} failed.",
+        "ready": "Your backup is ready",
+        "file": {
+          "title": "One backup file",
+          "help": "The first backup copies everything. Later ones add only new and changed files, yet each is complete on its own.",
+          "text": "Every model, photo, account and setting in a file to keep somewhere safe.",
+          "about": "About {{size}}",
+          "create": "Create file"
+        },
+        "auto": {
+          "title": "Automatic backups",
+          "text": "Copies new and changed models to a folder on this server.",
+          "on": "On",
+          "off": "Off",
+          "dailyAt": "Daily at {{time}}",
+          "weeklyAt": "Weekly: {{day}}, {{time}}",
+          "keeps": "Keeps {{number}}",
+          "settings": "Settings",
+          "setUp": "Set up"
+        },
+        "settings": {
+          "schedule": "Schedule",
+          "scheduleHelp": "People can keep working while a backup runs.",
+          "off": "Off",
+          "daily": "Daily",
+          "weekly": "Weekly",
+          "day": "Day",
+          "time": "Time",
+          "keep": "Backups to keep",
+          "keepHelp": "Older automatic backups are deleted. The ones you make yourself stay until you delete them.",
+          "folder": "Folder",
+          "folderHelp": "Backups hold accounts and provider sign-ins, so keep them private.",
+          "free": "{{size}} free."
+        },
+        "sameDisk": {
+          "text": "Backups are on the same disk as your library, so a failed disk takes both.",
+          "action": "Use another disk"
+        },
+        "running": {
+          "looking": "Looking for new and changed files…",
+          "files": "Backing up…",
+          "database": "Saving accounts and settings…",
+          "count": "{{done}} of {{total}} files",
+          "bytes": "{{done}} of {{total}}.",
+          "leave": "You can leave this page."
+        },
+        "list": {
+          "models_one": "{{count}} model",
+          "models_other": "{{count}} models",
+          "unreadable_one": "{{count}} file couldn't be read and isn't in it",
+          "unreadable_other": "{{count}} files couldn't be read and aren't in it",
+          "manual": "Made by hand",
+          "auto": "Automatic",
+          "complete": "Complete",
+          "added": "{{size}} added",
+          "used": "{{size}} used",
+          "empty": "No backups yet",
+          "download": "Download",
+          "actions": "Backup actions",
+          "delete": "Delete",
+          "deleteTitle": "Delete this backup?",
+          "deleteConfirm": "Your library and the other backups stay as they are."
+        },
+        "errors": {
+          "no_database": "The database isn't set up yet.",
+          "no_dump_tool": "The server has no pg_dump, which saves the database.",
+          "dump_failed": "The database couldn't be saved. The server's log says why.",
+          "no_space": "The disk with the backups is full.",
+          "not_writable": "Thingport can't write to the backup folder.",
+          "models_busy": "Models were being changed the whole time. Try again when it's quieter.",
+          "migrating": "A migration is running. Try again once it's done.",
+          "busy": "A backup is already running.",
+          "in_use": "This backup is being used. Try again in a moment.",
+          "damaged": "This backup is damaged: some of its files are missing.",
+          "unexpected": "Something went wrong. The server's log says more."
         }
       },
       "migrate": {

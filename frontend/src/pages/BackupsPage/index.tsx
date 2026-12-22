@@ -1,0 +1,344 @@
+import React from "react";
+import { useTranslation } from "react-i18next";
+import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
+import Divider from "@mui/material/Divider";
+import LinearProgress from "@mui/material/LinearProgress";
+import Paper from "@mui/material/Paper";
+import Skeleton from "@mui/material/Skeleton";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import BackupOutlinedIcon from "@mui/icons-material/BackupOutlined";
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import ScheduleIcon from "@mui/icons-material/Schedule";
+import { type Backup, backupsApi, type BackupOverview, type BackupProgress } from "../../api/backups";
+import { UnauthorizedError } from "../../api/client";
+import { useConfirm } from "../../components/ConfirmProvider";
+import HelpTip from "../../components/HelpTip";
+import { ListRowSkeletons } from "../../components/ListSkeleton";
+import ToneChip from "../../components/ToneChip";
+import { useToast } from "../../components/ToastProvider";
+import { formatBytes, repeat } from "../MigratePage/parts";
+import BackupRow from "./BackupRow";
+import BackupSettingsDialog from "./BackupSettingsDialog";
+import { BACKUP_GUIDE, errorText, IconTile, k, progressText, requestCode, scheduleText } from "./parts";
+
+const POLL_MS = 1500;
+/** With nothing running, now and then: an automatic backup may start while the page is open. */
+const IDLE_POLL_MS = 30_000;
+
+type Props = { onUnauthorized?: () => void };
+
+function RunningCard({ progress, onCancel }: { progress: BackupProgress; onCancel: () => void }) {
+  const { t, i18n } = useTranslation(["app", "common"]);
+  const { title, count, detail, share } = progressText(t, progress, i18n.language);
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 2.5,
+        "@keyframes backupRunIn": { from: { opacity: 0, transform: "translateY(-6px)" }, to: { opacity: 1 } },
+        animation: "backupRunIn 200ms ease-out",
+        "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+      }}
+    >
+      <Stack direction="row" alignItems="baseline" spacing={1}>
+        <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }}>
+          {title}
+        </Typography>
+        {count && (
+          <Typography variant="body2" color="text.secondary">
+            {count}
+          </Typography>
+        )}
+      </Stack>
+      <LinearProgress
+        variant={share === null ? "indeterminate" : "determinate"}
+        value={share ?? undefined}
+        aria-label={title}
+        sx={{ my: 1.25, height: 6, borderRadius: 1 }}
+      />
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+          {detail}
+        </Typography>
+        <Button size="small" onClick={onCancel}>
+          {t("common:cancel")}
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Administration > Backups: a card for one backup now and one for automatic ones, then the backups there are. */
+export default function BackupsPage({ onUnauthorized }: Props) {
+  const { t, i18n } = useTranslation(["app", "common"]);
+  const confirm = useConfirm();
+  const showToast = useToast();
+  const [overview, setOverview] = React.useState<BackupOverview | null>(null);
+  const [library, setLibrary] = React.useState<{ models: number; bytes: number } | null>(null);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [starting, setStarting] = React.useState(false);
+  const [settingUp, setSettingUp] = React.useState(false);
+
+  /** Counts the overviews asked for, so one that answers after a later one is dropped. */
+  const asked = React.useRef(0);
+  /** Whether this page's own backup is under way, to offer its file once it's made. */
+  const startedHere = React.useRef(false);
+  const load = React.useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const next = await backupsApi.overview();
+      if (mine !== asked.current) return;
+      setOverview(next);
+      setLoadFailed(false);
+    } catch (err) {
+      if (mine !== asked.current) return;
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else setLoadFailed(true);
+    }
+  }, [onUnauthorized]);
+
+  React.useEffect(() => {
+    void load();
+    // Only a size on a card: the page does without it.
+    backupsApi.library().then(setLibrary, () => undefined);
+  }, [load]);
+
+  const running = overview?.running ?? null;
+  const busy = running !== null;
+  React.useEffect(
+    () =>
+      repeat(
+        async (stopped) => {
+          const { running: next } = await backupsApi.progress();
+          if (stopped()) return;
+          // Started or ended: the list, the folder and the last error changed with it.
+          if (Boolean(next) !== busy) await load();
+          else if (next) setOverview((previous) => previous && { ...previous, running: next });
+        },
+        busy ? POLL_MS : IDLE_POLL_MS,
+      ),
+    [busy, load],
+  );
+
+  React.useEffect(() => {
+    if (!startedHere.current || !overview || overview.running) return;
+    startedHere.current = false;
+    const made = overview.backups[0];
+    if (overview.error || !made) return;
+    showToast({
+      message: t(k("ready")),
+      severity: "success",
+      action: {
+        label: t(k("list.download")),
+        onClick: () => window.location.assign(backupsApi.downloadUrl(made.id)),
+      },
+      autoHideMs: 12_000,
+    });
+  }, [overview, showToast, t]);
+
+  const act = async (task: () => Promise<void>) => {
+    try {
+      await task();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else showToast({ message: errorText(t, requestCode(err)), severity: "error" });
+    }
+  };
+
+  const start = () => {
+    setStarting(true);
+    void act(async () => {
+      await backupsApi.start();
+      startedHere.current = true;
+      await load();
+    }).finally(() => setStarting(false));
+  };
+
+  const cancel = () =>
+    void act(async () => {
+      startedHere.current = false;
+      await backupsApi.cancel().catch((err: unknown) => {
+        // It ended just before.
+        if (requestCode(err) !== "not_running") throw err;
+      });
+      await load();
+    });
+
+  const remove = async (backup: Backup) => {
+    const ok = await confirm({
+      title: t(k("list.deleteTitle")),
+      message: t(k("list.deleteConfirm")),
+      confirmLabel: t("common:delete"),
+      destructive: true,
+    });
+    if (!ok) return;
+    await act(async () => {
+      await backupsApi.remove(backup.id);
+      await load();
+    });
+  };
+
+  const settings = overview?.settings;
+  const automatic = Boolean(settings && settings.schedule !== "off");
+  const backups = overview?.backups;
+  const inUse = automatic || Boolean(backups?.length);
+
+  return (
+    <Stack spacing={3} sx={{ maxWidth: 1040 }}>
+      {running && <RunningCard progress={running} onCancel={cancel} />}
+      {overview?.error && !running && (
+        <Alert severity="error">
+          {t(k("failed"), {
+            time: new Date(overview.error.at).toLocaleString(i18n.language, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            }),
+          })}{" "}
+          {errorText(t, overview.error.code)}
+        </Alert>
+      )}
+
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" } }}>
+        <Paper variant="outlined" sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <IconTile icon={<FileDownloadOutlinedIcon />} />
+            <Typography variant="subtitle1" fontWeight={600} component="h2">
+              {t(k("file.title"))}
+              <HelpTip text={t(k("file.help"))} />
+            </Typography>
+          </Stack>
+          <Typography variant="body2" color="text.secondary">
+            {t(k("file.text"))}
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ minHeight: 24 }}>
+            {library && <Chip size="small" variant="outlined" label={t(k("list.models"), { count: library.models })} />}
+            {/* Measured now and then, so it's 0 just after the first models came. */}
+            {library && library.bytes > 0 && (
+              <Chip
+                size="small"
+                variant="outlined"
+                label={t(k("file.about"), { size: formatBytes(library.bytes, i18n.language) })}
+              />
+            )}
+          </Stack>
+          <Box sx={{ mt: "auto", pt: 0.5 }}>
+            <Button
+              variant="contained"
+              startIcon={<BackupOutlinedIcon />}
+              onClick={start}
+              disabled={!overview || busy || starting}
+            >
+              {t(k("file.create"))}
+            </Button>
+          </Box>
+        </Paper>
+
+        <Paper variant="outlined" sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <IconTile icon={<ScheduleIcon />} />
+            <Typography variant="subtitle1" fontWeight={600} component="h2" sx={{ flex: 1 }}>
+              {t(k("auto.title"))}
+            </Typography>
+            {settings ? (
+              <ToneChip tone={automatic ? "success" : "neutral"} label={t(k(automatic ? "auto.on" : "auto.off"))} />
+            ) : (
+              <Skeleton variant="rounded" width={34} height={22} />
+            )}
+          </Stack>
+          <Typography variant="body2" color="text.secondary">
+            {t(k("auto.text"))}
+          </Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ minHeight: 24 }}>
+            {settings && automatic && (
+              <>
+                <Chip size="small" variant="outlined" label={scheduleText(t, settings, i18n.language)} />
+                <Chip size="small" variant="outlined" label={t(k("auto.keeps"), { number: settings.keep })} />
+              </>
+            )}
+          </Stack>
+          <Box sx={{ mt: "auto", pt: 0.5 }}>
+            <Button
+              variant={automatic ? "outlined" : "contained"}
+              onClick={() => setSettingUp(true)}
+              disabled={!overview}
+            >
+              {t(k(automatic ? "auto.settings" : "auto.setUp"))}
+            </Button>
+          </Box>
+        </Paper>
+      </Box>
+
+      {overview?.folder.same_disk && inUse && (
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              href={`${BACKUP_GUIDE}#another-disk`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t(k("sameDisk.action"))}
+            </Button>
+          }
+        >
+          {t(k("sameDisk.text"))}
+        </Alert>
+      )}
+
+      <Stack spacing={1}>
+        <Stack direction="row" alignItems="baseline" spacing={1}>
+          <Typography variant="subtitle1" fontWeight={600} component="h2" sx={{ flex: 1 }}>
+            {t(k("heading"))}
+          </Typography>
+          {overview && backups && backups.length > 0 && (
+            <Typography variant="caption" color="text.secondary">
+              {t(k("list.used"), { size: formatBytes(overview.folder.used_bytes, i18n.language) })}
+            </Typography>
+          )}
+        </Stack>
+        <Paper variant="outlined" sx={{ py: 0.5 }}>
+          {loadFailed && !overview ? (
+            <Alert severity="error" sx={{ mx: 1.5, my: 1 }}>
+              {t(k("loadFailed"))}
+            </Alert>
+          ) : !backups ? (
+            <Box sx={{ p: 1.5 }}>
+              <ListRowSkeletons count={2} twoLines trailing />
+            </Box>
+          ) : backups.length === 0 ? (
+            <Stack alignItems="center" spacing={1} sx={{ py: 4, px: 2, color: "text.secondary" }}>
+              <BackupOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} aria-hidden />
+              <Typography variant="body2">{t(k("list.empty"))}</Typography>
+            </Stack>
+          ) : (
+            <Stack divider={<Divider flexItem sx={{ mx: 2 }} />}>
+              {backups.map((backup) => (
+                <BackupRow key={backup.id} backup={backup} onDelete={(item) => void remove(item)} />
+              ))}
+            </Stack>
+          )}
+        </Paper>
+      </Stack>
+
+      {settingUp && overview && (
+        <BackupSettingsDialog
+          settings={overview.settings}
+          folder={overview.folder}
+          onSaved={(saved) => {
+            setOverview((previous) => previous && { ...previous, settings: saved });
+            // The folder's own state may have changed with what's kept.
+            void load();
+          }}
+          onClose={() => setSettingUp(false)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+    </Stack>
+  );
+}

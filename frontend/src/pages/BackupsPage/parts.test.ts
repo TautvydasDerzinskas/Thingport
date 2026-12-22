@@ -1,0 +1,48 @@
+import type { TFunction } from "i18next";
+import { describe, expect, it } from "vitest";
+import { BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
+import { errorText, progressText, requestCode, scheduleText, weekdayName } from "./parts";
+
+// Answers the key's end and its values, so what's asked for shows.
+const t = ((key: string, values?: object) =>
+  [key.replace("adminSettings.backups.", ""), ...Object.values(values ?? {})].join("|")) as unknown as TFunction;
+
+const settings: BackupSettings = { schedule: "daily", time: "03:05", weekday: 1, time_zone: "Europe/Vilnius", keep: 7 };
+const progress: BackupProgress = { step: "files", files: 1200, total_files: 4800, bytes: 0, total_bytes: 0 };
+
+describe("the backup schedule in words", () => {
+  it("says the time, and the day for a weekly one, whatever zone the browser is in", () => {
+    expect(scheduleText(t, settings, "lt")).toBe("auto.dailyAt|03:05");
+    expect(scheduleText(t, { ...settings, schedule: "weekly" }, "de")).toBe("auto.weeklyAt|Montag|03:05");
+  });
+
+  it("counts weekdays from Sunday, as the server does", () => {
+    expect([0, 6].map((day) => weekdayName(day, "en"))).toEqual(["Sunday", "Saturday"]);
+  });
+});
+
+describe("a running backup in words", () => {
+  it("goes by size, as one big file takes as long as many small ones", () => {
+    const shown = progressText(t, { ...progress, bytes: 1024 ** 3, total_bytes: 4 * 1024 ** 3 }, "en");
+    expect(shown).toMatchObject({ share: 25, count: "running.count|1,200|4,800" });
+    expect(shown.detail).toContain("running.bytes|1.0 GB|4.0 GB");
+  });
+
+  it("gives no share when there's no telling", () => {
+    expect(progressText(t, progress, "en").share).toBeNull();
+    expect(progressText(t, { ...progress, step: "database", bytes: 5, total_bytes: 5 }, "en")).toMatchObject({
+      share: null,
+      count: null,
+    });
+  });
+});
+
+describe("a backup's error in words", () => {
+  it("translates the reasons it knows and falls back for the rest", () => {
+    expect(errorText(t, "no_space")).toBe("errors.no_space");
+    expect(errorText(t, "something_new")).toBe("errors.unexpected");
+    expect(errorText(t, null)).toBe("errors.unexpected");
+    expect(requestCode(new BackupApiError("Busy", "busy"))).toBe("busy");
+    expect(requestCode(new TypeError("Failed to fetch"))).toBeNull();
+  });
+});

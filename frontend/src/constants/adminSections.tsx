@@ -1,4 +1,5 @@
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import BackupOutlinedIcon from "@mui/icons-material/BackupOutlined";
 import CableIcon from "@mui/icons-material/Cable";
 import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
 import Diversity3OutlinedIcon from "@mui/icons-material/Diversity3Outlined";
@@ -26,6 +27,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     icon: <FolderOutlinedIcon fontSize="small" />,
     labelKey: "adminSettings.storageSettings.heading",
   },
+  { path: "/admin-backups", icon: <BackupOutlinedIcon fontSize="small" />, labelKey: "adminSettings.backups.heading" },
   { path: "/admin-auth", icon: <LockOutlinedIcon fontSize="small" />, labelKey: "adminSettings.auth.heading" },
   { path: "/admin-rendering", icon: <ViewInArIcon fontSize="small" />, labelKey: "adminSettings.rendering.heading" },
   {
