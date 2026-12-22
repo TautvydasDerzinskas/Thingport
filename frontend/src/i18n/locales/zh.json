@@ -2023,14 +2023,50 @@
         "autoHint": "原始描述会被保留，因此已应用的描述可以在“管理”中还原。",
         "onImport": "为每个新导入的模型优化描述",
         "whatAiDoes": "AI 会做什么",
-        "needsImage": "（需要发送预览图片）",
+        "needsImage": "需要发送预览图片",
         "actions": {
-          "remove_self_promotion": "移除自我推广内容（指向作者页面或其他模型的链接）",
-          "remove_unrelated": "移除其他无关信息（例如求助力的请求）",
-          "translate": "将其他语言的描述翻译成英文",
-          "generate_missing": "尝试为没有描述的模型撰写描述",
-          "fix_spelling": "修正明显的拼写错误",
-          "improve_formatting": "改进排版"
+          "translate": {
+            "title": "翻译",
+            "hint": "统一翻译成一种语言，对所有人生效"
+          },
+          "remove_self_promotion": {
+            "title": "移除自我推广",
+            "hint": "推广性的链接和提及"
+          },
+          "remove_unrelated": {
+            "title": "移除无关请求",
+            "hint": "点赞、助力、关注、评论"
+          },
+          "fix_spelling": {
+            "title": "修正拼写",
+            "hint": "仅限明显错误"
+          },
+          "improve_formatting": {
+            "title": "改进排版",
+            "hint": "段落清晰"
+          },
+          "generate_missing": {
+            "title": "撰写缺失的描述",
+            "hint": "根据标题、标签和图片"
+          },
+          "instructions": {
+            "title": "自定义指令",
+            "hint": "希望 AI 做的其他事情"
+          }
+        },
+        "options": {
+          "to": "翻译成",
+          "toLabel": "翻译成",
+          "keep": "保持原样",
+          "promo_author_pages": "作者主页和店铺",
+          "promo_social": "社交媒体和打赏",
+          "promo_other_models": "作者的其他模型",
+          "format_lists": "列表",
+          "format_headings": "标题",
+          "length": "长度",
+          "short": "简短",
+          "detailed": "详细",
+          "instructionsPlaceholder": "例如：把打印设置放在最前面"
         },
         "runTitle": "优化描述",
         "runHint": "检查每个模型的描述。自上次检查以来没有新内容的模型会被跳过。",

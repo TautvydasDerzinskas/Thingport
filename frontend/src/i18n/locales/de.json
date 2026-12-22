@@ -2112,14 +2112,50 @@
         "autoHint": "Die ursprüngliche Beschreibung bleibt erhalten, eine angewendete lässt sich also unter „Verwalten“ zurücksetzen.",
         "onImport": "Beschreibungen bei jedem neuen Import verbessern",
         "whatAiDoes": "Was die KI macht",
-        "needsImage": "(braucht das mitgesendete Vorschaubild)",
+        "needsImage": "Braucht das mitgesendete Vorschaubild",
         "actions": {
-          "remove_self_promotion": "Entfernt Eigenwerbung (Links zu Autorenseiten oder anderen Modellen)",
-          "remove_unrelated": "Entfernt andere fremde Angaben (z. B. Boost-Bitten)",
-          "translate": "Übersetzt Beschreibungen in anderen Sprachen ins Englische",
-          "generate_missing": "Versucht, eine Beschreibung für Modelle ohne zu schreiben",
-          "fix_spelling": "Korrigiert offensichtliche Rechtschreibfehler",
-          "improve_formatting": "Verbessert die Formatierung"
+          "translate": {
+            "title": "Übersetzen",
+            "hint": "In eine Sprache, für alle"
+          },
+          "remove_self_promotion": {
+            "title": "Eigenwerbung entfernen",
+            "hint": "Links und Hinweise, die werben"
+          },
+          "remove_unrelated": {
+            "title": "Fremde Bitten entfernen",
+            "hint": "Likes, Boosts, Follower, Kommentare"
+          },
+          "fix_spelling": {
+            "title": "Rechtschreibung korrigieren",
+            "hint": "Nur offensichtliche Fehler"
+          },
+          "improve_formatting": {
+            "title": "Formatierung verbessern",
+            "hint": "Klare Absätze"
+          },
+          "generate_missing": {
+            "title": "Fehlende Beschreibungen schreiben",
+            "hint": "Aus Titel, Tags und Bild"
+          },
+          "instructions": {
+            "title": "Eigene Anweisungen",
+            "hint": "Was die KI sonst noch tun soll"
+          }
+        },
+        "options": {
+          "to": "In",
+          "toLabel": "Übersetzen in",
+          "keep": "Unverändert lassen",
+          "promo_author_pages": "Autorenseiten und Shops",
+          "promo_social": "Soziale Medien und Spenden",
+          "promo_other_models": "Andere eigene Modelle",
+          "format_lists": "Listen",
+          "format_headings": "Überschriften",
+          "length": "Länge",
+          "short": "Kurz",
+          "detailed": "Ausführlich",
+          "instructionsPlaceholder": "z. B. Druckeinstellungen an den Anfang stellen"
         },
         "runTitle": "Beschreibungen verbessern",
         "runHint": "Prüft die Beschreibung jedes Modells. Modelle, bei denen sich seit der letzten Prüfung nichts geändert hat, werden übersprungen.",

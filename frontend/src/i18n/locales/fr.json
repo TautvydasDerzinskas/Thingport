@@ -2201,14 +2201,50 @@
         "autoHint": "La description d’origine est conservée : une description appliquée peut donc être annulée depuis Gérer.",
         "onImport": "Améliorer les descriptions de chaque nouvelle importation",
         "whatAiDoes": "Ce que fait l’IA",
-        "needsImage": "(nécessite l’envoi de l’aperçu)",
+        "needsImage": "Nécessite l’envoi de l’aperçu",
         "actions": {
-          "remove_self_promotion": "Supprime l’autopromotion (liens vers les pages d’auteurs ou d’autres modèles)",
-          "remove_unrelated": "Supprime les autres informations sans rapport (par ex. les demandes de boost)",
-          "translate": "Traduit en anglais les descriptions rédigées dans d’autres langues",
-          "generate_missing": "Tente de rédiger une description pour les modèles qui n’en ont pas",
-          "fix_spelling": "Corrige les fautes d’orthographe évidentes",
-          "improve_formatting": "Améliore la mise en forme"
+          "translate": {
+            "title": "Traduire",
+            "hint": "Dans une seule langue, pour tous"
+          },
+          "remove_self_promotion": {
+            "title": "Supprimer l’autopromotion",
+            "hint": "Liens et mentions publicitaires"
+          },
+          "remove_unrelated": {
+            "title": "Supprimer les demandes sans rapport",
+            "hint": "Likes, boosts, abonnements, commentaires"
+          },
+          "fix_spelling": {
+            "title": "Corriger l’orthographe",
+            "hint": "Fautes évidentes seulement"
+          },
+          "improve_formatting": {
+            "title": "Améliorer la mise en forme",
+            "hint": "Des paragraphes clairs"
+          },
+          "generate_missing": {
+            "title": "Rédiger les descriptions manquantes",
+            "hint": "À partir du titre, des tags et de l’image"
+          },
+          "instructions": {
+            "title": "Vos propres instructions",
+            "hint": "Tout ce que l’IA doit faire d’autre"
+          }
+        },
+        "options": {
+          "to": "En",
+          "toLabel": "Traduire en",
+          "keep": "Laisser telles quelles",
+          "promo_author_pages": "Pages et boutiques de l’auteur",
+          "promo_social": "Réseaux sociaux et dons",
+          "promo_other_models": "Ses autres modèles",
+          "format_lists": "Listes",
+          "format_headings": "Titres",
+          "length": "Longueur",
+          "short": "Courte",
+          "detailed": "Détaillée",
+          "instructionsPlaceholder": "par ex. Mettre les réglages d’impression en premier"
         },
         "runTitle": "Améliorer les descriptions",
         "runHint": "Vérifie la description de chaque modèle. Les modèles qui n’ont pas changé depuis leur dernière vérification sont ignorés.",

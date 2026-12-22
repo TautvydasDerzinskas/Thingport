@@ -11,6 +11,7 @@ import { assertSavableStorageTemplate, storageTemplateProblems } from "../servic
 import { type NextFunction, type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { requireAdmin, requireAuth } from "../auth";
+import { englishLanguageName } from "../utils/languageName";
 import { HttpError } from "../utils/fileUtils";
 import { parseBody } from "../utils/validate";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -1206,6 +1207,18 @@ function aiDescriptionPrefsOut(prefs: AiDescriptionPrefs) {
       fix_spelling: prefs.actions.fixSpelling,
       improve_formatting: prefs.actions.improveFormatting,
     },
+    options: {
+      translate_to: prefs.options.translateTo,
+      keep_languages: prefs.options.keepLanguages,
+      promo_author_pages: prefs.options.promoAuthorPages,
+      promo_social: prefs.options.promoSocial,
+      promo_other_models: prefs.options.promoOtherModels,
+      format_lists: prefs.options.formatLists,
+      format_headings: prefs.options.formatHeadings,
+      missing_length: prefs.options.missingLength,
+      use_instructions: prefs.options.useInstructions,
+      instructions: prefs.options.instructions,
+    },
   };
 }
 
@@ -1216,6 +1229,8 @@ router.get(
     res.json(aiDescriptionPrefsOut(await getAiDescriptionPrefs()));
   }),
 );
+
+const languageCode = z.string().refine((code) => englishLanguageName(code) !== null, "Unknown language");
 
 const aiDescriptionPrefsSchema = z
   .object({
@@ -1236,6 +1251,22 @@ const aiDescriptionPrefsSchema = z
       .partial()
       .strict()
       .optional(),
+    options: z
+      .object({
+        translate_to: languageCode,
+        keep_languages: z.array(languageCode).max(50),
+        promo_author_pages: z.boolean(),
+        promo_social: z.boolean(),
+        promo_other_models: z.boolean(),
+        format_lists: z.boolean(),
+        format_headings: z.boolean(),
+        missing_length: z.enum(["short", "detailed"]),
+        use_instructions: z.boolean(),
+        instructions: z.string().trim().max(1000),
+      })
+      .partial()
+      .strict()
+      .optional(),
   })
   .strict();
 router.patch(
@@ -1247,7 +1278,7 @@ router.patch(
       throw new HttpError(409, "Improved descriptions is running. Stop the run before turning it off.", "run_active");
     }
     if (body.ai_connection_id) await getAiConnection(body.ai_connection_id);
-    const actions = body.actions;
+    const { actions, options } = body;
     const prefs = await setAiDescriptionPrefs({
       ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
       ...(body.mode !== undefined ? { mode: body.mode } : {}),
@@ -1265,6 +1296,22 @@ router.patch(
               ...(actions.generate_missing !== undefined ? { generateMissing: actions.generate_missing } : {}),
               ...(actions.fix_spelling !== undefined ? { fixSpelling: actions.fix_spelling } : {}),
               ...(actions.improve_formatting !== undefined ? { improveFormatting: actions.improve_formatting } : {}),
+            },
+          }
+        : {}),
+      ...(options
+        ? {
+            options: {
+              ...(options.translate_to !== undefined ? { translateTo: options.translate_to } : {}),
+              ...(options.keep_languages !== undefined ? { keepLanguages: options.keep_languages } : {}),
+              ...(options.promo_author_pages !== undefined ? { promoAuthorPages: options.promo_author_pages } : {}),
+              ...(options.promo_social !== undefined ? { promoSocial: options.promo_social } : {}),
+              ...(options.promo_other_models !== undefined ? { promoOtherModels: options.promo_other_models } : {}),
+              ...(options.format_lists !== undefined ? { formatLists: options.format_lists } : {}),
+              ...(options.format_headings !== undefined ? { formatHeadings: options.format_headings } : {}),
+              ...(options.missing_length !== undefined ? { missingLength: options.missing_length } : {}),
+              ...(options.use_instructions !== undefined ? { useInstructions: options.use_instructions } : {}),
+              ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
             },
           }
         : {}),

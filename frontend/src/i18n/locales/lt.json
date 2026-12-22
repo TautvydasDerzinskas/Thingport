@@ -2222,14 +2222,50 @@
         "autoHint": "Pradinis aprašymas išsaugomas, todėl pritaikytą galima atšaukti skiltyje „Valdymas“.",
         "onImport": "Tobulinti kiekvieno naujo importo aprašymą",
         "whatAiDoes": "Ką daro DI",
-        "needsImage": "(reikia siųsti peržiūros paveikslėlį)",
+        "needsImage": "Reikia siųsti peržiūros paveikslėlį",
         "actions": {
-          "remove_self_promotion": "Pašalina savireklamą (nuorodas į autoriaus puslapius ar kitus modelius)",
-          "remove_unrelated": "Pašalina kitą nesusijusią informaciją (pvz., prašymus paremti)",
-          "translate": "Išverčia kitų kalbų aprašymus į anglų kalbą",
-          "generate_missing": "Bando parašyti aprašymą modeliams, kurie jo neturi",
-          "fix_spelling": "Ištaiso akivaizdžias rašybos klaidas",
-          "improve_formatting": "Pagerina formatavimą"
+          "translate": {
+            "title": "Versti",
+            "hint": "Į vieną kalbą, visiems"
+          },
+          "remove_self_promotion": {
+            "title": "Šalinti savireklamą",
+            "hint": "Reklamines nuorodas ir paminėjimus"
+          },
+          "remove_unrelated": {
+            "title": "Šalinti nesusijusius prašymus",
+            "hint": "Patiktukų, palaikymo, sekimo, komentarų"
+          },
+          "fix_spelling": {
+            "title": "Taisyti rašybą",
+            "hint": "Tik akivaizdžias klaidas"
+          },
+          "improve_formatting": {
+            "title": "Gerinti formatavimą",
+            "hint": "Aiškios pastraipos"
+          },
+          "generate_missing": {
+            "title": "Rašyti trūkstamus aprašymus",
+            "hint": "Pagal pavadinimą, žymas ir paveikslėlį"
+          },
+          "instructions": {
+            "title": "Jūsų nurodymai",
+            "hint": "Ką dar DI turėtų padaryti"
+          }
+        },
+        "options": {
+          "to": "Į",
+          "toLabel": "Versti į",
+          "keep": "Palikti nepakeistas",
+          "promo_author_pages": "Autoriaus puslapiai ir parduotuvės",
+          "promo_social": "Socialiniai tinklai ir parama",
+          "promo_other_models": "Kiti autoriaus modeliai",
+          "format_lists": "Sąrašai",
+          "format_headings": "Antraštės",
+          "length": "Ilgis",
+          "short": "Trumpas",
+          "detailed": "Išsamus",
+          "instructionsPlaceholder": "pvz., Spausdinimo nustatymus rašyk pradžioje"
         },
         "runTitle": "Tobulinti aprašymus",
         "runHint": "Patikrina kiekvieno modelio aprašymą. Modeliai, kuriuose nuo paskutinės patikros niekas nepasikeitė, praleidžiami.",

@@ -711,6 +711,23 @@ export type AiDescriptionActions = {
   improveFormatting: boolean;
 };
 
+/** How each of those is done. One that belongs to an action switched off is kept, but never reaches the AI. */
+export type AiDescriptionOptions = {
+  /** A language code, as the UI's languages have. */
+  translateTo: string;
+  /** Languages left as they are, besides `translateTo`. */
+  keepLanguages: string[];
+  promoAuthorPages: boolean;
+  promoSocial: boolean;
+  promoOtherModels: boolean;
+  formatLists: boolean;
+  formatHeadings: boolean;
+  missingLength: "short" | "detailed";
+  useInstructions: boolean;
+  /** The admin's own, in their words. */
+  instructions: string;
+};
+
 export type AiDescriptionPrefs = {
   enabled: boolean;
   /** Auto applies a rewrite straight away; the original is kept either way, so it can be reverted. */
@@ -719,6 +736,7 @@ export type AiDescriptionPrefs = {
   sendImage: boolean;
   aiConnectionId: string | null;
   actions: AiDescriptionActions;
+  options: AiDescriptionOptions;
 };
 
 const AI_DESCRIPTIONS_KEY = "ai_descriptions";
@@ -736,7 +754,35 @@ export const DEFAULT_AI_DESCRIPTION_PREFS: AiDescriptionPrefs = {
     fixSpelling: true,
     improveFormatting: true,
   },
+  options: {
+    translateTo: "en",
+    keepLanguages: [],
+    promoAuthorPages: true,
+    promoSocial: true,
+    promoOtherModels: true,
+    formatLists: true,
+    formatHeadings: true,
+    missingLength: "short",
+    useInstructions: false,
+    instructions: "",
+  },
 };
+
+/** Each stored option of the right type; the default for any other. */
+function validAiDescriptionOptions(value: unknown): AiDescriptionOptions {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const defaults = DEFAULT_AI_DESCRIPTION_PREFS.options;
+  const sameType = Object.fromEntries(
+    Object.entries(defaults).map(([key, fallback]) => [key, typeof raw[key] === typeof fallback ? raw[key] : fallback]),
+  ) as AiDescriptionOptions;
+  return {
+    ...sameType,
+    keepLanguages: Array.isArray(raw.keepLanguages)
+      ? raw.keepLanguages.filter((code): code is string => typeof code === "string")
+      : defaults.keepLanguages,
+    missingLength: raw.missingLength === "detailed" ? "detailed" : "short",
+  };
+}
 
 function validAiDescriptionPrefs(value: unknown): Partial<AiDescriptionPrefs> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -756,6 +802,7 @@ function validAiDescriptionPrefs(value: unknown): Partial<AiDescriptionPrefs> {
         typeof actions[key] === "boolean" ? actions[key] : fallback,
       ]),
     ) as AiDescriptionActions,
+    options: validAiDescriptionOptions(raw.options),
   };
 }
 
@@ -765,10 +812,18 @@ export async function getAiDescriptionPrefs(): Promise<AiDescriptionPrefs> {
 }
 
 export async function setAiDescriptionPrefs(
-  patch: Partial<Omit<AiDescriptionPrefs, "actions">> & { actions?: Partial<AiDescriptionActions> },
+  patch: Partial<Omit<AiDescriptionPrefs, "actions" | "options">> & {
+    actions?: Partial<AiDescriptionActions>;
+    options?: Partial<AiDescriptionOptions>;
+  },
 ): Promise<AiDescriptionPrefs> {
   const current = await getAiDescriptionPrefs();
-  const next = { ...current, ...patch, actions: { ...current.actions, ...patch.actions } };
+  const next = {
+    ...current,
+    ...patch,
+    actions: { ...current.actions, ...patch.actions },
+    options: { ...current.options, ...patch.options },
+  };
   await prisma.setting.upsert({
     where: { key: AI_DESCRIPTIONS_KEY },
     create: { key: AI_DESCRIPTIONS_KEY, value: next as unknown as Prisma.InputJsonValue },

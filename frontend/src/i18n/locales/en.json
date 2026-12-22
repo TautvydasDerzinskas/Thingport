@@ -2112,14 +2112,50 @@
         "autoHint": "The original description is kept, so an applied one can be reverted from Manage.",
         "onImport": "Improve descriptions for every new import",
         "whatAiDoes": "What AI does",
-        "needsImage": "(needs the preview image to be sent)",
+        "needsImage": "Needs the preview image to be sent",
         "actions": {
-          "remove_self_promotion": "Removes self-promotion (links to author pages or other models)",
-          "remove_unrelated": "Removes other unrelated info (e.g. boost requests)",
-          "translate": "Translates descriptions in other languages to English",
-          "generate_missing": "Tries to write a description for models without one",
-          "fix_spelling": "Fixes obvious spelling mistakes",
-          "improve_formatting": "Improves formatting"
+          "translate": {
+            "title": "Translate",
+            "hint": "Into one language, for everyone"
+          },
+          "remove_self_promotion": {
+            "title": "Remove self-promotion",
+            "hint": "Links and mentions that advertise"
+          },
+          "remove_unrelated": {
+            "title": "Remove unrelated requests",
+            "hint": "Likes, boosts, follows, comments"
+          },
+          "fix_spelling": {
+            "title": "Fix spelling",
+            "hint": "Obvious mistakes only"
+          },
+          "improve_formatting": {
+            "title": "Improve formatting",
+            "hint": "Clear paragraphs"
+          },
+          "generate_missing": {
+            "title": "Write missing descriptions",
+            "hint": "From the title, tags and picture"
+          },
+          "instructions": {
+            "title": "Your own instructions",
+            "hint": "Anything else the AI should do"
+          }
+        },
+        "options": {
+          "to": "To",
+          "toLabel": "Translate to",
+          "keep": "Leave as they are",
+          "promo_author_pages": "Author pages and shops",
+          "promo_social": "Social media and donations",
+          "promo_other_models": "Their other models",
+          "format_lists": "Lists",
+          "format_headings": "Headings",
+          "length": "Length",
+          "short": "Short",
+          "detailed": "Detailed",
+          "instructionsPlaceholder": "e.g. Put the print settings first"
         },
         "runTitle": "Improve descriptions",
         "runHint": "Checks every model's description. Models with nothing new since their last check are skipped.",
