@@ -568,8 +568,10 @@ describe.skipIf(!hasPgTools)("bringing back a backup file", () => {
     const made = Buffer.from(file.toString("latin1").replace('"restore-test/b"', '"restore-test"  '), "latin1");
     expect(made.equals(file)).toBe(false);
     const id = await begin(made.length);
-    await part(id, 0, made);
-    expect((await finish(id).expect(409)).body.code).toBe("not_a_backup");
+    // Refused while the part is still coming, or once it's here.
+    const sent = await part(id, 0, made);
+    const refused = sent.status === 200 ? await finish(id) : sent;
+    expect([refused.status, refused.body.code]).toEqual([409, "not_a_backup"]);
   }, 60_000);
 
   it("replaces a damaged copy of a file it has already", async () => {
