@@ -2357,7 +2357,10 @@
           "storage_cleanup_started": "开始释放空间",
           "photos_per_model_changed": "更改每个模型保留的图片数",
           "import_supporting_files_changed": "更改每个模型保留的网站文件量",
-          "storage_file_changed": "更改了存储的文件"
+          "storage_file_changed": "更改了存储的文件",
+          "share_link_settings_changed": "更改分享链接设置",
+          "share_link_created": "创建分享链接",
+          "share_link_deleted": "删除分享链接"
         },
         "authorsLinked": "已关联 {{count}} 个模型",
         "descriptionsRefetched": "{{email}}：{{total}} 条描述中有 {{updated}} 条已更改",
@@ -2395,7 +2398,9 @@
           "forget": "从“{{model}}”移除了 {{name}} 的条目",
           "restoreWaiting": "“{{model}}”的 {{name}} 等待 Thingport Grab 下次访问",
           "restoreLeft": "{{name}} 没有取回到“{{model}}”。{{reason}}"
-        }
+        },
+        "shareLinksOn": "分享链接已开启",
+        "shareLinksOff": "分享链接已关闭"
       },
       "rendering": {
         "heading": "渲染",
@@ -3106,6 +3111,19 @@
           "infoOff": "开启后，每个人都会获得自己已经达成的成就。关闭后，成就会被隐藏并保留。",
           "saveFailed": "无法保存成就设置。",
           "loadFailed": "无法加载成就设置。"
+        },
+        "shareLinks": {
+          "label": "分享链接",
+          "summary": "允许用户创建链接，让任何人无需账号即可打开他们的某个模型。",
+          "infoTitle": "分享链接",
+          "infoPage": "链接会打开仅含该模型的页面，无法由此访问此 Thingport 实例上的其他内容。",
+          "infoChoices": "创建链接的人可选择是否允许下载以及何时到期。",
+          "infoAddress": "如果设置了实例的公开地址，链接会使用它，否则使用创建者当前所用的地址。你网络之外的人需要一个他们能访问的地址。",
+          "infoIndependent": "独立开关：关闭社交功能时也能使用。",
+          "infoOff": "关闭后，所有链接立即失效。链接会保留，重新开启后恢复。",
+          "saveFailed": "无法保存分享链接设置。",
+          "loadFailed": "无法加载分享链接设置。",
+          "listHeading": "所有人的分享链接"
         }
       },
       "backups": {
@@ -8246,6 +8264,53 @@
       "filamentChip": "{{name}}，颜色 {{color}}",
       "tooLong": "最多 {{max}} 个字符。",
       "clearPrinter": "清除打印机"
+    },
+    "shareLinks": {
+      "action": "分享链接…",
+      "title": "分享链接",
+      "help": "任何拿到此链接的人无需账号即可打开这个模型，但看不到你模型库中的其他内容。如果关闭前没有复制新链接，它会被移除。",
+      "address": "链接地址",
+      "copy": "复制",
+      "copied": "已复制",
+      "access": "对方可以",
+      "view": "查看",
+      "viewDownload": "查看和下载",
+      "expires": "有效期",
+      "days7": "7 天",
+      "days30": "30 天",
+      "never": "永久",
+      "expiresOn": "{{date}} 到期",
+      "neverExpires": "永久有效",
+      "expired": "已过期",
+      "expiredHint": "此链接已过期。选择新的有效期即可恢复使用。",
+      "licenceWarning": "此模型的许可证不允许分享其文件。是否仍要分享由你决定。",
+      "delete": "删除链接",
+      "confirmDelete": "删除“{{name}}”的链接？所有拿到它的人都将无法再使用。",
+      "loadFailed": "无法加载分享链接",
+      "saveFailed": "无法保存更改",
+      "deleteFailed": "无法删除链接",
+      "copyFailed": "无法复制链接。请选中它并手动复制。",
+      "listTitle": "分享的链接",
+      "listHelp": "任何拿到链接的人无需账号即可打开的模型。",
+      "columns": {
+        "model": "模型",
+        "by": "分享者",
+        "created": "创建时间",
+        "opened": "打开次数"
+      },
+      "change": "更改链接",
+      "open": "打开链接",
+      "empty": "还没有分享链接。在模型的菜单中选择“分享链接…”即可创建。",
+      "page": {
+        "by": "作者：{{name}}",
+        "downloadAll": "全部下载（{{size}}）",
+        "download": "下载（{{size}}）",
+        "viewOnly": "仅供查看",
+        "gone": "此链接已失效",
+        "goneHint": "请向发送者索取新的链接。",
+        "loadFailed": "无法加载此页面",
+        "files_other": "{{count}} 个文件"
+      }
     }
   },
   "providers": {

@@ -177,6 +177,7 @@ model User {
   publishJobs              PublishJob[]
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
+  shareLinks               ShareLink[]
 }
 
 // Lets one email register while registrations are closed. Re-inviting replaces the token.
@@ -321,6 +322,7 @@ model Print {
   chatAttachments          ChatAttachment[]
   siteLinks                PrintSiteLink[]
   publishJobs              PublishJob[]
+  shareLink                ShareLink?
 
   @@unique([userId, categoryId, nameNormalized])
   @@unique([userId, sourceProvider, sourceExternalId])
@@ -450,6 +452,26 @@ enum CollectionVisibility {
   PRIVATE
   SHARED
   PUBLIC
+}
+
+/// A link that opens one of a user's models to anyone who has it, without an account (services/shareLinks.ts), while an
+/// admin has share links on. One per model: asking for another gives the same one until it's deleted.
+model ShareLink {
+  id            String    @id @default(cuid())
+  /// The end of its address, /s/<token>. Kept as it is, as its owner can copy the link again.
+  token         String    @unique
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  printId       String    @unique
+  print         Print     @relation(fields: [printId], references: [id], onDelete: Cascade)
+  allowDownload Boolean   @default(true)
+  /// Null never expires.
+  expiresAt     DateTime?
+  opens         Int       @default(0)
+  lastOpenedAt  DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 /// One person a collection is shared with: someone here (`userId`) or on a partner instance (`remotePersonId`),

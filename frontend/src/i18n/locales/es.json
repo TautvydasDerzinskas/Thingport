@@ -2557,7 +2557,10 @@
           "storage_cleanup_started": "Se empezó a liberar espacio",
           "photos_per_model_changed": "Cambió cuántas fotos se conservan por modelo",
           "import_supporting_files_changed": "Cambió cuánto se conserva de los archivos del sitio por modelo",
-          "storage_file_changed": "Cambió un archivo almacenado"
+          "storage_file_changed": "Cambió un archivo almacenado",
+          "share_link_settings_changed": "Enlaces para compartir cambiados",
+          "share_link_created": "Enlace para compartir creado",
+          "share_link_deleted": "Enlace para compartir eliminado"
         },
         "authorsLinked": "{{count}} modelo(s) vinculado(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} de {{total}} descripción(es) modificada(s)",
@@ -2607,7 +2610,9 @@
           "forget": "Quitada la entrada de {{name}} de «{{model}}»",
           "restoreWaiting": "{{name}} de «{{model}}» espera la próxima visita de Thingport Grab",
           "restoreLeft": "{{name}} no volvió a «{{model}}». {{reason}}"
-        }
+        },
+        "shareLinksOn": "Enlaces para compartir activados",
+        "shareLinksOff": "Enlaces para compartir desactivados"
       },
       "rendering": {
         "heading": "Renderizado",
@@ -3358,6 +3363,19 @@
           "infoOff": "Al activarlos, todos reciben lo que ya habían ganado. Al desactivarlos, se ocultan y se conservan.",
           "saveFailed": "No se pudo guardar la configuración de logros.",
           "loadFailed": "No se pudo cargar la configuración de logros."
+        },
+        "shareLinks": {
+          "label": "Enlaces para compartir",
+          "summary": "Permite que los usuarios creen un enlace que abre uno de sus modelos a cualquiera, sin una cuenta.",
+          "infoTitle": "Enlaces para compartir",
+          "infoPage": "Un enlace abre una página con ese único modelo. Desde ella no se puede llegar a nada más de esta instancia de Thingport.",
+          "infoChoices": "Quien crea un enlace elige si permite descargas y cuándo caduca.",
+          "infoAddress": "Los enlaces usan la dirección pública de la instancia si está definida; si no, la dirección que usa la persona. Quienes están fuera de tu red necesitan una a la que puedan llegar.",
+          "infoIndependent": "Un interruptor propio: funcionan con las funciones sociales desactivadas.",
+          "infoOff": "Al desactivarlos, todos los enlaces dejan de funcionar al instante. Se conservan para cuando se vuelvan a activar.",
+          "saveFailed": "No se pudo guardar el ajuste de los enlaces para compartir.",
+          "loadFailed": "No se pudo cargar el ajuste de los enlaces para compartir.",
+          "listHeading": "Enlaces compartidos de todos"
         }
       },
       "backups": {
@@ -8994,6 +9012,55 @@
       "filamentChip": "{{name}}, color {{color}}",
       "tooLong": "Como máximo {{max}} caracteres.",
       "clearPrinter": "Borrar impresora"
+    },
+    "shareLinks": {
+      "action": "Enlace para compartir…",
+      "title": "Enlace para compartir",
+      "help": "Cualquiera que tenga este enlace puede abrir este modelo sin una cuenta. No ve nada más de tu biblioteca. Si cierras esto sin copiar un enlace nuevo, se elimina.",
+      "address": "Dirección del enlace",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "access": "Los demás pueden",
+      "view": "Ver",
+      "viewDownload": "Ver y descargar",
+      "expires": "Caduca",
+      "days7": "7 días",
+      "days30": "30 días",
+      "never": "Nunca",
+      "expiresOn": "Caduca el {{date}}",
+      "neverExpires": "No caduca nunca",
+      "expired": "Caducado",
+      "expiredHint": "Este enlace ha caducado. Elige cuánto debe durar para que vuelva a funcionar.",
+      "licenceWarning": "La licencia de este modelo no permite compartir sus archivos. Tú decides si los compartes de todos modos.",
+      "delete": "Eliminar enlace",
+      "confirmDelete": "¿Eliminar el enlace a «{{name}}»? Dejará de funcionar para todos los que lo tengan.",
+      "loadFailed": "No se pudieron cargar los enlaces compartidos",
+      "saveFailed": "No se pudo guardar el cambio",
+      "deleteFailed": "No se pudo eliminar el enlace",
+      "copyFailed": "No se pudo copiar el enlace. Selecciónalo y cópialo tú.",
+      "listTitle": "Enlaces compartidos",
+      "listHelp": "Modelos que cualquiera que tenga el enlace puede abrir sin una cuenta.",
+      "columns": {
+        "model": "Modelo",
+        "by": "Compartido por",
+        "created": "Creado",
+        "opened": "Aperturas"
+      },
+      "change": "Cambiar enlace",
+      "open": "Abrir enlace",
+      "empty": "Aún no hay enlaces compartidos. Elige «Enlace para compartir…» en el menú de un modelo para crear uno.",
+      "page": {
+        "by": "De {{name}}",
+        "downloadAll": "Descargar todo ({{size}})",
+        "download": "Descargar ({{size}})",
+        "viewOnly": "Solo ver",
+        "gone": "Este enlace ya no funciona",
+        "goneHint": "Pide uno nuevo a quien te lo envió.",
+        "loadFailed": "No se pudo cargar esta página",
+        "files_one": "{{count}} archivo",
+        "files_many": "{{count}} archivos",
+        "files_other": "{{count}} archivos"
+      }
     }
   },
   "providers": {

@@ -3,7 +3,7 @@ import { prisma } from "../db";
 import { toCollectionOut, type CollectionOut, type PrintOut, type UserCardOut } from "../dto";
 import type { SortDirection } from "../utils/sortDirection";
 import { printOutById, printOutsByIds } from "./printLoader";
-import { getAchievementSettings, getPublicUrl, getSocialSettings } from "./settingsService";
+import { getAchievementSettings, getPublicUrl, getShareLinkSettings, getSocialSettings } from "./settingsService";
 import { isFederationLive } from "../federation/settings";
 import { profileOut, type PublicProfileOut } from "./publicProfileService";
 import { avatarUrlOf } from "./avatarService";
@@ -189,14 +189,24 @@ export type SocialStatusOut = {
   instance_host: string | null;
   /** Achievements are on: badges on My models. Their own switch, apart from social features. */
   achievements: boolean;
+  /** Share links are on: a model's menu offers one. Their own switch too. */
+  share_links: boolean;
+  /** They're on and the asking user has made one: their avatar menu lists them. */
+  has_share_links: boolean;
 };
 
-export async function socialStatus(): Promise<SocialStatusOut> {
-  const [{ enabled, chats }, { enabled: achievements }] = await Promise.all([
+export async function socialStatus(userId: string): Promise<SocialStatusOut> {
+  const [{ enabled, chats }, { enabled: achievements }, { enabled: share_links }] = await Promise.all([
     getSocialSettings(),
     getAchievementSettings(),
+    getShareLinkSettings(),
   ]);
-  if (!enabled) return { enabled, explore: false, chats: false, federation: false, instance_host: null, achievements };
+  const has_share_links =
+    share_links && (await prisma.shareLink.findFirst({ where: { userId }, select: { id: true } })) !== null;
+  const ownSwitches = { achievements, share_links, has_share_links };
+  if (!enabled) {
+    return { enabled, explore: false, chats: false, federation: false, instance_host: null, ...ownSwitches };
+  }
   const others = (await prisma.user.count({ take: 2 })) > 1;
   const federation = await isFederationLive();
   const publicUrl = federation ? await getPublicUrl() : "";
@@ -208,7 +218,7 @@ export async function socialStatus(): Promise<SocialStatusOut> {
     chats: chats && (others || federation),
     federation,
     instance_host: publicUrl ? new URL(publicUrl).host : null,
-    achievements,
+    ...ownSwitches,
   };
 }
 

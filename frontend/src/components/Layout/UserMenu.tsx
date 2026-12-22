@@ -13,6 +13,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import PersonIcon from "@mui/icons-material/Person";
 import ViewInArIcon from "@mui/icons-material/ViewInAr";
+import LinkIcon from "@mui/icons-material/Link";
 import SettingsIcon from "@mui/icons-material/Settings";
 import LogoutIcon from "@mui/icons-material/Logout";
 import type { AuthUser } from "../../api/auth";
@@ -21,23 +22,28 @@ import { COMING_SOON_PROVIDERS, ProviderLogo, type ProviderId } from "./Configur
 import { SELF_AUTHOR_ID } from "../../constants/selfAuthor";
 import type { ProviderState } from "../../api/providers";
 import { refreshProviders, useProviders } from "../../hooks/useProviders";
+import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { MANIFESTS } from "../../providers/index.generated";
 import { PROVIDER_UI, expiredSite, expiredTexts, providerReady, signInStatus } from "../../providers/overrides";
+import SharedLinksDialog from "../shareLinks/SharedLinksDialog";
 
 type Props = {
   user: AuthUser | null;
   onOpenConfiguration: (tab: ConfigurationTab) => void;
   onOpenProfile: () => void;
   onLogout: () => void;
+  onUnauthorized?: () => void;
 };
 
 /** Identity, quick settings and import-provider connection icons. Connection status comes from the
  *  backend, not localStorage, which may disagree with the DB. */
-export function UserMenu({ user, onOpenConfiguration, onOpenProfile, onLogout }: Props) {
-  const { t } = useTranslation(["app", "common"]);
+export function UserMenu({ user, onOpenConfiguration, onOpenProfile, onLogout, onUnauthorized }: Props) {
+  const { t } = useTranslation(["app", "common", "models"]);
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = React.useState<HTMLElement | null>(null);
   const providers = useProviders();
+  const hasShareLinks = useSocialStatus()?.has_share_links ?? false;
+  const [sharedLinksOpen, setSharedLinksOpen] = React.useState(false);
 
   const menuOpen = Boolean(anchorEl);
   // Asked again on every open: a sign-in can change in Configuration, or come from Thingport Grab, meanwhile.
@@ -155,6 +161,19 @@ export function UserMenu({ user, onOpenConfiguration, onOpenProfile, onLogout }:
           </ListItemIcon>
           <ListItemText>{t("userMenu.myModels")}</ListItemText>
         </MenuItem>
+        {hasShareLinks && (
+          <MenuItem
+            onClick={() => {
+              closeMenu();
+              setSharedLinksOpen(true);
+            }}
+          >
+            <ListItemIcon>
+              <LinkIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{t("models:shareLinks.listTitle")}</ListItemText>
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             closeMenu();
@@ -194,6 +213,9 @@ export function UserMenu({ user, onOpenConfiguration, onOpenProfile, onLogout }:
           ))}
         </Box>
       </Menu>
+      {sharedLinksOpen && (
+        <SharedLinksDialog onClose={() => setSharedLinksOpen(false)} onUnauthorized={onUnauthorized} />
+      )}
     </>
   );
 }

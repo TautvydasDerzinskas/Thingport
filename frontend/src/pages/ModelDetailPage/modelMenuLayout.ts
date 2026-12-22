@@ -13,6 +13,7 @@ export type ModelActionId =
   | "copy"
   | "download"
   | "customize"
+  | "shareLink"
   | "toolOwned"
   | "edit"
   | "delete"

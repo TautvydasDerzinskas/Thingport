@@ -2457,7 +2457,10 @@
           "storage_cleanup_started": "Started freeing space",
           "photos_per_model_changed": "Changed how many photos are kept per model",
           "import_supporting_files_changed": "Changed how much of a site's files imports keep",
-          "storage_file_changed": "Changed a stored file"
+          "storage_file_changed": "Changed a stored file",
+          "share_link_settings_changed": "Share links changed",
+          "share_link_created": "Share link created",
+          "share_link_deleted": "Share link deleted"
         },
         "authorsLinked": "{{count}} model(s) linked",
         "descriptionsRefetched": "{{email}} — {{updated}} of {{total}} description(s) changed",
@@ -2501,7 +2504,9 @@
           "forget": "Removed the entry of {{name}} from \"{{model}}\"",
           "restoreWaiting": "{{name}} of \"{{model}}\" waits for Thingport Grab's next visit",
           "restoreLeft": "{{name}} didn't come back to \"{{model}}\". {{reason}}"
-        }
+        },
+        "shareLinksOn": "Share links on",
+        "shareLinksOff": "Share links off"
       },
       "rendering": {
         "heading": "Rendering",
@@ -3231,6 +3236,19 @@
           "infoOff": "Turned on, everyone gets what they'd earned already. Turned off, they're hidden and kept.",
           "saveFailed": "Couldn't save the achievements setting.",
           "loadFailed": "Couldn't load the achievements setting."
+        },
+        "shareLinks": {
+          "label": "Share links",
+          "summary": "Let users make a link that opens one of their models to anyone, without an account.",
+          "infoTitle": "Share links",
+          "infoPage": "A link opens a page with that one model. Nothing else on this Thingport instance can be reached from it.",
+          "infoChoices": "Whoever makes a link chooses whether it allows downloads and when it expires.",
+          "infoAddress": "Links use the instance's public address when one is set, otherwise the address the person is using. People outside your network need one they can reach.",
+          "infoIndependent": "Their own switch: they work with social features off.",
+          "infoOff": "Turned off, every link stops working at once. They're kept for when it's back on.",
+          "saveFailed": "Couldn't save the share links setting.",
+          "loadFailed": "Couldn't load the share links setting.",
+          "listHeading": "Everyone's shared links"
         }
       },
       "backups": {
@@ -8617,6 +8635,54 @@
       "filamentChip": "{{name}}, colour {{color}}",
       "tooLong": "At most {{max}} characters.",
       "clearPrinter": "Clear printer"
+    },
+    "shareLinks": {
+      "action": "Share link…",
+      "title": "Share link",
+      "help": "Anyone with this link can open this model without an account. They see nothing else in your library. Close this without copying a new link and it's removed.",
+      "address": "Link address",
+      "copy": "Copy",
+      "copied": "Copied",
+      "access": "People can",
+      "view": "View",
+      "viewDownload": "View and download",
+      "expires": "Expires",
+      "days7": "7 days",
+      "days30": "30 days",
+      "never": "Never",
+      "expiresOn": "Expires {{date}}",
+      "neverExpires": "Never expires",
+      "expired": "Expired",
+      "expiredHint": "This link has expired. Choose how long it should last to bring it back.",
+      "licenceWarning": "This model's licence doesn't allow sharing its files. Whether to share them anyway is up to you.",
+      "delete": "Delete link",
+      "confirmDelete": "Delete the link to “{{name}}”? It stops working for everyone who has it.",
+      "loadFailed": "Couldn't load the share links",
+      "saveFailed": "Couldn't save the change",
+      "deleteFailed": "Couldn't delete the link",
+      "copyFailed": "Couldn't copy the link. Select it and copy it yourself.",
+      "listTitle": "Shared links",
+      "listHelp": "Models anyone with the link can open without an account.",
+      "columns": {
+        "model": "Model",
+        "by": "Shared by",
+        "created": "Created",
+        "opened": "Opened"
+      },
+      "change": "Change link",
+      "open": "Open link",
+      "empty": "No shared links yet. Choose “Share link…” in a model's menu to make one.",
+      "page": {
+        "by": "By {{name}}",
+        "downloadAll": "Download all ({{size}})",
+        "download": "Download ({{size}})",
+        "viewOnly": "View only",
+        "gone": "This link doesn't work any more",
+        "goneHint": "Ask the person who sent it for a new one.",
+        "loadFailed": "Couldn't load this page",
+        "files_one": "{{count}} file",
+        "files_other": "{{count}} files"
+      }
     }
   },
   "providers": {

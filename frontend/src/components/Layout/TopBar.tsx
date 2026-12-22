@@ -155,7 +155,13 @@ export default function TopBar({
         />
         <AddMenu ref={addMenuRef} categoryId={categoryId} onUploaded={onUploaded} onUnauthorized={onUnauthorized} />
         <NotificationBell />
-        <UserMenu user={user} onOpenConfiguration={setConfigTab} onOpenProfile={onOpenProfile} onLogout={onLogout} />
+        <UserMenu
+          user={user}
+          onOpenConfiguration={setConfigTab}
+          onOpenProfile={onOpenProfile}
+          onLogout={onLogout}
+          onUnauthorized={onUnauthorized}
+        />
       </Stack>
       <ConfigurationDialog
         open={configTab}

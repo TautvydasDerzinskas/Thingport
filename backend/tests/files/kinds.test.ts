@@ -105,7 +105,7 @@ describe("extension lists outside the table", () => {
     "src/services/modelPreviewRender.ts": [1, "a 3MF's own model parts"],
     "src/services/threeMfCheck/prusaCopy.ts": [1, "a 3MF's own model parts"],
     "src/dto.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
-    "src/routes/plates.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
+    "src/services/sendModelPictures.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/services/printProfileFile.ts": [1, "whether a plate can be read as a 3MF, for its print profile"],
     "src/services/printProfileCura.ts": [2, "a Cura project's own stack files inside its 3MF"],
     "src/services/printService.ts": [1, "whether a plate can be read as a 3MF, for its plate pictures"],

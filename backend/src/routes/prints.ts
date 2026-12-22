@@ -21,9 +21,9 @@ import { uploadFolders, uploadGroups } from "../intake/upload";
 import { plateStillNames, plateThumbPath, relocatePrintsForToken } from "../services/printService";
 import { assignCategory, setPrintCategory } from "../services/printCategoryService";
 import { mergeModels } from "../services/modelMergeService";
-import { galleryCardPicture, previewImagePath } from "../services/previewImageService";
+import { galleryCardPicture } from "../services/previewImageService";
 import { galleryCover } from "../dto";
-import { descriptionImagePath } from "../services/descriptionImageService";
+import { sendDescriptionImage, sendPreviewImage, sendPreviewImageThumb } from "../services/sendModelPictures";
 import { deleteAuthorIfOrphaned } from "../services/authorService";
 import { printOutById, printOutsByIds } from "../services/printLoader";
 import { estimateDownloadSize, resolvePrintsForDownload, sendPrintsZip } from "../services/downloadZip";
@@ -992,56 +992,17 @@ router.get(
 
 router.get(
   "/description-image/:id",
-  asyncHandler(async (req, res) => {
-    const image = await prisma.descriptionImage.findFirst({
-      where: { id: req.params.id, print: await readablePrintWhere(req.userId!) },
-      include: { print: { select: { assetsPath: true } } },
-    });
-    if (!image) throw new HttpError(404, "Not found");
-    const filePath = descriptionImagePath(image, image.print.assetsPath);
-    if (!fs.existsSync(filePath)) throw new HttpError(404, "Not found");
-    res.setHeader("Content-Type", image.mime);
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-    res.sendFile(path.resolve(filePath));
-  }),
+  asyncHandler(async (req, res) => sendDescriptionImage(req, res, await readablePrintWhere(req.userId!))),
 );
 
 router.get(
   "/preview-image/:id/file.jpg",
-  asyncHandler(async (req, res) => {
-    const image = await prisma.previewImage.findFirst({
-      where: { id: req.params.id, print: await readablePrintWhere(req.userId!) },
-      include: { print: { select: { assetsPath: true } } },
-    });
-    if (!image) throw new HttpError(404, "Not found");
-    const filePath = previewImagePath(image.id, image.print.assetsPath);
-    if (!fs.existsSync(filePath)) throw new HttpError(404, "Not found");
-    res.setHeader("Content-Type", "image/jpeg");
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-    res.sendFile(path.resolve(filePath));
-  }),
+  asyncHandler(async (req, res) => sendPreviewImage(req, res, await readablePrintWhere(req.userId!))),
 );
 
-// The image at card size, made on first request (previewImageService galleryCardPicture).
 router.get(
   "/preview-image/:id/thumb.jpg",
-  asyncHandler(async (req, res) => {
-    const image = await prisma.previewImage.findFirst({
-      where: { id: req.params.id, print: await readablePrintWhere(req.userId!) },
-      include: { print: { select: { assetsPath: true } } },
-    });
-    if (!image) throw new HttpError(404, "Not found");
-    const picture = await galleryCardPicture(image.id, image.print.assetsPath);
-    if (!picture) throw new HttpError(404, "Not found");
-    res.setHeader("Content-Type", "image/jpeg");
-    // The full image standing in isn't kept, so the copy is served once it can be written.
-    res.setHeader(
-      "Cache-Control",
-      picture.copy && req.query.v ? "private, max-age=31536000, immutable" : "private, no-cache",
-    );
-    res.sendFile(path.resolve(picture.path));
-  }),
+  asyncHandler(async (req, res) => sendPreviewImageThumb(req, res, await readablePrintWhere(req.userId!))),
 );
 
 const tagsSchema = z.object({ tags: z.array(z.string()) });
