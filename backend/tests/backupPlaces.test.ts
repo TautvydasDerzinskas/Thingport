@@ -164,6 +164,20 @@ describe("a bucket", () => {
     expect(names).toEqual(["x/1", "x/2", "x/4", "x/5"]);
   });
 
+  it.each([
+    ["isn't one", "true"],
+    ["was cut short", "<ListBucketResult><Contents><Key>a/b/one</Key><Size>1</Size></Contents>"],
+    ["goes on without saying where", "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>"],
+  ])("takes no list that %s for a whole one", async (_, text) => {
+    s3.before = () => ({ text });
+    const all = async () => {
+      const names: string[] = [];
+      for await (const { name } of open().list("", never)) names.push(name);
+      return names;
+    };
+    await expect(all()).rejects.toMatchObject({ code: "place_failed" });
+  });
+
   it("clears uploads never finished", async () => {
     s3.uploads.set("left", { name: "a/b/big", parts: new Map() });
     s3.uploads.set("others", { name: "elsewhere", parts: new Map() });
@@ -577,7 +591,7 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
   }, 60_000);
 
   it("keeps as many automatic ones there as here", async () => {
-    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep: 3 }, "2026-01-01");
     await connect().expect(201);
     const byHand = await backUp();
     for (let n = 0; n < 4; n++) {
@@ -587,6 +601,22 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect(infos()).toHaveLength(4);
     expect(infos()).toContain(`thingport/sets/${byHand.id}/info.json`);
     expect((await place()).unsettled).toBe(false);
+  }, 90_000);
+
+  it("deletes no automatic ones there while they're off, as on a new server that's to restore one", async () => {
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep: 7 }, "2026-01-01");
+    await connect().expect(201);
+    for (let n = 0; n < 4; n++) {
+      write("part.stl", `version ${n}`);
+      await backUp(null);
+    }
+    removeHere();
+    await changePlaces(() => []);
+    await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
+    await connect({ take_over: true }).expect(201);
+    await settleDetached();
+    expect((await place()).unsettled).toBe(false);
+    expect(infos()).toHaveLength(4);
   }, 90_000);
 
   it("deletes nothing while a backup there can't be read", async () => {

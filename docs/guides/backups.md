@@ -85,7 +85,8 @@ The backups you have are copied first, then each new one once it's made, also th
 changed files are sent. A copy that's cut off, by a lost connection or a restart, goes on from what was sent. When
 copying fails, every admin gets a notification, the page says why, and Thingport tries again every half hour.
 
-Each place keeps as many automatic backups as you set under **Backups to keep**. Deleting a backup deletes it there too.
+Each place keeps as many automatic backups as you set under **Backups to keep**, or all of them while automatic backups
+are off. Deleting a backup deletes it there too.
 Turn a place off to stop copying to it, or **Disconnect** it from its ⋮ menu: the backups in it stay either way.
 
 The bucket's folder belongs to one Thingport instance at a time. When you connect one that another instance still uses,
@@ -96,8 +97,9 @@ Thingport asks first, and the other instance then stops copying there. Give each
 It's off unless you turn it on, and it can only be chosen when a place is added. With it, files, their names and the
 database are encrypted before they leave the server, and only someone with the password can open them.
 
-**Without the password nobody can restore these backups, not even you.** Keep it in a password manager, not only on this
-server. The backups on the server itself aren't encrypted.
+**On another server, nobody can restore these backups without the password, not even you.** This server keeps the key
+while the place is connected, so it doesn't ask. Keep the password in a password manager, not only on this server. The
+backups on the server itself aren't encrypted.
 
 ## What's in a backup
 
@@ -144,7 +146,8 @@ On a new server, install Thingport, make the first account, and do the same. Tha
 the backup, so sign in with yours from then.
 
 Copied your backups to [an S3 bucket](#an-s3-bucket)? Connect it on the new server the same way, with its password if it
-has one. Its backups join the list, and **Restore** fetches what it needs from there. A restore keeps the places
+has one. Its backups join the list, and **Restore** fetches what it needs from there. Restore before you turn on automatic
+backups: from then, older automatic ones past **Backups to keep** are deleted from the bucket too. A restore keeps the places
 connected at that moment, not the ones from the backup.
 
 Have the backups folder itself? Mount it at `/app/backups` instead, and its backups are in the list.

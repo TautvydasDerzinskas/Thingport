@@ -354,7 +354,7 @@ below, in the same pull request, with the test that pins it.
   the place's, never the backup's. A set's `info.json` goes last and is deleted first, each file is checked against its
   SHA-256 as it's sent, and what a cut-off copy sent is found and used by the next. Small files go in packs, deleted only
   when no backup there names anything in them, and, as in the folder, nothing is deleted while a manifest there can't be
-  read. One instance copies to a place at a time (`owner.json`), checked before a backup is listed and before anything
+  read or a listing is incomplete. Automatic ones past the number kept go only while automatic backups are on. One instance copies to a place at a time (`owner.json`), checked before a backup is listed and before anything
   unnamed is deleted. A restore stops the copying, and keeps the places connected now (`swapDatabase`). Pinned by
   `tests/backupPlaces.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,

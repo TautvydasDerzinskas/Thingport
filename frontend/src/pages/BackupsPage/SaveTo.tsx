@@ -167,7 +167,10 @@ export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange
           <ListItemIcon>
             <RefreshIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>{t(k("places.copyNow"))}</ListItemText>
+          <ListItemText>
+            {/* Its row says another instance uses it, and what this does to that one. */}
+            {t(k(menu?.place.error?.code === "place_taken" ? "places.takeOver" : "places.copyNow"))}
+          </ListItemText>
         </MenuItem>
         <MenuItem onClick={act(onChange)}>
           <ListItemIcon>
