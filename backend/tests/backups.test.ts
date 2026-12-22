@@ -10,7 +10,7 @@ import { BACKUP_DIR, STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { pauseTurns, settleDetached, withModel } from "../src/modelFiles/lane";
 import { backupBusy, beginBackup, stopBackup } from "../src/services/backup/busy";
-import { holdBackup, openStore, startBackup } from "../src/services/backup/runs";
+import { backupFolder, holdBackup, openStore, startBackup } from "../src/services/backup/runs";
 import { backupTick, changeBackupSettings, dueSlot } from "../src/services/backup/schedule";
 import { DEFAULT_BACKUP_SETTINGS, readBackupState } from "../src/services/backup/settings";
 import { KnownFiles } from "../src/services/backup/snapshot";
@@ -26,7 +26,7 @@ import { hasPgTools } from "./migrateFixture";
 vi.hoisted(() => {
   process.env.FILE_STORAGE += "-backups";
   // Never a real one, which pruning would delete from: there's no such folder, so they go in the storage above.
-  process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}/no-such-folder`;
+  process.env.BACKUP_DIR = `${process.env.FILE_STORAGE}-no-such-folder`;
 });
 
 // Backups (src/services/backup): what one holds, that the next takes only what changed, and that the database and the
@@ -270,16 +270,40 @@ describe.skipIf(!hasPgTools)("making backups", () => {
   it("goes on without a file it can't read, and says so", async () => {
     const locked = write("locked.stl", "secret");
     write("fine.stl", "fine");
-    fs.chmodSync(locked, 0);
+    // In every pass: two while people work, then one each side of the dump.
+    for (const pass of [1, 2, 3, 4]) faults.at("open:backup.file", pass, "EACCES", { path: locked });
+    const made = await backUp();
+    expect(made.unreadable).toBe(1);
+    const manifest = (await (await openStore()).manifest(made.id))!;
+    expect(manifest.unreadable).toEqual(["backup-test/locked.stl"]);
+    expect(manifest.files.some((file) => file.path === "backup-test/fine.stl")).toBe(true);
+  });
+
+  it("holds a picture replaced while the database was dumped, both the old one and the new", async () => {
+    const old = write("old.jpg", "old picture");
+    const next = path.join(FOLDER, "new.jpg");
+    const tool = path.join(tmp(), "pg_dump");
+    const script = `#!/bin/sh\npg_dump "$@" || exit 1\nprintf 'new picture' > '${next}'\nrm '${old}'\n`;
+    fs.writeFileSync(tool, script, { mode: 0o755 });
+    vi.stubEnv("PG_DUMP_PATH", tool);
     try {
       const made = await backUp();
-      expect(made.unreadable).toBe(1);
-      const manifest = (await (await openStore()).manifest(made.id))!;
-      expect(manifest.unreadable).toEqual(["backup-test/locked.stl"]);
-      expect(manifest.files.some((file) => file.path === "backup-test/fine.stl")).toBe(true);
+      const store = await openStore();
+      expect((await entryOf(store, made.id, "old.jpg"))!.sha256).toBe(sha("old picture"));
+      expect((await entryOf(store, made.id, "new.jpg"))!.sha256).toBe(sha("new picture"));
+      expect(fs.readFileSync(store.objectPath(sha("old picture")), "utf8")).toBe("old picture");
     } finally {
-      fs.chmodSync(locked, 0o644);
+      vi.unstubAllEnvs();
     }
+  });
+
+  it("counts every backup's dump in what they take, and a file they share once", async () => {
+    write("part.stl", "shared");
+    const made = [await backUp(), await backUp()];
+    const store = await openStore();
+    let expected = made.reduce((sum, { id }) => sum + fs.statSync(store.dumpPath(id)).size, 0);
+    for (const size of (await store.objects()).values()) expected += size;
+    expect((await backupFolder()).used_bytes).toBe(expected);
   });
 
   it("reads a file again that the disk failed to read once", async () => {
@@ -405,13 +429,15 @@ describe.skipIf(!hasPgTools)("making backups", () => {
     }
   });
 
-  it("keeps backups in the folder mounted for them, unless that's the storage folder itself", async () => {
+  it("keeps backups in the folder mounted for them, unless that's in the storage folder", async () => {
     const inside = { path: path.join(STORAGE, ".backups"), mounted: false };
     expect(await backupRoot()).toEqual(inside);
     try {
-      fs.symlinkSync(STORAGE, BACKUP_DIR);
-      expect(await backupRoot()).toEqual(inside);
-      fs.rmSync(BACKUP_DIR);
+      for (const taken of [STORAGE, write("mine/x", "x").slice(0, -2)]) {
+        fs.symlinkSync(taken, BACKUP_DIR);
+        expect(await backupRoot()).toEqual(inside);
+        fs.rmSync(BACKUP_DIR);
+      }
       fs.mkdirSync(BACKUP_DIR);
       expect(await backupRoot()).toEqual({ path: BACKUP_DIR, mounted: true });
     } finally {

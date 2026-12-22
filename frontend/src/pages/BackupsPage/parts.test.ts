@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import { BackupApiError, type BackupProgress, type BackupSettings } from "../../api/backups";
-import { errorText, progressText, requestCode, scheduleText, weekdayName } from "./parts";
+import { errorText, progressText, requestCode, scheduleText, weekdayName, zoneToSave } from "./parts";
 
 // Answers the key's end and its values, so what's asked for shows.
 const t = ((key: string, values?: object) =>
@@ -18,6 +18,20 @@ describe("the backup schedule in words", () => {
 
   it("counts weekdays from Sunday, as the server does", () => {
     expect([0, 6].map((day) => weekdayName(day, "en"))).toEqual(["Sunday", "Saturday"]);
+  });
+});
+
+describe("the time zone a schedule is saved in", () => {
+  const here = "America/New_York";
+
+  it("stays as it was when only how many are kept changed", () => {
+    expect(zoneToSave(settings, { ...settings, keep: 30 }, here)).toBe("Europe/Vilnius");
+  });
+
+  it("is this computer's when the schedule is set or changed", () => {
+    expect(zoneToSave(settings, { ...settings, time: "04:00" }, here)).toBe(here);
+    expect(zoneToSave(settings, { ...settings, schedule: "weekly" }, here)).toBe(here);
+    expect(zoneToSave({ ...settings, schedule: "off" }, settings, here)).toBe(here);
   });
 });
 

@@ -49,7 +49,7 @@ With the two-container setup, the line goes on `backend`. The folder must be wri
 (`PUID` and `PGID`, 1000 by default). Backups made before stay in the storage folder's `.backups`: move what's in it
 to the new folder to keep them.
 
-Running Thingport without Docker? Set `BACKUP_DIR` to the folder.
+Running Thingport without Docker? Set `BACKUP_DIR` to the folder. One inside the storage folder isn't used.
 
 You can also copy the backups folder elsewhere with a tool you already use, such as a NAS's own backup. Copy the whole
 folder, as backups share files in it.

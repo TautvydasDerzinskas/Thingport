@@ -30,7 +30,8 @@ export async function unfiledRuns(): Promise<string[]> {
 }
 
 /** Every file of storage a backup holds: all but storage's own folders, the backups themselves, and the copies made
- *  for slicers, which are made again when asked for. `unfiled` are Migrate's folders it does hold (unfiledRuns). Links are followed, as the files behind them are the library's. */
+ *  for slicers, which are made again when asked for. `unfiled` are Migrate's folders it does hold (unfiledRuns).
+ *  Links are followed, as the files behind them are the library's. */
 export async function findFiles(root: string, signal: AbortSignal, unfiled: readonly string[] = []): Promise<Found> {
   const found: Found = { files: [], unreadable: [] };
   const backups = await fs.realpath(root).catch(() => path.resolve(root));
@@ -179,6 +180,18 @@ async function copyFile(
 }
 
 export type Pass = { files: BackupFile[]; unreadable: string[]; copiedBytes: number; addedBytes: number };
+
+/** `after`, with the files `before` holds that were gone by then. */
+export function withGone(before: Pass, after: Pass): Pass {
+  const there = new Set([...after.files.map((file) => file.path), ...after.unreadable]);
+  const gone = <T>(all: T[], at: (one: T) => string) => all.filter((one) => !there.has(at(one)));
+  return {
+    files: [...after.files, ...gone(before.files, (file) => file.path)],
+    unreadable: [...after.unreadable, ...gone(before.unreadable, (file) => file)],
+    copiedBytes: before.copiedBytes + after.copiedBytes,
+    addedBytes: before.addedBytes + after.addedBytes,
+  };
+}
 
 const TRIES = 3;
 /** Files copied at once. Each is flushed to the disk before the next, which for small files is most of the time. */

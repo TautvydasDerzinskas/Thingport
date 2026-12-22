@@ -329,7 +329,10 @@ below, in the same pull request, with the test that pins it.
   asked for meanwhile until it's released, and holds nothing when they don't end in time. Only a backup and a restore
   take it, a backup for the database's dump and the last changed files, so the two are of one moment; the copying
   before it holds nothing.
-  Pinned by "holding every model" in `tests/backups.test.ts`.
+  Files that change without a model's turn (profile pictures) are copied both before the dump and after it, and one gone
+  in between is kept, so whichever the dump names is in the backup.
+  Pinned by "holding every model" and "holds a picture replaced while the database was dumped" in
+  `tests/backups.test.ts`.
 - **Backups are storage's own.** With no folder mounted for them they're in `.backups`, an internal folder like
   `.staging`: no model's path goes there, clean-up and the storage browser skip it, and a backup leaves out all of
   them. A backup's files are named by their SHA-256 and shared between backups, so one is deleted only when every

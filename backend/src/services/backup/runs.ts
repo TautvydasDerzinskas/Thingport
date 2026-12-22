@@ -13,7 +13,7 @@ import { beginBackup, stopBackup } from "./busy";
 import { dumpDatabase } from "./dump";
 import { asBackupError, BackupError } from "./errors";
 import { readBackupSettings, saveBackupError } from "./settings";
-import { copyFiles, findFiles, KnownFiles, unfiledRuns } from "./snapshot";
+import { copyFiles, findFiles, KnownFiles, type Pass, unfiledRuns, withGone } from "./snapshot";
 import {
   type BackupInfo,
   type BackupManifest,
@@ -79,14 +79,12 @@ export type BackupFolder = {
 export async function backupFolder(): Promise<BackupFolder> {
   const root = await backupRoot();
   const store = new BackupStore(root.path);
-  const [here, storage, free, objects] = await Promise.all([
+  const [here, storage, free, used] = await Promise.all([
     fs.stat(root.mounted ? root.path : STORAGE),
     fs.stat(STORAGE),
     freeBytes(root.mounted ? root.path : STORAGE),
-    store.objects(),
+    store.usedBytes(),
   ]);
-  let used = 0;
-  for (const size of objects.values()) used += size;
   return {
     path: root.path,
     mounted: root.mounted,
@@ -137,15 +135,20 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
   if (!release) throw new BackupError("models_busy", "Models' files were being saved the whole time.");
   let database: BackupManifest["database"];
   let models: number;
-  let pass: Awaited<ReturnType<typeof copyFiles>>;
+  let pass: Pass;
   try {
     signal.throwIfAborted();
     // Migrate brings its models outside the turns held here.
     if (migrationBusy()) throw new BackupError("migrating", "A migration is under way.");
     info.createdAt = new Date().toISOString();
     models = await prisma.print.count();
+    const copyNow = async () =>
+      copyFiles(store, await findFiles(store.root, signal, await unfiledRuns()), known, objects, signal);
+    // Profile pictures and the like change without a model's turn. Copied before the dump and after it, whichever the
+    // dump names is held.
+    const before = await copyNow();
     database = await dumpDatabase(path.join(partial, "database.dump"), signal);
-    pass = await copyFiles(store, await findFiles(store.root, signal, await unfiledRuns()), known, objects, signal);
+    pass = withGone(before, await copyNow());
   } finally {
     release();
   }
