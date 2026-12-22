@@ -120,9 +120,12 @@ export async function takePart(id: string, offset: number, body: Readable): Prom
     throw "error" in result ? failure(result.error) : new HttpError(409, "There's more than the file held.");
   });
   over.catch(() => undefined);
+  let taken = 0;
   try {
     for await (const chunk of body as AsyncIterable<Buffer>) {
       upload.touch();
+      // Counted, as a request needn't say its length.
+      if ((taken += chunk.length) > PART_MAX_BYTES) throw new HttpError(413, "The part is too large.");
       if (upload.received + chunk.length > upload.size) throw new HttpError(400, "There's more than the file's size.");
       if (upload.sink.destroyed) await over;
       upload.received += chunk.length;
@@ -161,6 +164,13 @@ async function readBackup(store: BackupStore, stream: Readable): Promise<string>
   let folder = "";
   let wanted = new Map<string, { size: number; sha256: string }>();
   let dumped = false;
+  /** Objects here already that hold what they should: one damaged since is replaced by the file's. */
+  const sound = new Set<string>();
+  const isSound = async (sha256: string) => {
+    if (!sound.has(sha256) && (await sha256Of(store.objectPath(sha256)).catch(() => null)) === sha256)
+      sound.add(sha256);
+    return sound.has(sha256);
+  };
 
   await walkTarStream(stream, async (entry, body) => {
     if (entry.type === "directory") return;
@@ -191,7 +201,7 @@ async function readBackup(store: BackupStore, stream: Readable): Promise<string>
     if (!expected || entry.size !== expected.size) throw damaged(entry.name);
     wanted.delete(name);
     // Many files of a library are here already, from the backups before.
-    if (!database && objects.get(expected.sha256) === expected.size) return;
+    if (!database && objects.get(expected.sha256) === expected.size && (await isSound(expected.sha256))) return;
     const target = database ? path.join(store.partialPath(manifest.info.id), "database.dump") : store.tempPath();
     await body.copyTo(target, expected.size);
     if ((await sha256Of(target)) !== expected.sha256) throw damaged(entry.name);
@@ -199,6 +209,7 @@ async function readBackup(store: BackupStore, stream: Readable): Promise<string>
     else {
       await store.placeObject(target, expected.sha256);
       objects.set(expected.sha256, expected.size);
+      sound.add(expected.sha256);
     }
   });
 

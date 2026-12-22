@@ -44,6 +44,7 @@ export default function RestoringCard({ progress, safety, onProgress, onEnd }: P
           setAway(true);
           return;
         }
+        setAway(false);
         if (state.restoring) onProgress(state.restoring);
         else onEnd(closing.current);
       }, POLL_MS),

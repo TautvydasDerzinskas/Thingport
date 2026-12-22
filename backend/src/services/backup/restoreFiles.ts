@@ -216,12 +216,22 @@ async function moveFile(from: string, to: string): Promise<void> {
   }
 }
 
+/** Sets aside a folder standing where the backup has a file. The backup's plan has emptied it of files by then. */
+async function moveFolder(from: string, to: string): Promise<void> {
+  try {
+    await renameEntry(from, to, SITE);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    await removeTree(from);
+  }
+}
+
 /** Carries a plan out, from wherever an earlier try got to, and returns the paths it couldn't. */
 export async function carryOut(folder: string, plan: RestorePlan): Promise<string[]> {
   const failed: string[] = [];
   const exists = async (at: string) => (await entryState(at, SITE)).state !== "missing";
   const order = [...plan.steps.entries()];
-  // What goes first, so a folder standing where the backup has a file is empty by then.
+  // What goes first, so a folder standing where the backup has a file holds none by then.
   for (const [index, step] of [...order.filter(([, s]) => !s.put), ...order.filter(([, s]) => s.put)]) {
     if (!isStoragePath(step.path)) continue;
     const target = path.join(STORAGE, step.path);
@@ -231,8 +241,14 @@ export async function carryOut(folder: string, plan: RestorePlan): Promise<strin
       // Its new file is gone from here: an earlier try placed it.
       if (step.put && !(await exists(fresh))) continue;
       const now = await entryState(target, SITE);
-      if (now.state === "file" && !(await exists(old))) await moveFile(target, old);
+      if (now.state === "file") {
+        if (!(await exists(old))) await moveFile(target, old);
+        // Copied to another disk, and stopped before it was removed here.
+        else if (!step.put) await fs.rm(target, { force: true });
+      }
       if (step.put) {
+        const there = await fs.lstat(target).catch(() => null);
+        if (there?.isDirectory()) await moveFolder(target, `${old}.folder`);
         await makeFolder(path.dirname(target));
         await moveFile(fresh, target);
       } else await pruneEmptyFolders(path.dirname(target), STORAGE);

@@ -87,16 +87,18 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-const send = <T>(path: string, method: string, body?: unknown): Promise<T> =>
+const send = <T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> =>
   request<T>(path, {
     method,
+    signal,
     headers: authHeaders(body === undefined ? undefined : { "Content-Type": "application/json" }),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
 export const backupsApi = {
   overview: () => send<BackupOverview>("", "GET"),
-  progress: () => send<{ running: BackupProgress | null; changes: number }>("/progress", "GET"),
+  progress: () =>
+    send<{ running: BackupProgress | null; restoring: RestoreProgress | null; changes: number }>("/progress", "GET"),
   /** How many models there are, and about how big a whole backup would be. */
   library: () => send<{ models: number; bytes: number }>("/library", "GET"),
   start: () => send<{ running: BackupProgress | null }>("", "POST"),
@@ -114,7 +116,17 @@ export const backupsApi = {
 const PART_BYTES = 8 * 1024 * 1024;
 const PART_TRIES = 5;
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits, or less when it's aborted. */
+const wait = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const stop = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
 
 /** Sends a downloaded backup back in parts, and returns the id it's listed under. A part the network cuts off goes on
  *  from what the server has. */
@@ -140,12 +152,14 @@ export async function uploadBackup(file: File, onSent: (bytes: number) => void, 
         const retry =
           !(err instanceof BackupApiError) || !err.code || err.code === "part_busy" || err.code === "wrong_offset";
         if (signal.aborted || err instanceof UnauthorizedError || !retry || ++failures >= PART_TRIES) throw err;
-        await wait(1000 * failures);
-        sent = (await send<{ received: number }>(at, "GET").catch(() => ({ received: sent }))).received;
+        await wait(1000 * failures, signal);
+        signal.throwIfAborted();
+        const state = send<{ received: number }>(at, "GET", undefined, signal);
+        sent = (await state.catch(() => ({ received: sent }))).received;
       }
       onSent(sent);
     }
-    return (await send<{ id: string }>(`${at}/finish`, "POST")).id;
+    return (await send<{ id: string }>(`${at}/finish`, "POST", undefined, signal)).id;
   } catch (err) {
     await send(at, "DELETE").catch(() => undefined);
     throw err;

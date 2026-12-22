@@ -9,6 +9,7 @@ import { createApp } from "../src/app";
 import { STORAGE } from "../src/config";
 import { prisma } from "../src/db";
 import { reopenLanesForTest, settleDetached } from "../src/modelFiles/lane";
+import { takePart } from "../src/services/backup/archive";
 import { backupBusy } from "../src/services/backup/busy";
 import {
   backupMigrations,
@@ -194,6 +195,32 @@ describe("putting files in place", () => {
         expect([read("changed"), there("added-since"), read("gone/back")]).toEqual(["then", false, "back"]);
       }
     }
+  });
+});
+
+describe("putting files in place over what's in the way", () => {
+  const lay = (steps: RestorePlan["steps"], files: Record<string, string>) => {
+    const folder = path.join(RESTORES, "r");
+    for (const name of ["new", "old"]) fs.mkdirSync(path.join(folder, name), { recursive: true });
+    for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), data);
+    return { folder, plan: { marker: "m", steps } };
+  };
+
+  it("takes the place of a folder, empty or with only what a backup doesn't hold", async () => {
+    const steps = ["empty", "nested"].map((name) => ({ path: `restore-test/${name}`, put: true }));
+    const { folder, plan } = lay(steps, { "new/0": "a", "new/1": "b" });
+    fs.mkdirSync(path.join(FOLDER, "empty"), { recursive: true });
+    fs.mkdirSync(path.join(FOLDER, "nested/deeper"), { recursive: true });
+    fs.symlinkSync("nowhere", path.join(FOLDER, "nested/deeper/link"));
+    expect(await carryOut(folder, plan)).toEqual([]);
+    expect([read("empty"), read("nested")]).toEqual(["a", "b"]);
+  });
+
+  it("removes a file a stop left behind once it was copied to another disk", async () => {
+    write("added", "extra");
+    const { folder, plan } = lay([{ path: "restore-test/added", put: false }], { "old/0": "extra" });
+    expect(await carryOut(folder, plan)).toEqual([]);
+    expect(there("added")).toBe(false);
   });
 });
 
@@ -485,6 +512,44 @@ describe.skipIf(!hasPgTools)("bringing back a backup file", () => {
       expect(fs.statSync(store.objectPath(one.sha256)).size).toBe(one.size);
     expect(backupBusy()).toBe(false);
   }, 60_000);
+
+  it("takes a file whose last part holds only padding", async () => {
+    write("part.stl", "solid part");
+    const { id: backup } = await backUp();
+    const file = await download(backup);
+    await request(app).delete(`/api/admin/backups/${backup}`).set(as(admin)).expect(204);
+    const id = await begin(file.length);
+    // Between the two empty blocks that end a tar.
+    await part(id, 0, file.subarray(0, file.length - 512)).expect(200);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await part(id, file.length - 512, file.subarray(file.length - 512)).expect(200);
+    expect((await finish(id).expect(200)).body.id).toBe(backup);
+  }, 60_000);
+
+  it("replaces a damaged copy of a file it has already", async () => {
+    write("part.stl", "find these bytes");
+    const { id: backup } = await backUp();
+    const file = await download(backup);
+    // Another backup keeps the file here.
+    await backUp();
+    await request(app).delete(`/api/admin/backups/${backup}`).set(as(admin)).expect(204);
+    const store = await openStore();
+    const sha256 = crypto.createHash("sha256").update("find these bytes").digest("hex");
+    fs.writeFileSync(store.objectPath(sha256), "lost these bytes");
+    const id = await begin(file.length);
+    await part(id, 0, file).expect(200);
+    await finish(id).expect(200);
+    expect(fs.readFileSync(store.objectPath(sha256), "utf8")).toBe("find these bytes");
+  }, 60_000);
+
+  it("refuses a part that's too large, whether or not it says so", async () => {
+    const id = await begin(20 * 1024 * 1024);
+    const chunk = Buffer.alloc(1024 * 1024);
+    const body = Readable.from(Array.from({ length: 9 }, () => chunk));
+    await expect(takePart(id, 0, body)).rejects.toMatchObject({ status: 413 });
+    await request(app).delete(`/api/admin/backups/uploads/${id}`).set(as(admin)).expect(204);
+    await settleDetached();
+  });
 
   it("refuses what isn't one, a damaged one, and one that's here already, leaving nothing", async () => {
     write("part.stl", "find these bytes");

@@ -108,6 +108,10 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   const asked = React.useRef(0);
   /** Whether this page's own backup is under way, to offer its file once it's made: the backups there were before it. */
   const startedHere = React.useRef<Backup[] | null>(null);
+  /** Shows a restore started elsewhere, or before this page was opened. */
+  const follow = React.useCallback((under: RestoreProgress) => {
+    setRestoring((previous) => previous ?? { progress: under, safety: under.step === "safety" });
+  }, []);
   const load = React.useCallback(async () => {
     const mine = ++asked.current;
     try {
@@ -115,15 +119,13 @@ export default function BackupsPage({ onUnauthorized }: Props) {
       if (mine !== asked.current) return;
       setOverview(next);
       setLoadFailed(false);
-      // One started elsewhere, or before this page was opened.
-      const { restoring: under } = next;
-      if (under) setRestoring((previous) => previous ?? { progress: under, safety: under.step === "safety" });
+      if (next.restoring) follow(next.restoring);
     } catch (err) {
       if (mine !== asked.current) return;
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else setLoadFailed(true);
     }
-  }, [onUnauthorized]);
+  }, [follow, onUnauthorized]);
 
   React.useEffect(() => {
     void load();
@@ -138,8 +140,17 @@ export default function BackupsPage({ onUnauthorized }: Props) {
     () =>
       repeat(
         async (stopped) => {
-          const { running: next, changes: now } = await backupsApi.progress();
-          if (stopped()) return;
+          const answer = await backupsApi.progress().catch((err: unknown) => {
+            if (stopped()) return null;
+            // A whole restore may have come and gone since the last look: everyone is signed out.
+            if (err instanceof UnauthorizedError) onUnauthorized?.();
+            // Its last step, when nobody is served.
+            else if (requestCode(err) === "restoring") follow({ step: "placing", bytes: 0, total_bytes: 0 });
+            return null;
+          });
+          if (!answer || stopped()) return;
+          const { running: next, restoring: under, changes: now } = answer;
+          if (under) return follow(under);
           // Started or ended, even both since the last look: the list, the folder and the last error changed with it. Or
           // the settings changed, or none of it could be read before.
           if (Boolean(next) !== busy || now !== changes) await load();
@@ -147,7 +158,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
         },
         busy ? POLL_MS : IDLE_POLL_MS,
       ),
-    [busy, changes, load],
+    [busy, changes, follow, load, onUnauthorized],
   );
 
   React.useEffect(() => {

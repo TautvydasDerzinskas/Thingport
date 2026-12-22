@@ -207,11 +207,13 @@ export async function walkTar(
 /** walkTar for an archive that's still coming, uncompressed: each entry is handed over as soon as it's here. */
 export async function walkTarStream(stream: Readable, onEntry: Parameters<typeof walkTar>[1]): Promise<void> {
   const tooLarge = () => new TarFormatError(DAMAGED);
-  await walkOpened({ stream, destroy: () => stream.destroy() }, onEntry, Number.POSITIVE_INFINITY, tooLarge);
+  // To its end: whoever sends it is still writing the padding after the last entry.
+  const opened = { stream, destroy: () => stream.destroy(), toEnd: true };
+  await walkOpened(opened, onEntry, Number.POSITIVE_INFINITY, tooLarge);
 }
 
 async function walkOpened(
-  opened: { stream: Readable; destroy: () => void },
+  opened: { stream: Readable; destroy: () => void; toEnd?: boolean },
   onEntry: Parameters<typeof walkTar>[1],
   unpackLimit: number,
   tooLarge: () => Error,
@@ -226,7 +228,10 @@ async function walkOpened(
     for (;;) {
       const block = await reader.read(BLOCK);
       // Two zero blocks end it; a stream that stops at a block's edge is read as ended too.
-      if (!block || block.every((byte) => byte === 0)) return;
+      if (!block || block.every((byte) => byte === 0)) {
+        if (opened.toEnd) await reader.take(Number.POSITIVE_INFINITY, () => undefined);
+        return;
+      }
       if (!checksumHolds(block)) throw new TarFormatError(DAMAGED);
       const flag = block[156] === 0 ? "0" : String.fromCharCode(block[156]);
       const meta = flag === "L" || flag === "x" || flag === "g" || flag === "K";
