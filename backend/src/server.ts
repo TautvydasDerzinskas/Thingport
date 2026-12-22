@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { API_PORT } from "./config";
 import "./db"; // ensures storage directories exist before we start serving
 import { startConsumeWatcher } from "./services/consumeService";
+import { settleRestores } from "./services/backup/restore";
 import { startBackupScheduler } from "./services/backup/schedule";
 import { startCollectionSyncScheduler } from "./services/collectionSyncRunner";
 import {
@@ -38,13 +39,18 @@ holdImportWorker();
 holdMigrations();
 const bootedAt = new Date();
 
-seedFlaresolverrUrl().catch((err) => console.error("Failed to seed the FlareSolverr URL setting:", err));
-seedPublicUrl().catch((err) => console.error("Failed to seed the public URL setting:", err));
-seedProviderCategoryIds().catch((err) => console.error("Failed to seed a new provider's starter category ids:", err));
-// Name-only models get the author another import has since saved, where only one fits. Nothing is fetched.
-linkUnattributedPrints().catch((err) => console.error("Failed to link models to their authors:", err));
-
 async function boot(): Promise<void> {
+  // Before anything reads the library: a restore a stop cut off is finished, or cleared. Without that the files may
+  // not be the database's, so it isn't served; the container's next start tries again.
+  await settleRestores().catch((err) => {
+    console.error("Failed to finish restoring a backup:", err);
+    process.exit(1);
+  });
+  seedFlaresolverrUrl().catch((err) => console.error("Failed to seed the FlareSolverr URL setting:", err));
+  seedPublicUrl().catch((err) => console.error("Failed to seed the public URL setting:", err));
+  seedProviderCategoryIds().catch((err) => console.error("Failed to seed a new provider's starter category ids:", err));
+  // Name-only models get the author another import has since saved, where only one fits. Nothing is fetched.
+  linkUnattributedPrints().catch((err) => console.error("Failed to link models to their authors:", err));
   // Nothing can have started yet, so this takes all that's RUNNING. A machine without a clock battery can boot behind
   // the last thing it wrote, and "written before now" would leave that row RUNNING until the next restart.
   const recovered = await recoverImportJobs().then(

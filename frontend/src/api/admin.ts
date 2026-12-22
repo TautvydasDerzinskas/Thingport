@@ -125,6 +125,8 @@ export type LogAction =
   | "backup_created"
   | "backup_downloaded"
   | "backup_deleted"
+  | "backup_uploaded"
+  | "backup_restored"
   | "backup_settings_changed"
   | "migration_prepared"
   | "migration_started"

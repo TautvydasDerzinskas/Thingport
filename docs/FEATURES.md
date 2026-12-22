@@ -11,7 +11,7 @@ Everything Thingport does, each with its page in the docs. The [README](../READM
 - **[Consume folder](guides/consume-folder.md)**
 - **[Move from another Thingport instance, any release since 1.0.0](guides/migrate.md)**
 - **[Move from Manyfold](guides/migrate-manyfold.md)**
-- **[Backups of every model, picture, account and setting: one file, or daily and weekly](guides/backups.md)**
+- **[Backups of every model, picture, account and setting: one file, or daily and weekly, restored in a click](guides/backups.md)**
 - **[3D previews](features/3d-previews.md)**
 - **[Multicolour models in their own colours](features/3d-previews.md)**
 - **[Print quality checks](features/print-quality.md)**

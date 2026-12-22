@@ -558,6 +558,7 @@
         "bridgeUpdate": "Thingport Bridge {{version}} 已发布",
         "backupDone_other": "备份完成：{{count}} 个模型已安全保存",
         "backupIncomplete_other": "备份完成：{{count}} 个文件无法读取，未包含在内",
+        "restoreFailed": "恢复失败，未做任何更改",
         "backupFailed": "备份失败",
         "migrateDone_other": "迁移完成：迁入了 {{count}} 个模型",
         "published": "已在 {{site}} 发布：{{title}}",
@@ -2308,6 +2309,8 @@
           "backup_created": "创建了备份",
           "backup_downloaded": "下载了备份",
           "backup_deleted": "删除了备份",
+          "backup_uploaded": "找回了备份文件",
+          "backup_restored": "恢复了备份",
           "backup_settings_changed": "更改了备份设置",
           "migration_export_read": "被另一个实例复制",
           "achievement_settings_changed": "更改成就设置",
@@ -3127,7 +3130,8 @@
           "actions": "备份操作",
           "delete": "删除",
           "deleteTitle": "删除此备份？",
-          "deleteConfirm": "您的模型库和其他备份不受影响。"
+          "deleteConfirm": "您的模型库和其他备份不受影响。",
+          "restore": "恢复"
         },
         "errors": {
           "no_database": "数据库尚未设置。",
@@ -3140,7 +3144,39 @@
           "busy": "已有备份正在进行。",
           "in_use": "此备份正在使用中，请稍后重试。",
           "damaged": "此备份已损坏：缺少部分文件。",
-          "unexpected": "出了点问题，详情请查看服务器日志。"
+          "unexpected": "出了点问题，详情请查看服务器日志。",
+          "not_a_backup": "这不是 Thingport 备份文件。",
+          "already_here": "此备份已在列表中。",
+          "newer": "此备份来自更新版本的 Thingport，请先更新本实例。",
+          "restore_failed": "无法恢复数据库，因此未做任何更改。原因请查看服务器日志。",
+          "safety_failed": "无法先备份当前模型库，因此未做任何更改。",
+          "storage_unreadable": "存储文件夹的一部分无法读取，因此未做任何更改。具体位置请查看服务器日志。",
+          "upload_gone": "上传已中断，请重新选择文件。"
+        },
+        "restore": {
+          "title": "恢复全部内容？",
+          "goesBack": "所有内容将回到 {{time}}，共 {{models}}。此后新增或更改的内容将丢失。",
+          "signsOut": "Thingport 会重新启动，所有人需要重新登录。",
+          "safety": "先备份当前模型库",
+          "safetyHelp": "以便撤销此操作。",
+          "confirm": "恢复",
+          "fileTitle": "从文件恢复",
+          "fileHelp": "从此页面下载的 .tar 文件，可来自本实例或其他 Thingport 实例。它会加入列表，在您恢复之前不会有任何更改。",
+          "fileText": "找回您下载的备份。",
+          "uploading": "{{done}} / {{total}}。请保持此页面打开。",
+          "checkingFile": "正在检查文件…",
+          "choose": "选择文件",
+          "added": "备份已在列表中，可以恢复"
+        },
+        "restoring": {
+          "title": "正在恢复备份",
+          "text": "接近完成时 Thingport 会短暂无法访问，此页面会自动继续。",
+          "safety": "正在备份当前模型库",
+          "checking": "正在检查备份",
+          "files": "正在复制文件",
+          "database": "正在准备账户和设置",
+          "restarting": "正在就位",
+          "bytes": "{{done}} / {{total}}"
         }
       },
       "migrate": {

@@ -40,6 +40,13 @@ const KNOWN_ERRORS = new Set([
   "busy",
   "in_use",
   "damaged",
+  "not_a_backup",
+  "already_here",
+  "newer",
+  "restore_failed",
+  "safety_failed",
+  "storage_unreadable",
+  "upload_gone",
 ]);
 
 /** What went wrong, translated where it's one of the server's known reasons. */

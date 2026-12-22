@@ -18,6 +18,8 @@ export type LogAction =
   | "backup_created"
   | "backup_downloaded"
   | "backup_deleted"
+  | "backup_uploaded"
+  | "backup_restored"
   | "backup_settings_changed"
   | "photos_per_model_changed"
   | "import_supporting_files_changed"

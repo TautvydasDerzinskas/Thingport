@@ -14,7 +14,15 @@ import { dumpDatabase } from "./dump";
 import { asBackupError, BackupError } from "./errors";
 import { readBackupSettings, saveBackupError } from "./settings";
 import { copyFiles, findFiles, KnownFiles, type Pass, unfiledRuns, withGone } from "./snapshot";
-import { type BackupInfo, type BackupManifest, BackupStore, backupRoot, newBackupId } from "./store";
+import {
+  type BackupInfo,
+  type BackupManifest,
+  BackupStore,
+  backupRoot,
+  freeBytes,
+  newBackupId,
+  SPARE_BYTES,
+} from "./store";
 
 // Making a backup. The files are copied while people go on working, again and again until little is left to copy. Then
 // every model is held still for a moment (pauseTurns) while the database is dumped and the last few changes copied, so
@@ -22,8 +30,6 @@ import { type BackupInfo, type BackupManifest, BackupStore, backupRoot, newBacku
 
 const log = createLogger("backup");
 
-/** Room left on the disk after a backup, as the library and the database share it more often than not. */
-const SPARE_BYTES = 512 * 1024 * 1024;
 /** What may be left to copy while every model is held. */
 const LAST_PASS_BYTES = 32 * 1024 * 1024;
 const MAX_PASSES = 5;
@@ -59,12 +65,6 @@ export function holdBackup(id: string): () => void {
 
 export async function openStore(): Promise<BackupStore> {
   return new BackupStore((await backupRoot()).path);
-}
-
-/** The bytes the folder's disk has free for this user; null where it can't say. */
-async function freeBytes(folder: string): Promise<number | null> {
-  const stats = await fs.statfs(folder).catch(() => null);
-  return stats ? stats.bavail * stats.bsize : null;
 }
 
 export type BackupFolder = {

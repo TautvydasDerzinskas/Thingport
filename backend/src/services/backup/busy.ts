@@ -1,4 +1,4 @@
-// The one backup operation that may run at a time (a backup, or a deletion of one), and how to stop it. On its own, so
+// The one backup operation that may run at a time (a backup, a deletion of one, a restore, a file being brought back), and how to stop it. On its own, so
 // a database switch and a shutdown can ask without loading the backup code.
 
 let running: AbortController | null = null;

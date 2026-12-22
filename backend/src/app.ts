@@ -52,6 +52,7 @@ import activityRoutes from "./routes/activity";
 import aiCategorizationRoutes from "./routes/aiCategorization";
 import aiDescriptionRoutes from "./routes/aiDescriptions";
 import { runAsApp } from "./modelFiles/context";
+import { restoreGate } from "./services/backup/gate";
 
 export function createApp(): Express {
   const app = express();
@@ -66,6 +67,9 @@ export function createApp(): Express {
       exposedHeaders: ["X-Has-More", "X-Next-Offset", "X-Total-Count"],
     }),
   );
+
+  // Nobody is served while a restore replaces the library.
+  app.use("/api", restoreGate);
 
   // Other instances' ActivityPub requests, before any JSON parsing: their signatures cover the body as it came.
   app.use("/api/ap", apRoutes);

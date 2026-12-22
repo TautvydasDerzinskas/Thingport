@@ -604,6 +604,7 @@
         "backupIncomplete_few": "Kopija sukurta: {{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
         "backupIncomplete_many": "Kopija sukurta: {{count}} failo nepavyko nuskaityti, jo kopijoje nėra",
         "backupIncomplete_other": "Kopija sukurta: {{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
+        "restoreFailed": "Atkurti nepavyko. Niekas nepakeista",
         "backupFailed": "Nepavyko sukurti atsarginės kopijos",
         "migrateDone_one": "Perkėlimas baigtas: perkeltas {{count}} modelis",
         "migrateDone_few": "Perkėlimas baigtas: perkelti {{count}} modeliai",
@@ -2535,6 +2536,8 @@
           "backup_created": "Sukūrė atsarginę kopiją",
           "backup_downloaded": "Atsisiuntė atsarginę kopiją",
           "backup_deleted": "Ištrynė atsarginę kopiją",
+          "backup_uploaded": "Grąžino atsarginės kopijos failą",
+          "backup_restored": "Atkūrė atsarginę kopiją",
           "backup_settings_changed": "Pakeitė atsarginių kopijų nustatymus",
           "migration_export_read": "Nukopijuotas kito egzemplioriaus",
           "achievement_settings_changed": "Pakeisti pasiekimai",
@@ -3430,7 +3433,8 @@
           "actions": "Kopijos veiksmai",
           "delete": "Ištrinti",
           "deleteTitle": "Ištrinti šią kopiją?",
-          "deleteConfirm": "Biblioteka ir kitos kopijos nepasikeis."
+          "deleteConfirm": "Biblioteka ir kitos kopijos nepasikeis.",
+          "restore": "Atkurti"
         },
         "errors": {
           "no_database": "Duomenų bazė dar nenustatyta.",
@@ -3443,7 +3447,39 @@
           "busy": "Kopija jau kuriama.",
           "in_use": "Ši kopija naudojama. Bandykite po akimirkos.",
           "damaged": "Ši kopija sugadinta: trūksta dalies failų.",
-          "unexpected": "Įvyko klaida. Daugiau informacijos rasite serverio žurnale."
+          "unexpected": "Įvyko klaida. Daugiau informacijos rasite serverio žurnale.",
+          "not_a_backup": "Tai ne Thingport atsarginės kopijos failas.",
+          "already_here": "Ši kopija jau yra sąraše.",
+          "newer": "Ši kopija sukurta naujesnėje Thingport versijoje. Pirma atnaujinkite šį egzempliorių.",
+          "restore_failed": "Nepavyko atkurti duomenų bazės, todėl niekas nepakeista. Priežastis nurodyta serverio žurnale.",
+          "safety_failed": "Nepavyko pirma sukurti dabartinės bibliotekos kopijos, todėl niekas nepakeista.",
+          "storage_unreadable": "Dalies saugyklos aplanko nepavyko perskaityti, todėl niekas nepakeista. Kurios, rašoma serverio žurnale.",
+          "upload_gone": "Įkėlimas nutrūko. Pasirinkite failą dar kartą."
+        },
+        "restore": {
+          "title": "Atkurti viską?",
+          "goesBack": "Viskas grįš į {{time}} būseną: {{models}}. Tai, kas pridėta ar pakeista vėliau, dings.",
+          "signsOut": "Thingport pasileis iš naujo, ir visi turės prisijungti dar kartą.",
+          "safety": "Pirma sukurti dabartinės bibliotekos kopiją",
+          "safetyHelp": "Kad galėtumėte tai atšaukti.",
+          "confirm": "Atkurti",
+          "fileTitle": "Atkurti iš failo",
+          "fileHelp": "Iš šio puslapio atsisiųstas .tar failas, iš čia ar kito Thingport egzemplioriaus. Jis atsiras sąraše, ir niekas nesikeis, kol jo neatkursite.",
+          "fileText": "Grąžinkite atsisiųstą kopiją.",
+          "uploading": "{{done}} iš {{total}}. Neuždarykite šio puslapio.",
+          "checkingFile": "Tikrinamas failas…",
+          "choose": "Pasirinkti failą",
+          "added": "Kopija yra sąraše, ją galima atkurti"
+        },
+        "restoring": {
+          "title": "Atkuriama atsarginė kopija",
+          "text": "Pabaigoje Thingport trumpam nebus pasiekiamas. Šis puslapis tęs pats.",
+          "safety": "Kuriama dabartinės bibliotekos kopija",
+          "checking": "Tikrinama kopija",
+          "files": "Kopijuojami failai",
+          "database": "Ruošiamos paskyros ir nustatymai",
+          "restarting": "Viskas dedama į vietas",
+          "bytes": "{{done}} iš {{total}}"
         }
       },
       "migrate": {

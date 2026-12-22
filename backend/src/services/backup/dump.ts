@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import { syncEntry } from "../../modelFiles/storageFs";
 import { liveDatabaseEnv } from "../migrate/postgres";
+import { RESTORE_SCHEMA } from "./database";
 import { BackupError } from "./errors";
 
 const TAIL = 20;
@@ -21,11 +22,15 @@ export async function dumpDatabase(
   // Made first, so it's never readable by anyone else: it holds password hashes and sign-ins.
   await fs.writeFile(file, "", { flag: "wx", mode: 0o600 });
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(process.env.PG_DUMP_PATH || "pg_dump", ["-Fc", "--no-password", "--file", file], {
-      env,
-      signal,
-      stdio: ["ignore", "ignore", "pipe"],
-    });
+    const child = spawn(
+      process.env.PG_DUMP_PATH || "pg_dump",
+      ["-Fc", "--no-password", `--exclude-schema=${RESTORE_SCHEMA}`, "--file", file],
+      {
+        env,
+        signal,
+        stdio: ["ignore", "ignore", "pipe"],
+      },
+    );
     let full = false;
     const watch = setInterval(() => {
       void hasRoom().then((room) => {

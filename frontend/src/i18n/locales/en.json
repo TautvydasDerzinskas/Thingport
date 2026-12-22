@@ -578,6 +578,7 @@
         "backupDone_other": "Backup finished: {{count}} models are safe",
         "backupIncomplete_one": "Backup finished: {{count}} file couldn't be read and isn't in it",
         "backupIncomplete_other": "Backup finished: {{count}} files couldn't be read and aren't in it",
+        "restoreFailed": "A restore failed. Nothing was changed",
         "backupFailed": "A backup failed",
         "migrateDone_one": "Migration finished: {{count}} model came over",
         "migrateDone_other": "Migration finished: {{count}} models came over",
@@ -2408,6 +2409,8 @@
           "backup_created": "Made a backup",
           "backup_downloaded": "Downloaded a backup",
           "backup_deleted": "Deleted a backup",
+          "backup_uploaded": "Brought back a backup file",
+          "backup_restored": "Restored a backup",
           "backup_settings_changed": "Changed the backup settings",
           "migration_export_read": "Copied by another instance",
           "achievement_settings_changed": "Achievements changed",
@@ -3254,7 +3257,8 @@
           "actions": "Backup actions",
           "delete": "Delete",
           "deleteTitle": "Delete this backup?",
-          "deleteConfirm": "Your library and the other backups stay as they are."
+          "deleteConfirm": "Your library and the other backups stay as they are.",
+          "restore": "Restore"
         },
         "errors": {
           "no_database": "The database isn't set up yet.",
@@ -3267,7 +3271,39 @@
           "busy": "A backup is already running.",
           "in_use": "This backup is being used. Try again in a moment.",
           "damaged": "This backup is damaged: some of its files are missing.",
-          "unexpected": "Something went wrong. The server's log says more."
+          "unexpected": "Something went wrong. The server's log says more.",
+          "not_a_backup": "This isn't a Thingport backup file.",
+          "already_here": "This backup is in the list already.",
+          "newer": "This backup is from a newer Thingport. Update this instance first.",
+          "restore_failed": "The database couldn't be restored, so nothing was changed. The server's log says why.",
+          "safety_failed": "The current library couldn't be backed up first, so nothing was changed.",
+          "storage_unreadable": "Part of the storage folder can't be read, so nothing was changed. The server's log says which.",
+          "upload_gone": "The upload was interrupted. Choose the file again."
+        },
+        "restore": {
+          "title": "Restore everything?",
+          "goesBack": "Everything goes back to {{time}}, with {{models}}. What was added or changed since is gone.",
+          "signsOut": "Thingport restarts, and everyone signs in again.",
+          "safety": "Back up the current library first",
+          "safetyHelp": "So you can undo this.",
+          "confirm": "Restore",
+          "fileTitle": "Restore from a file",
+          "fileHelp": "A .tar downloaded from this page, here or on another Thingport instance. It joins the list, and nothing changes until you restore it.",
+          "fileText": "Bring back a backup you downloaded.",
+          "uploading": "{{done}} of {{total}}. Keep this page open.",
+          "checkingFile": "Checking the file…",
+          "choose": "Choose file",
+          "added": "The backup is in the list, ready to restore"
+        },
+        "restoring": {
+          "title": "Restoring your backup",
+          "text": "Thingport is out of reach for a moment near the end. This page carries on by itself.",
+          "safety": "Backing up the current library",
+          "checking": "Checking the backup",
+          "files": "Copying files",
+          "database": "Preparing accounts and settings",
+          "restarting": "Putting it all in place",
+          "bytes": "{{done}} of {{total}}"
         }
       },
       "migrate": {

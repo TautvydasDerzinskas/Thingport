@@ -13,7 +13,13 @@ import Typography from "@mui/material/Typography";
 import BackupOutlinedIcon from "@mui/icons-material/BackupOutlined";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
-import { type Backup, backupsApi, type BackupOverview, type BackupProgress } from "../../api/backups";
+import {
+  type Backup,
+  backupsApi,
+  type BackupOverview,
+  type BackupProgress,
+  type RestoreProgress,
+} from "../../api/backups";
 import { UnauthorizedError } from "../../api/client";
 import { useConfirm } from "../../components/ConfirmProvider";
 import HelpTip from "../../components/HelpTip";
@@ -23,6 +29,9 @@ import { useToast } from "../../components/ToastProvider";
 import { formatBytes, repeat } from "../MigratePage/parts";
 import BackupRow from "./BackupRow";
 import BackupSettingsDialog from "./BackupSettingsDialog";
+import RestoreDialog from "./RestoreDialog";
+import RestoreFile from "./RestoreFile";
+import RestoringCard from "./RestoringCard";
 import {
   BACKUP_GUIDE,
   errorText,
@@ -92,11 +101,17 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [settingUp, setSettingUp] = React.useState(false);
+  const [asking, setAsking] = React.useState<Backup | null>(null);
+  const [restoring, setRestoring] = React.useState<{ progress: RestoreProgress; safety: boolean } | null>(null);
 
   /** Counts the overviews asked for, so one that answers after a later one is dropped. */
   const asked = React.useRef(0);
   /** Whether this page's own backup is under way, to offer its file once it's made: the backups there were before it. */
   const startedHere = React.useRef<Backup[] | null>(null);
+  /** Shows a restore started elsewhere, or before this page was opened. */
+  const follow = React.useCallback((under: RestoreProgress) => {
+    setRestoring((previous) => previous ?? { progress: under, safety: under.step === "safety" });
+  }, []);
   const load = React.useCallback(async () => {
     const mine = ++asked.current;
     try {
@@ -104,12 +119,13 @@ export default function BackupsPage({ onUnauthorized }: Props) {
       if (mine !== asked.current) return;
       setOverview(next);
       setLoadFailed(false);
+      if (next.restoring) follow(next.restoring);
     } catch (err) {
       if (mine !== asked.current) return;
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else setLoadFailed(true);
     }
-  }, [onUnauthorized]);
+  }, [follow, onUnauthorized]);
 
   React.useEffect(() => {
     void load();
@@ -124,8 +140,17 @@ export default function BackupsPage({ onUnauthorized }: Props) {
     () =>
       repeat(
         async (stopped) => {
-          const { running: next, changes: now } = await backupsApi.progress();
-          if (stopped()) return;
+          const answer = await backupsApi.progress().catch((err: unknown) => {
+            if (stopped()) return null;
+            // A whole restore may have come and gone since the last look: everyone is signed out.
+            if (err instanceof UnauthorizedError) onUnauthorized?.();
+            // Its last step, when nobody is served.
+            else if (requestCode(err) === "restoring") follow({ step: "placing", bytes: 0, total_bytes: 0 });
+            return null;
+          });
+          if (!answer || stopped()) return;
+          const { running: next, restoring: under, changes: now } = answer;
+          if (under) return follow(under);
           // Started or ended, even both since the last look: the list, the folder and the last error changed with it. Or
           // the settings changed, or none of it could be read before.
           if (Boolean(next) !== busy || now !== changes) await load();
@@ -133,7 +158,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
         },
         busy ? POLL_MS : IDLE_POLL_MS,
       ),
-    [busy, changes, load],
+    [busy, changes, follow, load, onUnauthorized],
   );
 
   React.useEffect(() => {
@@ -195,10 +220,44 @@ export default function BackupsPage({ onUnauthorized }: Props) {
     });
   };
 
+  const restore = ({ safety }: { safety: boolean }) => {
+    if (!asking) return;
+    setStarting(true);
+    void act(async () => {
+      const { restoring: progress } = await backupsApi.restore(asking.id, { safety });
+      setAsking(null);
+      setRestoring({ progress, safety });
+    }).finally(() => setStarting(false));
+  };
+
+  const onRestoring = React.useCallback(
+    (progress: RestoreProgress) => setRestoring((previous) => previous && { ...previous, progress }),
+    [],
+  );
+  const onRestored = React.useCallback(
+    (done: boolean) => {
+      // The app starts over too, on the library it has now: at the sign-in page, as everyone is signed out.
+      if (done) window.location.reload();
+      else void load().then(() => setRestoring(null));
+    },
+    [load],
+  );
+
   const settings = overview?.settings;
   const automatic = Boolean(settings && settings.schedule !== "off");
   const backups = overview?.backups;
   const inUse = automatic || Boolean(backups?.length);
+
+  if (restoring) {
+    return (
+      <RestoringCard
+        progress={restoring.progress}
+        safety={restoring.safety}
+        onProgress={onRestoring}
+        onEnd={onRestored}
+      />
+    );
+  }
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 1040 }}>
@@ -285,6 +344,15 @@ export default function BackupsPage({ onUnauthorized }: Props) {
         </Paper>
       </Box>
 
+      <RestoreFile
+        disabled={!overview || busy || starting}
+        onReady={() => {
+          showToast({ message: t(k("restore.added")), severity: "success" });
+          void load();
+        }}
+        onUnauthorized={onUnauthorized}
+      />
+
       {overview?.folder.same_disk && inUse && (
         <Alert
           severity="warning"
@@ -332,13 +400,20 @@ export default function BackupsPage({ onUnauthorized }: Props) {
           ) : (
             <Stack divider={<Divider flexItem sx={{ mx: 2 }} />}>
               {backups.map((backup) => (
-                <BackupRow key={backup.id} backup={backup} onDelete={(item) => void remove(item)} />
+                <BackupRow
+                  key={backup.id}
+                  backup={backup}
+                  busy={busy || starting}
+                  onRestore={setAsking}
+                  onDelete={(item) => void remove(item)}
+                />
               ))}
             </Stack>
           )}
         </Paper>
       </Stack>
 
+      {asking && <RestoreDialog backup={asking} busy={starting} onRestore={restore} onClose={() => setAsking(null)} />}
       {settingUp && overview && (
         <BackupSettingsDialog
           settings={overview.settings}

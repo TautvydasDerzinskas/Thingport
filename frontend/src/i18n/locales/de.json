@@ -578,6 +578,7 @@
         "backupDone_other": "Backup fertig: {{count}} Modelle sind gesichert",
         "backupIncomplete_one": "Backup fertig: {{count}} Datei war nicht lesbar und fehlt darin",
         "backupIncomplete_other": "Backup fertig: {{count}} Dateien waren nicht lesbar und fehlen darin",
+        "restoreFailed": "Eine Wiederherstellung ist fehlgeschlagen. Nichts wurde geändert",
         "backupFailed": "Ein Backup ist fehlgeschlagen",
         "migrateDone_one": "Migration abgeschlossen: {{count}} Modell wurde übernommen",
         "migrateDone_other": "Migration abgeschlossen: {{count}} Modelle wurden übernommen",
@@ -2408,6 +2409,8 @@
           "backup_created": "Backup erstellt",
           "backup_downloaded": "Backup heruntergeladen",
           "backup_deleted": "Backup gelöscht",
+          "backup_uploaded": "Backup-Datei zurückgeholt",
+          "backup_restored": "Backup wiederhergestellt",
           "backup_settings_changed": "Backup-Einstellungen geändert",
           "migration_export_read": "Von einer anderen Instanz kopiert",
           "achievement_settings_changed": "Erfolge geändert",
@@ -3254,7 +3257,8 @@
           "actions": "Backup-Aktionen",
           "delete": "Löschen",
           "deleteTitle": "Dieses Backup löschen?",
-          "deleteConfirm": "Deine Bibliothek und die anderen Backups bleiben unverändert."
+          "deleteConfirm": "Deine Bibliothek und die anderen Backups bleiben unverändert.",
+          "restore": "Wiederherstellen"
         },
         "errors": {
           "no_database": "Die Datenbank ist noch nicht eingerichtet.",
@@ -3267,7 +3271,39 @@
           "busy": "Es läuft bereits ein Backup.",
           "in_use": "Dieses Backup wird gerade verwendet. Versuche es gleich noch einmal.",
           "damaged": "Dieses Backup ist beschädigt: Einige Dateien fehlen.",
-          "unexpected": "Etwas ist schiefgelaufen. Mehr steht im Serverprotokoll."
+          "unexpected": "Etwas ist schiefgelaufen. Mehr steht im Serverprotokoll.",
+          "not_a_backup": "Das ist keine Backup-Datei von Thingport.",
+          "already_here": "Dieses Backup ist schon in der Liste.",
+          "newer": "Dieses Backup stammt von einem neueren Thingport. Aktualisiere zuerst diese Instanz.",
+          "restore_failed": "Die Datenbank konnte nicht wiederhergestellt werden, daher wurde nichts geändert. Den Grund nennt das Serverprotokoll.",
+          "safety_failed": "Die aktuelle Bibliothek konnte vorher nicht gesichert werden, daher wurde nichts geändert.",
+          "storage_unreadable": "Ein Teil des Speicherordners kann nicht gelesen werden, daher wurde nichts geändert. Welcher, steht im Protokoll des Servers.",
+          "upload_gone": "Der Upload wurde unterbrochen. Wähle die Datei noch einmal."
+        },
+        "restore": {
+          "title": "Alles wiederherstellen?",
+          "goesBack": "Alles geht auf den Stand vom {{time}} zurück, mit {{models}}. Was seitdem dazukam oder geändert wurde, ist weg.",
+          "signsOut": "Thingport startet neu, und alle melden sich wieder an.",
+          "safety": "Vorher die aktuelle Bibliothek sichern",
+          "safetyHelp": "Damit du das rückgängig machen kannst.",
+          "confirm": "Wiederherstellen",
+          "fileTitle": "Aus einer Datei wiederherstellen",
+          "fileHelp": "Eine .tar-Datei von dieser Seite, von hier oder einer anderen Thingport-Instanz. Sie kommt in die Liste, und nichts ändert sich, bis du sie wiederherstellst.",
+          "fileText": "Hol ein heruntergeladenes Backup zurück.",
+          "uploading": "{{done}} von {{total}}. Lass diese Seite offen.",
+          "checkingFile": "Datei wird geprüft…",
+          "choose": "Datei wählen",
+          "added": "Das Backup ist in der Liste und kann wiederhergestellt werden"
+        },
+        "restoring": {
+          "title": "Dein Backup wird wiederhergestellt",
+          "text": "Gegen Ende ist Thingport kurz nicht erreichbar. Diese Seite macht von selbst weiter.",
+          "safety": "Aktuelle Bibliothek wird gesichert",
+          "checking": "Backup wird geprüft",
+          "files": "Dateien werden kopiert",
+          "database": "Konten und Einstellungen werden vorbereitet",
+          "restarting": "Alles kommt an seinen Platz",
+          "bytes": "{{done}} von {{total}}"
         }
       },
       "migrate": {

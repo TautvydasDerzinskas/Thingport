@@ -15,15 +15,21 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import RestoreIcon from "@mui/icons-material/Restore";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { type Backup, backupsApi } from "../../api/backups";
 import { formatBytes } from "../MigratePage/parts";
 import { k } from "./parts";
 
-type Props = { backup: Backup; onDelete: (backup: Backup) => void };
+type Props = {
+  backup: Backup;
+  /** Something is running, so nothing may be restored. */ busy: boolean;
+  onRestore: (backup: Backup) => void;
+  onDelete: (backup: Backup) => void;
+};
 
 /** One backup in the page's list: when it was made, what it holds, and its actions. */
-export default function BackupRow({ backup, onDelete }: Props) {
+export default function BackupRow({ backup, busy, onRestore, onDelete }: Props) {
   const { t, i18n } = useTranslation("app");
   const [menu, setMenu] = React.useState<{ anchor: HTMLElement | null; at?: { left: number; top: number } } | null>(
     null,
@@ -86,12 +92,12 @@ export default function BackupRow({ backup, onDelete }: Props) {
       <Button
         size="small"
         variant="outlined"
-        startIcon={<FileDownloadOutlinedIcon />}
-        href={backupsApi.downloadUrl(backup.id)}
-        download
+        startIcon={<RestoreIcon />}
+        onClick={() => onRestore(backup)}
+        disabled={busy}
         sx={{ flexShrink: 0 }}
       >
-        {t(k("list.download"))}
+        {t(k("list.restore"))}
       </Button>
       <Tooltip title={t(k("list.actions"))}>
         <IconButton
