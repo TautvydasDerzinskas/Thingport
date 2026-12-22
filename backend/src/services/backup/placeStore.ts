@@ -154,6 +154,14 @@ export class PlaceStore {
     return manifest?.info.id === id ? manifest : null;
   }
 
+  async hasDump({ info, database }: BackupManifest, signal: AbortSignal): Promise<boolean> {
+    const dump = `sets/${info.id}/database.dump`;
+    for await (const { name, size } of this.place.list(dump, signal)) {
+      if (name === dump) return size === this.stored(database.size);
+    }
+    return false;
+  }
+
   readDump(id: string, signal: AbortSignal): AsyncIterable<Buffer> {
     const name = `sets/${id}/database.dump`;
     return missingAsDamaged(this.open(name, this.place.read(name, signal)), "The database");

@@ -45,15 +45,17 @@ function PlaceRow({
   icon,
   name,
   detail,
+  onContextMenu,
   children,
 }: {
   icon: React.ReactNode;
   name: React.ReactNode;
   detail: React.ReactNode;
+  onContextMenu?: (event: React.MouseEvent) => void;
   children?: React.ReactNode;
 }) {
   return (
-    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }}>
+    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }} onContextMenu={onContextMenu}>
       <Box sx={{ display: "flex", color: "text.secondary" }} aria-hidden>
         {icon}
       </Box>
@@ -84,7 +86,11 @@ export default function SaveTo({
   onRemove,
 }: Props) {
   const { t, i18n } = useTranslation("app");
-  const [menu, setMenu] = React.useState<{ anchor: HTMLElement; place: BackupPlace } | null>(null);
+  const [menu, setMenu] = React.useState<{
+    /** Its button, or where it was right-clicked. */
+    at: HTMLElement | { left: number; top: number };
+    place: BackupPlace;
+  } | null>(null);
   const act = (action: (place: BackupPlace) => void) => () => {
     const place = menu?.place;
     setMenu(null);
@@ -134,6 +140,10 @@ export default function SaveTo({
       {places.map((place) => (
         <PlaceRow
           key={place.id}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setMenu({ at: { left: event.clientX, top: event.clientY }, place });
+          }}
           icon={<PlaceIcon place={place} fontSize="small" />}
           name={
             <Stack direction="row" spacing={0.5} alignItems="center">
@@ -159,7 +169,7 @@ export default function SaveTo({
             <IconButton
               size="small"
               aria-label={t(k("places.actions"))}
-              onClick={(event) => setMenu({ anchor: event.currentTarget, place })}
+              onClick={(event) => setMenu({ at: event.currentTarget, place })}
             >
               <MoreVertIcon fontSize="small" />
             </IconButton>
@@ -174,7 +184,13 @@ export default function SaveTo({
       <Button size="small" startIcon={<AddIcon />} onClick={onAdd} sx={{ mt: 0.5 }}>
         {t(k("places.add"))}
       </Button>
-      <Menu open={menu !== null} anchorEl={menu?.anchor ?? null} onClose={() => setMenu(null)}>
+      <Menu
+        open={menu !== null}
+        onClose={() => setMenu(null)}
+        {...(menu && !(menu.at instanceof HTMLElement)
+          ? { anchorReference: "anchorPosition" as const, anchorPosition: menu.at }
+          : { anchorEl: (menu?.at as HTMLElement | undefined) ?? null })}
+      >
         <MenuItem onClick={act(onCopy)} disabled={!menu?.place.enabled}>
           <ListItemIcon>
             <RefreshIcon fontSize="small" />

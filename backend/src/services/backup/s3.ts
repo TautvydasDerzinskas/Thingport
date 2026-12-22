@@ -240,6 +240,8 @@ export class S3Place implements Place {
     const res = await this.ask(null, signal, { query: { uploads: "", prefix: this.folder } });
     const xml = load(await textOf(res), { xml: true });
     for (const one of xml("Upload").toArray()) {
+      // drop() isn't on this signal, as it also clears up after an upload cut off.
+      signal.throwIfAborted();
       const key = xml(one).children("Key").text();
       if (!key.startsWith(this.folder)) continue;
       await this.drop(key.slice(this.folder.length), xml(one).children("UploadId").text());

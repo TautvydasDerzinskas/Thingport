@@ -169,17 +169,20 @@ export async function leaveCopy(id: string): Promise<() => void> {
   return () => void leaving.delete(id);
 }
 
-/** Has a backup deleted from every place that has it. */
-export async function removeFromPlaces(id: string): Promise<boolean> {
-  const holding = (await readPlaces()).filter((place) => place.backups.some((backup) => backup.id === id));
-  for (const place of holding) {
+/** Has a backup deleted from every place that has it, or may: an unsettled one can have got it with the answer lost.
+ *  Returns whether there's such a backup, `here` when this server has it. */
+export async function removeFromPlaces(id: string, here: boolean): Promise<boolean> {
+  const places = await readPlaces();
+  const has = (place: BackupPlace) => place.backups.some((backup) => backup.id === id);
+  if (!here && !places.some(has)) return false;
+  for (const place of places.filter((one) => has(one) || one.unsettled)) {
     await changePlace(place.id, ({ removing, backups }) => ({
       removing: [...new Set([...removing, id])],
       backups: backups.filter((backup) => backup.id !== id),
     }));
     forced.add(place.id);
   }
-  return holding.length > 0;
+  return true;
 }
 
 async function copyTo(place: BackupPlace, signal: AbortSignal): Promise<void> {

@@ -41,12 +41,13 @@ export async function allBackups(places?: readonly BackupPlace[]): Promise<Place
   return [...found.values()].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
-/** Opens a backup; null when it's nowhere. */
+/** Opens a backup where its manifest can be read, if it can anywhere; null when it's nowhere. */
 export async function openBackup(id: string, signal: AbortSignal): Promise<BackupSource | null> {
   const store = new BackupStore((await backupRoot()).path);
+  let unread: BackupSource | null = null;
   if ((await store.list()).some((backup) => backup.id === id)) {
     const manifest = await store.manifest(id);
-    return {
+    const source: BackupSource = {
       manifest,
       open: (file) => createReadStream(store.objectPath(file.sha256), { highWaterMark: 1 << 20 }),
       readDump: () => createReadStream(store.dumpPath(id), { highWaterMark: 1 << 20 }),
@@ -68,6 +69,8 @@ export async function openBackup(id: string, signal: AbortSignal): Promise<Backu
         return true;
       },
     };
+    if (manifest) return source;
+    unread = source;
   }
   const holding = (await readPlaces()).filter((place) => place.backups.some((backup) => backup.id === id));
   let failure: unknown = null;
@@ -76,21 +79,26 @@ export async function openBackup(id: string, signal: AbortSignal): Promise<Backu
       const there = placeStore(place);
       const manifest = await there.manifest(id, signal);
       const index = await there.index(signal);
-      return {
+      const source: BackupSource = {
         manifest,
         open: there.reader(index, signal),
         readDump: () => there.readDump(id, signal),
         inOrder: (files) => there.inOrder(index, files),
         dump: null,
-        whole: async () => Boolean(manifest?.files.every((file) => there.has(index, file))),
+        whole: async () =>
+          manifest !== null &&
+          manifest.files.every((file) => there.has(index, file)) &&
+          (await there.hasDump(manifest, signal)),
       };
+      if (manifest) return source;
+      unread ??= source;
     } catch (err) {
       signal.throwIfAborted();
       failure ??= err;
     }
   }
   if (failure) throw failure;
-  return null;
+  return unread;
 }
 
 /** Brings a backup's dump to this server, as `file`. */
