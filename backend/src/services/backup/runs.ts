@@ -98,10 +98,15 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
   await store.prepare();
   const objects = await store.objects();
   const last = (await store.list())[0];
-  const known = new KnownFiles((last && (await store.manifest(last.id))?.files) ?? [], objects);
+  const before = last ? await store.manifest(last.id) : null;
+  const known = new KnownFiles(before?.files ?? [], objects);
   let found = await findFiles(store.root, signal, await unfiledRuns());
 
-  const missing = found.files.reduce((sum, file) => sum + (known.sha256(file) ? 0 : file.size), 0);
+  // The database's dump is written whole each time: about as big as the last one.
+  const missing = found.files.reduce(
+    (sum, file) => sum + (known.sha256(file) ? 0 : file.size),
+    before?.database.size ?? 0,
+  );
   const free = await freeBytes(store.root);
   if (free !== null && missing + SPARE_BYTES > free) {
     throw new BackupError("no_space", `The backup needs ${missing} bytes more, and the disk has ${free} free.`);
@@ -149,9 +154,12 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
       copyFiles(store, await findFiles(store.root, signal, await unfiledRuns()), known, objects, signal);
     // Profile pictures and the like change without a model's turn. Copied before the dump and after it, whichever the
     // dump names is held.
-    const before = await copyNow();
-    database = await dumpDatabase(path.join(partial, "database.dump"), signal);
-    pass = withGone(before, await copyNow());
+    const first = await copyNow();
+    database = await dumpDatabase(path.join(partial, "database.dump"), signal, async () => {
+      const left = await freeBytes(store.root);
+      return left === null || left > SPARE_BYTES;
+    });
+    pass = withGone(first, await copyNow());
   } finally {
     release();
   }

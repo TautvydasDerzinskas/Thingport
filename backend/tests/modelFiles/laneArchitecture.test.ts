@@ -88,6 +88,8 @@ const TIMER_SITES: Record<string, number> = {
   "services/aiAnthropicClient.ts": 2,
   "services/aiProviderClient.ts": 4,
   // The minute tick that starts an automatic backup when one is due.
+  // Asks whether the disk has room left while pg_dump writes, and stops it when it hasn't.
+  "services/backup/dump.ts": 1,
   "services/backup/schedule.ts": 1,
   "services/collectionSyncRunner.ts": 2,
   "services/consumeService.ts": 1,
