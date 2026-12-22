@@ -349,14 +349,20 @@ below, in the same pull request, with the test that pins it.
   couldn't read is left as it is. No SQL from a backup is run, only its rows are read. Pinned by
   `tests/backupRestore.test.ts`.
 - **A copy of a backup holds nothing up, and is whole or not listed.** Backups are copied to places away from the server
-  (`backup/copies.ts`, an S3 bucket in `s3.ts`) after they're made, beside everything: copying takes neither the place a
+  (`backup/copies.ts`, an S3 bucket in `s3.ts` or a Google Drive in `drive.ts`) after they're made, beside everything: copying takes neither the place a
   backup runs in nor a turn, and only reads the backup folder, holding the backup it's at (`holdBackup`). Its failure is
   the place's, never the backup's. A set's `info.json` goes last and is deleted first, each file is checked against its
   SHA-256 as it's sent, and what a cut-off copy sent is found and used by the next. Small files go in packs, deleted only
   when no backup there names anything in them, and, as in the folder, nothing is deleted while a manifest there can't be
   read. One instance copies to a place at a time (`owner.json`), checked before a backup is listed and before anything
   unnamed is deleted. A restore stops the copying, and keeps the places connected now (`swapDatabase`). Pinned by
-  `tests/backupPlaces.test.ts`.
+  `tests/backupPlaces.test.ts` and `tests/backupDrive.test.ts`.
+- **A backup that isn't kept here is a backup once a place has all of it.** With `keepHere` off (`backup/away.ts`) the files
+  a place lacks are sent straight from storage, each checked against its SHA-256, before the backup is made; it then
+  copies only what changed since, and its set is sent before anything here is dropped. It takes the place a backup runs
+  in and holds the copying off, which would clear files no backup names yet; what a failed one sent stays for the next
+  (`seeding`). A backup here is deleted only when every place that's on has it. Pinned by "backups not kept on the
+  server" in `tests/backupDrive.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
   throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It

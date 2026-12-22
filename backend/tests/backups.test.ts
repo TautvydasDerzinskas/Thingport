@@ -222,7 +222,14 @@ describe("who may use backups", () => {
   });
 
   it("refuses settings that aren't any", async () => {
-    const good = { schedule: "daily", time: "03:00", weekday: 0, time_zone: "Europe/Vilnius", keep: 7 };
+    const good = {
+      schedule: "daily",
+      time: "03:00",
+      weekday: 0,
+      time_zone: "Europe/Vilnius",
+      keep: 7,
+      keep_here: true,
+    };
     const put = (body: object) => request(app).put("/api/admin/backups/settings").set(as(admin)).send(body);
     await put(good).expect(200, good);
     for (const bad of [{ time: "24:00" }, { time_zone: "Mars/Base" }, { keep: 5 }, { weekday: 7 }])

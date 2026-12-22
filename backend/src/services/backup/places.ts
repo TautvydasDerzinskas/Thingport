@@ -4,6 +4,7 @@ import { prisma } from "../../db";
 import { HttpError } from "../../utils/fileUtils";
 import { type LockedKey, newKey, Sealer, unlockKey } from "./crypt";
 import { asBackupError, BackupError, type BackupErrorCode } from "./errors";
+import { type DriveConfig, DrivePlace } from "./drive";
 import { bytes, type Place, PlaceFileMissing, readAll } from "./place";
 import { PlaceStore } from "./placeStore";
 import { type S3Config, S3Place } from "./s3";
@@ -45,11 +46,12 @@ const SMALL = 64 * 1024;
 
 export type PlaceFailure = { code: BackupErrorCode; message: string; at: string };
 
-export type BackupPlace = {
+/** What kind of place it is, and how to get in. */
+export type PlaceTarget =
+  { kind: "s3"; service: (typeof S3_SERVICES)[number]; s3: S3Config } | { kind: "drive"; drive: DriveConfig };
+
+export type BackupPlace = PlaceTarget & {
   id: string;
-  kind: "s3";
-  service: (typeof S3_SERVICES)[number];
-  s3: S3Config;
   /** Off: nothing more is copied there, and what's there stays, to restore or delete. */
   enabled: boolean;
   /** Its place.json, written again should it be lost: without it the password opens nothing. */
@@ -68,6 +70,8 @@ export type BackupPlace = {
   stopped: boolean;
   /** Something may be there that no backup names, from a copy or a deletion cut off. */
   unsettled: boolean;
+  /** Files were sent straight from storage for a backup still to be made (away.ts): they stay for its next try. */
+  seeding?: boolean;
 };
 
 export async function readPlaces(): Promise<BackupPlace[]> {
@@ -93,11 +97,14 @@ export function changePlaces(change: (places: BackupPlace[]) => BackupPlace[]): 
 
 /** Changes one place, if it's still there. */
 export const changePlace = (id: string, change: (place: BackupPlace) => Partial<BackupPlace>): Promise<void> =>
-  changePlaces((places) => places.map((place) => (place.id === id ? { ...place, ...change(place) } : place)));
+  changePlaces((places) =>
+    places.map((place) => (place.id === id ? ({ ...place, ...change(place) } as BackupPlace) : place)),
+  );
 
-export const openPlace = (place: Pick<BackupPlace, "s3">, tries?: number): Place => new S3Place(place.s3, tries);
+export const openPlace = (place: PlaceTarget, tries?: number): Place =>
+  place.kind === "s3" ? new S3Place(place.s3, tries) : new DrivePlace(place.drive, tries);
 
-export const placeStore = (place: Pick<BackupPlace, "s3" | "key">): PlaceStore =>
+export const placeStore = (place: PlaceTarget & Pick<BackupPlace, "key">): PlaceStore =>
   new PlaceStore(openPlace(place), place.key ? new Sealer(Buffer.from(place.key, "base64")) : null);
 
 async function readJson(at: Place, name: string, signal: AbortSignal): Promise<unknown> {
@@ -153,12 +160,10 @@ async function tryOut(at: Place, signal: AbortSignal): Promise<void> {
   }
 }
 
-export type PlaceInput = Pick<BackupPlace, "kind" | "service" | "s3">;
-
-const CONNECT_MS = 60_000;
+export const CONNECT_MS = 60_000;
 
 /** A failure of the place's, as an answer to the admin who's connecting it. */
-function asAnswer(err: unknown): never {
+export function asAnswer(err: unknown): never {
   if (err instanceof HttpError) throw err;
   // Out of time: the one way this is aborted.
   const { name } = err as Error;
@@ -170,7 +175,7 @@ function asAnswer(err: unknown): never {
 /** Tries a place out and adds it. One that holds backups already is taken as it is, with its password; `takeOver` when
  *  another instance still copies there. Returns it with the backups found. */
 export async function connectPlace(
-  input: PlaceInput,
+  input: PlaceTarget,
   { password, takeOver }: { password: string | null; takeOver: boolean },
 ): Promise<BackupPlace> {
   const signal = AbortSignal.timeout(CONNECT_MS);
@@ -225,7 +230,7 @@ export async function connectPlace(
 }
 
 /** Changes how a place is reached: new keys, or an address that moved. It has to be the same place still. */
-export async function reconnectPlace(place: BackupPlace, input: PlaceInput): Promise<void> {
+export async function reconnectPlace(place: BackupPlace, input: PlaceTarget): Promise<void> {
   const signal = AbortSignal.timeout(CONNECT_MS);
   try {
     const at = openPlace(input, 2);

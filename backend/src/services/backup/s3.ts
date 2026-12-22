@@ -3,7 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { load } from "cheerio";
 import { BackupError, type PlaceErrorCode } from "./errors";
-import { type Answer, send, textOf } from "./http";
+import { type Answer, readOn, send, textOf, unreachable } from "./http";
 import { type Place, type PlaceEntry, PlaceFileMissing } from "./place";
 
 // A folder of a bucket, on Amazon S3 or anything that speaks its API: Cloudflare R2, Backblaze B2, MinIO, Garage.
@@ -60,11 +60,6 @@ function refusal(status: number, text: string): BackupError {
           ? "place_full"
           : "place_failed");
   return new BackupError(known, [`HTTP ${status}`, code, said].filter(Boolean).join(": ").slice(0, 500));
-}
-
-function unreachable(err: unknown): BackupError {
-  const { cause, message } = err as Error & { cause?: { code?: string; message?: string } };
-  return new BackupError("place_unreachable", cause?.message || cause?.code || message);
 }
 
 type Asked = {
@@ -210,34 +205,9 @@ export class S3Place implements Place {
     await textOf(await this.ask(name, AbortSignal.timeout(10_000), { method: "DELETE", query: { uploadId } }));
   }
 
-  async *read(name: string, signal: AbortSignal, range?: { start: number; end: number }): AsyncGenerator<Buffer> {
-    if (range && range.end <= range.start) return;
-    let at = range?.start ?? 0;
-    for (let failures = 0; ;) {
-      const whole = !range && at === 0;
-      const headers: Record<string, string> = whole ? {} : { Range: `bytes=${at}-${range ? range.end - 1 : ""}` };
-      const res = await this.ask(name, signal, { headers });
-      if (!whole && res.status !== 206) {
-        res.body.destroy();
-        throw new BackupError("place_failed", "The service can't send part of a file.");
-      }
-      const length = Number(res.headers["content-length"] ?? Number.NaN);
-      let came = 0;
-      try {
-        for await (const chunk of res.body as AsyncIterable<Buffer>) {
-          came += chunk.length;
-          at += chunk.length;
-          failures = 0;
-          yield chunk;
-        }
-        if (!Number.isNaN(length) && came < length) throw new Error("The connection closed early.");
-        return;
-      } catch (err) {
-        signal.throwIfAborted();
-        if (++failures >= this.tries) throw unreachable(err);
-        await wait(s3Limits.waitMs * failures, undefined, { signal });
-      }
-    }
+  read(name: string, signal: AbortSignal, range?: { start: number; end: number }): AsyncGenerator<Buffer> {
+    const ask = (headers: Record<string, string>) => this.ask(name, signal, { headers });
+    return readOn(ask, range, signal, { tries: this.tries, waitMs: s3Limits.waitMs });
   }
 
   async *list(prefix: string, signal: AbortSignal): AsyncGenerator<PlaceEntry> {

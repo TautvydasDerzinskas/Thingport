@@ -81,6 +81,32 @@ export async function findFiles(root: string, signal: AbortSignal, unfiled: read
   return found;
 }
 
+/** How a file is now, with its SHA-256; null when it can't be read, or changed meanwhile. */
+export async function readFileFacts(file: FoundFile, signal: AbortSignal): Promise<BackupFile | null> {
+  const opened = await openStored(sourcePath(file.path), "backup.file").catch(asReadErrorOrNull);
+  if (!opened) return null;
+  try {
+    const hash = crypto.createHash("sha256");
+    const chunk = Buffer.allocUnsafe(Math.min(CHUNK, opened.size + 1));
+    let size = 0;
+    for (;;) {
+      signal.throwIfAborted();
+      const { bytesRead } = await opened.handle.read(chunk, 0, chunk.length, size);
+      if (!bytesRead) break;
+      hash.update(chunk.subarray(0, bytesRead));
+      size += bytesRead;
+    }
+    const after = await opened.handle.stat({ bigint: true });
+    if (size !== opened.size || String(after.mtimeNs) !== opened.mtimeNs || Number(after.size) !== size) return null;
+    const { mtimeNs, ino, ctimeNs } = opened;
+    return { path: file.path, size, sha256: hash.digest("hex"), mtimeNs, dev: String(after.dev), ino, ctimeNs };
+  } catch (err) {
+    return asReadErrorOrNull(err);
+  } finally {
+    await opened.handle.close();
+  }
+}
+
 /** What earlier reads know of files: by path, and by inode for one renamed since, whose bytes are the same. */
 export class KnownFiles {
   private readonly byPath = new Map<string, BackupFile>();
@@ -258,6 +284,13 @@ export async function copyFiles(
 
 /** An error reading one file, which the backup goes on without and says so; one writing to the folder stops it. */
 class ReadError extends Error {}
+
+/** One that can't be read is left for the backup itself, which says so. */
+function asReadErrorOrNull(err: unknown): null {
+  const { code } = err as NodeJS.ErrnoException;
+  if (["EACCES", "EPERM", "EIO", "ENOENT"].includes(code ?? "")) return null;
+  throw err;
+}
 
 function asReadError(err: unknown): never {
   const { code } = err as NodeJS.ErrnoException;

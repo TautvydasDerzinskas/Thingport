@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { clearHere } from "../services/backup/away";
 import { backupChanges, noteBackupChange } from "../services/backup/busy";
 import { createLog } from "../services/auditLog";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../services/backup/archive";
 import { sendBackup } from "../services/backup/download";
 import { restoreProgress } from "../services/backup/gate";
+import { startDetached } from "../modelFiles/lane";
 import { startRestore } from "../services/backup/restore";
 import { backupFolder, backupProgress, cancelBackup, deleteBackup, startBackup } from "../services/backup/runs";
 import { changeBackupSettings } from "../services/backup/schedule";
@@ -59,6 +61,7 @@ const settingsOut = (settings: Awaited<ReturnType<typeof readBackupSettings>>) =
   weekday: settings.weekday,
   time_zone: settings.timeZone,
   keep: settings.keep,
+  keep_here: settings.keepHere,
 });
 
 function progressOut() {
@@ -142,13 +145,17 @@ const settingsSchema = z.object({
   weekday: z.number().int().min(0).max(6),
   time_zone: z.string().max(64).refine(isTimeZone, "Not a time zone"),
   keep: z.number().refine((value) => (BACKUP_KEEP_OPTIONS as readonly number[]).includes(value)),
+  keep_here: z.boolean().default(true),
 });
 
 router.put(
   "/settings",
   asyncHandler(async (req, res) => {
-    const { time_zone: timeZone, ...rest } = parseBody(settingsSchema, req.body);
-    const settings = { ...rest, timeZone };
+    const { time_zone: timeZone, keep_here: keepHere, ...rest } = parseBody(settingsSchema, req.body);
+    if (!keepHere && !(await readPlaces()).some((place) => place.enabled)) {
+      throw new HttpError(400, "Backups have to be kept somewhere.", "nowhere");
+    }
+    const settings = { ...rest, timeZone, keepHere };
     await changeBackupSettings(settings);
     noteBackupChange();
     void createLog({
@@ -156,6 +163,7 @@ router.put(
       action: "backup_settings_changed",
       details: { schedule: settings.schedule, keep: settings.keep },
     });
+    startDetached("clear backups kept here", clearHere);
     res.json(settingsOut(settings));
   }),
 );

@@ -2,13 +2,18 @@ import { Router } from "express";
 import { z } from "zod";
 import { createLog } from "../services/auditLog";
 import { noteBackupChange } from "../services/backup/busy";
+import { type DriveConfig, emailOf, openFolder } from "../services/backup/drive";
+import { beginSignIn, type DriveSignIn, endSignIn } from "../services/backup/driveSignIn";
+import { keepHereWithoutPlaces } from "../services/backup/settings";
 import { copyNow, pauseCopies } from "../services/backup/copies";
 import {
   type BackupPlace,
   changePlace,
   connectPlace,
   forgetPlace,
-  type PlaceInput,
+  asAnswer,
+  CONNECT_MS,
+  type PlaceTarget,
   readPlaces,
   reconnectPlace,
   S3_SERVICES,
@@ -25,12 +30,21 @@ const router = Router();
 export const placeOut = (place: BackupPlace) => ({
   id: place.id,
   kind: place.kind,
-  service: place.service,
-  address: place.s3.endpoint,
-  region: place.s3.region,
-  bucket: place.s3.bucket,
-  folder: place.s3.folder,
-  access_key: place.s3.accessKey,
+  ...(place.kind === "s3"
+    ? {
+        service: place.service,
+        address: place.s3.endpoint,
+        region: place.s3.region,
+        bucket: place.s3.bucket,
+        folder: place.s3.folder,
+        access_key: place.s3.accessKey,
+      }
+    : {
+        folder: place.drive.folder,
+        folder_id: place.drive.folderId,
+        email: place.drive.email,
+        client_id: place.drive.clientId,
+      }),
   encrypted: place.key !== null,
   enabled: place.enabled,
   backups: place.backups.length,
@@ -84,7 +98,7 @@ export function s3Address(given: Pick<z.infer<typeof s3Fields>, "service" | "add
   return { endpoint, region: given.region || named || "us-east-1" };
 }
 
-function inputOf(fields: z.infer<typeof s3Fields>, secretKey: string): PlaceInput {
+function inputOf(fields: z.infer<typeof s3Fields>, secretKey: string): PlaceTarget {
   const { kind, service, bucket, folder, access_key: accessKey } = fields;
   return { kind, service, s3: { ...s3Address(fields), bucket, folder, accessKey, secretKey } };
 }
@@ -95,7 +109,66 @@ async function find(id: string): Promise<BackupPlace> {
   return place;
 }
 
-const nameOf = (place: Pick<BackupPlace, "s3">) => ({ bucket: place.s3.bucket, address: place.s3.endpoint });
+const nameOf = (place: PlaceTarget) =>
+  place.kind === "s3"
+    ? { bucket: place.s3.bucket, address: place.s3.endpoint }
+    : { drive: place.drive.email ?? "Google Drive", folder: place.drive.folder };
+
+/** Google Drive: `address` is the one the sign-in ended at (driveSignIn.ts). */
+const driveFields = z.object({
+  kind: z.literal("drive"),
+  sign_in: z.string().uuid(),
+  address: z.string().trim().min(1).max(4000),
+  folder: z.string().trim().min(1).max(100).default("Thingport backups"),
+});
+
+/** Ends the sign-in, and finds the folder in the Drive it's for; a place there is (`saved`) keeps its own. */
+async function driveOf(body: unknown, saved?: DriveConfig): Promise<PlaceTarget> {
+  const fields = parseBody(driveFields, body);
+  const signal = AbortSignal.timeout(CONNECT_MS);
+  try {
+    const signIn = await endSignIn(fields.sign_in, fields.address, signal);
+    const drive = saved
+      ? { ...saved, ...signIn, email: await emailOf(signIn, signal) }
+      : await openFolder(signIn, fields.folder, signal);
+    return { kind: "drive", drive };
+  } catch (err) {
+    return asAnswer(err);
+  }
+}
+
+/** With nowhere else to go backups stay on this server, and go on doing so when a place is added later. */
+async function settleKeepHere(): Promise<void> {
+  if (!(await readPlaces()).some((place) => place.enabled)) await keepHereWithoutPlaces();
+}
+
+const isDrive = (body: unknown) => (body as { kind?: unknown } | undefined)?.kind === "drive";
+
+/** Begins a sign-in to Google with the client given, or the one `place` has. Its secret isn't sent back. */
+router.post(
+  "/drive/sign-in",
+  asyncHandler(async (req, res) => {
+    const text = z.string().trim().max(500);
+    const {
+      client_id: clientId,
+      client_secret: clientSecret,
+      place: id,
+    } = parseBody(
+      z.object({ client_id: text.default(""), client_secret: text.default(""), place: z.string().max(100).optional() }),
+      req.body,
+    );
+    if (clientId) {
+      if (!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(clientId) || !clientSecret) {
+        throw new HttpError(400, "Not a Google client's ID and secret.", "drive_project");
+      }
+      return void res.json(beginSignIn({ clientId, clientSecret }));
+    }
+    const place = await find(id ?? "");
+    if (place.kind !== "drive") throw new HttpError(400, "Not a Google Drive.");
+    const saved: DriveSignIn = place.drive;
+    res.json(beginSignIn({ clientId: saved.clientId, clientSecret: saved.clientSecret }));
+  }),
+);
 
 router.post(
   "/",
@@ -107,8 +180,13 @@ router.post(
       }),
       req.body,
     );
-    const fields = parseBody(s3Fields.extend({ secret_key: z.string().trim().min(1).max(500) }), req.body);
-    const place = await connectPlace(inputOf(fields, fields.secret_key), { password, takeOver });
+    let target: PlaceTarget;
+    if (isDrive(req.body)) target = await driveOf(req.body);
+    else {
+      const fields = parseBody(s3Fields.extend({ secret_key: z.string().trim().min(1).max(500) }), req.body);
+      target = inputOf(fields, fields.secret_key);
+    }
+    const place = await connectPlace(target, { password, takeOver });
     noteBackupChange();
     void createLog({ userId: req.userId!, action: "backup_place_added", details: nameOf(place) });
     await copyNow(place.id);
@@ -120,8 +198,13 @@ router.put(
   "/:id",
   asyncHandler(async (req, res) => {
     const place = await find(req.params.id);
-    const fields = parseBody(s3Fields, req.body);
-    const input = inputOf(fields, fields.secret_key || place.s3.secretKey);
+    if (isDrive(req.body) !== (place.kind === "drive")) throw new HttpError(400, "Another kind of place.");
+    let input: PlaceTarget;
+    if (place.kind === "drive") input = await driveOf(req.body, place.drive);
+    else {
+      const fields = parseBody(s3Fields, req.body);
+      input = inputOf(fields, fields.secret_key || place.s3.secretKey);
+    }
     const resume = await pauseCopies();
     try {
       await reconnectPlace(place, input);
@@ -144,6 +227,7 @@ router.put(
       const resume = await pauseCopies();
       try {
         await changePlace(place.id, () => ({ enabled, stopped: false, error: enabled ? place.error : null }));
+        await settleKeepHere();
       } finally {
         resume();
       }
@@ -174,6 +258,7 @@ router.delete(
     const resume = await pauseCopies();
     try {
       await forgetPlace(place);
+      await settleKeepHere();
     } finally {
       resume();
     }

@@ -1,6 +1,7 @@
 import { createLogger } from "../../logger";
 import { startDetached } from "../../modelFiles/lane";
 import { migrationBusy } from "../migrate/busy";
+import { clearHere } from "./away";
 import { backupBusy } from "./busy";
 import { startCopies } from "./copies";
 import { startBackup } from "./runs";
@@ -70,6 +71,8 @@ export function startBackupScheduler(): void {
       // Ones a stop cut off, or that failed a while ago.
       startCopies();
       try {
+        // Copied to every place by now.
+        await clearHere();
         await backupTick();
       } catch (err) {
         log.warn("couldn't check whether a backup is due", { error: err });

@@ -9,6 +9,7 @@ import { createLog } from "../auditLog";
 import { migrationBusy } from "../migrate/busy";
 import { createNotification } from "../notificationService";
 import { getBackendVersion } from "../versionService";
+import { awayPlaces, AwayRun, clearHere } from "./away";
 import { beginBackup, isHeld, stopBackup } from "./busy";
 import { copyNow, leaveCopy, removeFromPlaces, startCopies } from "./copies";
 import { dumpDatabase } from "./dump";
@@ -36,7 +37,8 @@ const LAST_PASS_BYTES = 32 * 1024 * 1024;
 const MAX_PASSES = 5;
 const PAUSE_MS = 60_000;
 
-export type BackupStep = "looking" | "files" | "database";
+/** "sending" only for a backup that isn't kept here (away.ts). */
+export type BackupStep = "looking" | "sending" | "files" | "database";
 export type BackupProgress = {
   step: BackupStep;
   files: number;
@@ -79,12 +81,22 @@ export async function backupFolder(): Promise<BackupFolder> {
   };
 }
 
-async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: AbortSignal): Promise<BackupInfo> {
+const onSending = (bytes: number, totalBytes: number): void => {
+  progress = { step: "sending", files: 0, totalFiles: 0, bytes, totalBytes };
+};
+
+async function make(
+  store: BackupStore,
+  trigger: BackupInfo["trigger"],
+  signal: AbortSignal,
+  away: AwayRun | null,
+): Promise<BackupInfo> {
   await store.prepare();
-  const objects = await store.objects();
+  const objects = away?.objects ?? new Map<string, number>();
+  for (const [sha256, size] of await store.objects()) objects.set(sha256, size);
   const last = (await store.list())[0];
   const before = last ? await store.manifest(last.id) : null;
-  const known = new KnownFiles(before?.files ?? [], objects);
+  const known = away?.known ?? new KnownFiles(before?.files ?? [], objects);
   let found = await findFiles(store.root, signal, await unfiledRuns());
 
   // The database's dump is written whole each time: about as big as the last one.
@@ -159,7 +171,7 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
       models,
       files: pass.files.length,
       bytes: pass.files.reduce((sum, file) => sum + file.size, database.size),
-      addedBytes: added + database.size,
+      addedBytes: added + (away?.addedBytes ?? 0) + database.size,
       unreadable: pass.unreadable.length,
     },
     database,
@@ -167,7 +179,8 @@ async function make(store: BackupStore, trigger: BackupInfo["trigger"], signal: 
     unreadable: pass.unreadable,
   };
   signal.throwIfAborted();
-  await store.finish(manifest);
+  if (away) await away.finish(manifest, store, path.join(partial, "database.dump"));
+  else await store.finish(manifest);
   return manifest.info;
 }
 
@@ -216,11 +229,15 @@ export function startBackup(
       await first();
       const store = await openStore();
       const started = Date.now();
+      const places = await awayPlaces();
+      let away: AwayRun | null = null;
       try {
-        info = await make(store, adminId ? "manual" : "auto", place.signal);
+        if (places.length) away = await AwayRun.start(places, store.root, place.signal, onSending);
+        info = await make(store, adminId ? "manual" : "auto", place.signal, away);
       } finally {
-        // Its partial folder, and on a failure what it copied, which no backup names.
-        if (!info) await store.prepare().catch(() => undefined);
+        away?.end();
+        // Its partial folder, and on a failure what it copied, which no backup names. All of one sent away, too.
+        if (!info || away) await store.prepare().catch(() => undefined);
         else if (!adminId) await prune(store, (await readBackupSettings()).keep);
         await store.collect().catch((err: unknown) => log.warn("couldn't clear unused files", { error: err }));
       }
@@ -244,6 +261,7 @@ export function startBackup(
     } finally {
       progress = null;
       place.done();
+      if (info) await clearHere().catch((err: unknown) => log.warn("couldn't clear backups kept here", { error: err }));
       settle(info);
     }
   });
