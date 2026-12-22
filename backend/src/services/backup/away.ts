@@ -160,19 +160,37 @@ export class AwayRun {
   }
 }
 
-const LOOK_MS = 60_000;
+const LOOK_MS = 5 * 60_000;
 
-/** The ids of the backups in a place, asked now: one deleted there by hand is still in what's remembered of it, so
- *  that's put right too, and it's copied again. */
-async function idsThere(place: BackupPlace): Promise<Set<string>> {
-  const found = await placeStore(place).list(place.backups, AbortSignal.timeout(LOOK_MS));
-  const ids = new Set(found.map(({ id }) => id));
-  const lost = new Set(place.backups.map(({ id }) => id).filter((id) => !ids.has(id)));
+/** Backups a place lists without all their files, as `place/backup`: they stay here, and aren't looked at every minute. */
+const partial = new Set<string>();
+
+/** Which of `ids` a place has whole, asked now, as someone may have deleted files there by hand. One that's gone is
+ *  forgotten, so it's copied again. */
+async function wholeThere(place: BackupPlace, ids: readonly string[]): Promise<Set<string>> {
+  const signal = AbortSignal.timeout(LOOK_MS);
+  const store = placeStore(place);
+  const listed = new Set((await store.list(place.backups, signal)).map(({ id }) => id));
+  const lost = new Set(place.backups.map(({ id }) => id).filter((id) => !listed.has(id)));
   if (lost.size) {
     await changePlace(place.id, ({ backups }) => ({ backups: backups.filter(({ id }) => !lost.has(id)) }));
   }
-  return ids;
+  const whole = new Set<string>();
+  const index = await store.index(signal);
+  for (const id of ids) {
+    if (!listed.has(id)) continue;
+    const manifest = await store.manifest(id, signal);
+    if (manifest?.files.every((file) => store.has(index, file)) && (await store.hasDump(manifest, signal))) {
+      whole.add(id);
+      continue;
+    }
+    partial.add(`${place.id}/${id}`);
+    log.warn("a backup in a place lacks files, so it's kept here", { id, place: place.id });
+  }
+  return whole;
 }
+
+const placeIds = (places: readonly BackupPlace[]) => places.map(({ id }) => id).join();
 
 /** Deletes the backups here that every place they go to has, once none is to stay here. Throws, deleting none, when a
  *  place can't be asked. */
@@ -180,15 +198,21 @@ export async function clearHere(): Promise<void> {
   const places = await awayPlaces();
   if (!places.length) return;
   const store = new BackupStore((await backupRoot()).path);
-  const everywhere = (id: string) => places.every(({ backups }) => backups.some((backup) => backup.id === id));
-  if (!(await store.list()).some(({ id }) => everywhere(id) && !isHeld(id))) return;
+  const ids = (await store.list())
+    .map(({ id }) => id)
+    .filter((id) =>
+      places.every((place) => !partial.has(`${place.id}/${id}`) && place.backups.some((backup) => backup.id === id)),
+    )
+    .filter((id) => !isHeld(id));
+  if (!ids.length) return;
   const there: Set<string>[] = [];
-  for (const place of places) there.push(await idsThere(place));
-  const isThere = (id: string) => there.every((ids) => ids.has(id));
+  for (const place of places) there.push(await wholeThere(place, ids));
   const slot = beginBackup();
   if (!slot) return;
   try {
-    for (const { id } of await store.list()) if (isThere(id) && !isHeld(id)) await store.remove(id);
+    // Changed while they were asked: the next look goes by the ones there are now.
+    if (placeIds(await awayPlaces()) !== placeIds(places)) return;
+    for (const id of ids) if (there.every((whole) => whole.has(id)) && !isHeld(id)) await store.remove(id);
     await store.collect();
   } finally {
     slot.done();

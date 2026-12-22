@@ -354,6 +354,23 @@ describe.skipIf(!hasPgTools)("backups not kept on the server", () => {
     expect([infos().length, here("sets")]).toEqual([1, 0]);
   }, 60_000);
 
+  it.each(["/database.dump", "objects/"])(
+    "stay here when their %s was deleted from the Drive",
+    async (lost) => {
+      write("big.stl", crypto.randomBytes(5 * MB));
+      await connect();
+      await backUp();
+      for (const [id, { name }] of drive.files) if (name.includes(lost)) drive.files.delete(id);
+      await saveSettings({ keep_here: false }).expect(200);
+      await settleDetached();
+      expect([infos().length, here("sets") > 0, here("objects")]).toEqual([1, true, 1]);
+      drive.asked.length = 0;
+      await clearHere();
+      expect(drive.asked).toEqual([]);
+    },
+    60_000,
+  );
+
   it("needs no room for the library here", async () => {
     write("big.stl", crypto.randomBytes(5 * MB));
     await connect();

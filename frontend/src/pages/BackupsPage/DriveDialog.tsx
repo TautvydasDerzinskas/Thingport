@@ -453,7 +453,7 @@ export default function DriveDialog({ place, onSaved, onClose, onBack, onUnautho
             {t(k("places.guide"))}
           </Link>
           <Button onClick={back} disabled={saving}>
-            {t(place ? "common:cancel" : "common:back")}
+            {t(place && step === first ? "common:cancel" : "common:back")}
           </Button>
           <Button
             type="submit"
