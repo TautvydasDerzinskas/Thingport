@@ -27,7 +27,42 @@ export type Backup = {
   added_bytes: number;
   /** Files that couldn't be read, which it's without. */
   unreadable: number;
+  /** In the backup folder; else only in a place it was copied to. */
+  on_server: boolean;
+  /** The places that have it, by id. */
+  places: string[];
 };
+
+export type PlaceService = "aws" | "r2" | "b2" | "other";
+
+/** What reaching a place takes. */
+export type PlaceFields = {
+  kind: "s3";
+  service: PlaceService;
+  /** Its address without the bucket; Amazon's goes by the region. */
+  address: string;
+  region: string;
+  bucket: string;
+  folder: string;
+  access_key: string;
+  /** Never sent back by the server; empty keeps the one it has. */
+  secret_key: string;
+};
+
+/** A place every backup is copied to. */
+export type BackupPlace = Omit<PlaceFields, "secret_key"> & {
+  id: string;
+  encrypted: boolean;
+  /** Off: nothing more is copied there, and what's there stays. */
+  enabled: boolean;
+  /** How many backups it has. */
+  backups: number;
+  error: { code: string; message: string; at: string } | null;
+  /** The copying was stopped, until the next backup. */
+  stopped: boolean;
+};
+
+export type CopyProgress = { place: string; backup: string; bytes: number; total_bytes: number };
 
 export type BackupProgress = {
   step: "looking" | "files" | "database";
@@ -54,6 +89,11 @@ export type BackupOverview = {
     used_bytes: number;
   };
   running: BackupProgress | null;
+  /** A backup being copied to a place. */
+  copying: CopyProgress | null;
+  /** The copying is at work, also before it knows what there is to send. */
+  copies_active: boolean;
+  places: BackupPlace[];
   restoring: RestoreProgress | null;
   /** Another number each time a backup, or a deletion of one, has ended, or the settings changed. */
   changes: number;
@@ -98,12 +138,23 @@ const send = <T>(path: string, method: string, body?: unknown, signal?: AbortSig
 export const backupsApi = {
   overview: () => send<BackupOverview>("", "GET"),
   progress: () =>
-    send<{ running: BackupProgress | null; restoring: RestoreProgress | null; changes: number }>("/progress", "GET"),
+    send<Pick<BackupOverview, "running" | "copying" | "copies_active" | "restoring" | "changes">>("/progress", "GET"),
   /** How many models there are, and about how big a whole backup would be. */
   library: () => send<{ models: number; bytes: number }>("/library", "GET"),
   start: () => send<{ running: BackupProgress | null }>("", "POST"),
   cancel: () => send<void>("/cancel", "POST"),
   saveSettings: (settings: BackupSettings) => send<BackupSettings>("/settings", "PUT", settings),
+  addPlace: (place: PlaceFields & { password: string | null; take_over: boolean }) =>
+    send<BackupPlace>("/places", "POST", place),
+  changePlace: (id: string, place: PlaceFields) => send<BackupPlace>(`/places/${encodeURIComponent(id)}`, "PUT", place),
+  switchPlace: (id: string, enabled: boolean) =>
+    send<BackupPlace>(`/places/${encodeURIComponent(id)}/enabled`, "PUT", { enabled }),
+  /** Forgets a place; its backups stay there. */
+  removePlace: (id: string) => send<void>(`/places/${encodeURIComponent(id)}`, "DELETE"),
+  /** Copies what's missing there now; `takeOver` also when another instance copies there by now. */
+  copyNow: (id: string, takeOver = false) =>
+    send<void>(`/places/${encodeURIComponent(id)}/copy`, "POST", { take_over: takeOver }),
+  cancelCopy: () => send<void>("/copying/cancel", "POST"),
   restore: (id: string, options: { safety: boolean }) =>
     send<{ restoring: RestoreProgress }>(`/${encodeURIComponent(id)}/restore`, "POST", options),
   remove: (id: string) => send<void>(`/${encodeURIComponent(id)}`, "DELETE"),

@@ -560,6 +560,7 @@
         "backupIncomplete_other": "备份完成：{{count}} 个文件无法读取，未包含在内",
         "restoreFailed": "恢复失败，未做任何更改",
         "backupFailed": "备份失败",
+        "backupCopyFailed": "有备份未能复制到其他位置",
         "migrateDone_other": "迁移完成：迁入了 {{count}} 个模型",
         "published": "已在 {{site}} 发布：{{title}}",
         "publishDrafted": "{{title}} 的草稿已在 {{site}}",
@@ -2312,6 +2313,9 @@
           "backup_uploaded": "找回了备份文件",
           "backup_restored": "恢复了备份",
           "backup_settings_changed": "更改了备份设置",
+          "backup_place_added": "添加了备份位置",
+          "backup_place_changed": "更改了备份位置",
+          "backup_place_removed": "断开了备份位置",
           "migration_export_read": "被另一个实例复制",
           "achievement_settings_changed": "更改成就设置",
           "storage_cleanup_started": "开始释放空间",
@@ -3089,7 +3093,8 @@
           "weeklyAt": "每周：{{day}} {{time}}",
           "keeps": "保留 {{number}} 个",
           "settings": "设置",
-          "setUp": "开始设置"
+          "setUp": "开始设置",
+          "textPlaces": "将新增和更改的模型复制到您选择的每个位置。"
         },
         "settings": {
           "schedule": "计划",
@@ -3101,13 +3106,13 @@
           "time": "时间",
           "keep": "保留的备份数",
           "keepHelp": "较旧的自动备份会被删除。您手动创建的备份会一直保留，直到您删除。",
-          "folder": "文件夹",
           "folderHelp": "备份包含账户和模型网站的登录信息，请妥善保管。",
           "free": "剩余 {{size}}。"
         },
         "sameDisk": {
           "text": "备份与模型库在同一块磁盘上，磁盘损坏时两者都会丢失。",
-          "action": "使用其他磁盘"
+          "action": "使用其他磁盘",
+          "add": "添加其他位置"
         },
         "running": {
           "looking": "正在查找新增和更改的文件…",
@@ -3131,7 +3136,8 @@
           "delete": "删除",
           "deleteTitle": "删除此备份？",
           "deleteConfirm": "您的模型库和其他备份不受影响。",
-          "restore": "恢复"
+          "restore": "恢复",
+          "deleteEverywhere": "它也会从已复制到的所有位置删除。您的模型库和其他备份不受影响。"
         },
         "errors": {
           "no_database": "数据库尚未设置。",
@@ -3151,7 +3157,21 @@
           "restore_failed": "无法恢复数据库，因此未做任何更改。原因请查看服务器日志。",
           "safety_failed": "无法先备份当前模型库，因此未做任何更改。",
           "storage_unreadable": "存储文件夹的一部分无法读取，因此未做任何更改。具体位置请查看服务器日志。",
-          "upload_gone": "上传已中断，请重新选择文件。"
+          "upload_gone": "上传已中断，请重新选择文件。",
+          "place_unreachable": "无法访问。请检查地址以及服务是否在线。",
+          "place_denied": "密钥被拒绝。请检查密钥，并确认其具有读取、写入、列出和删除权限。",
+          "place_no_bucket": "没有此名称的存储桶。",
+          "place_region": "该存储桶位于其他区域。",
+          "place_clock": "此服务器的时钟不准确，因此服务拒绝了请求。",
+          "place_full": "该位置空间已满。",
+          "place_failed": "服务返回错误，详情请查看服务器日志。",
+          "place_changed": "此文件夹不是之前连接的那个。",
+          "place_already": "此文件夹已连接。",
+          "place_taken": "另一个 Thingport 实例正在将备份复制到此文件夹。如果在此使用，它将停止复制。",
+          "place_password_needed": "其中的备份已加密，请输入密码。",
+          "place_password": "这不是其中备份的密码。",
+          "place_not_encrypted": "其中的备份未加密。请关闭加密或选择其他文件夹。",
+          "place_address": "这不是有效的地址。"
         },
         "restore": {
           "title": "恢复全部内容？",
@@ -3177,6 +3197,55 @@
           "database": "正在准备账户和设置",
           "restarting": "正在就位",
           "bytes": "{{done}} / {{total}}"
+        },
+        "copying": {
+          "title": "正在复制到 {{place}}",
+          "safe": "备份已安全保存在此服务器上。",
+          "stop": "停止",
+          "stopped": "已停止复制，将在下次备份时继续。",
+          "again": "重试",
+          "failed": "备份未能复制到 {{place}}。"
+        },
+        "places": {
+          "title": "保存到",
+          "help": "每个备份都会复制到已开启的位置，包括您手动创建的备份。关闭某个位置后，其中的备份仍会保留。",
+          "server": "此服务器",
+          "bucket": "S3 存储桶",
+          "in": "位于：{{places}}",
+          "add": "添加位置",
+          "actions": "位置操作",
+          "copyNow": "立即复制",
+          "change": "更改",
+          "disconnect": "断开连接",
+          "disconnectTitle": "断开 {{place}}？",
+          "disconnectConfirm": "其中的备份会保留。重新连接后即可查看和恢复。",
+          "disconnectEncrypted": "其中的备份会保留。要查看和恢复，请使用其密码重新连接。",
+          "encrypted": "已加密",
+          "addTitle": "添加 S3 存储桶",
+          "changeTitle": "更改 S3 存储桶",
+          "service": "服务",
+          "other": "其他",
+          "address": "地址",
+          "bucketName": "存储桶名称",
+          "region": "区域",
+          "regionHelp": "仅当您的服务器使用其他区域时填写。",
+          "folder": "文件夹",
+          "access_key": "访问密钥",
+          "secret_key": "私有密钥",
+          "unchanged": "未更改",
+          "encrypt": "使用密码加密",
+          "encryptHelp": "只有知道密码的人才能打开这些副本。",
+          "encryptWarning": "没有密码，任何人都无法恢复，包括您自己。",
+          "password": "密码",
+          "passwordHelp": "至少 8 个字符。请勿只保存在此服务器上。",
+          "show": "显示密码",
+          "hide": "隐藏密码",
+          "guide": "设置指南",
+          "connect": "测试并连接",
+          "testSave": "测试并保存",
+          "takeOver": "在此使用",
+          "connected": "已连接。今后备份会复制到 {{place}}。",
+          "connectedFound_other": "已连接，在其中找到 {{count}} 个备份"
         }
       },
       "migrate": {

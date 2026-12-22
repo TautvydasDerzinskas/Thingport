@@ -114,6 +114,9 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   // Everything goes back to the backup's moment.
   backup_restored: "error",
   backup_settings_changed: "warning",
+  backup_place_added: "warning",
+  backup_place_changed: "warning",
+  backup_place_removed: "warning",
   migration_prepared: "default",
   migration_started: "warning",
   migration_export_created: "warning",

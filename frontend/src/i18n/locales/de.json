@@ -580,6 +580,7 @@
         "backupIncomplete_other": "Backup fertig: {{count}} Dateien waren nicht lesbar und fehlen darin",
         "restoreFailed": "Eine Wiederherstellung ist fehlgeschlagen. Nichts wurde geändert",
         "backupFailed": "Ein Backup ist fehlgeschlagen",
+        "backupCopyFailed": "Ein Backup konnte nicht an einen anderen Ort kopiert werden",
         "migrateDone_one": "Migration abgeschlossen: {{count}} Modell wurde übernommen",
         "migrateDone_other": "Migration abgeschlossen: {{count}} Modelle wurden übernommen",
         "published": "Auf {{site}} veröffentlicht: {{title}}",
@@ -2412,6 +2413,9 @@
           "backup_uploaded": "Backup-Datei zurückgeholt",
           "backup_restored": "Backup wiederhergestellt",
           "backup_settings_changed": "Backup-Einstellungen geändert",
+          "backup_place_added": "Ort für Backups hinzugefügt",
+          "backup_place_changed": "Ort für Backups geändert",
+          "backup_place_removed": "Ort für Backups getrennt",
           "migration_export_read": "Von einer anderen Instanz kopiert",
           "achievement_settings_changed": "Erfolge geändert",
           "storage_cleanup_started": "Speicherfreigabe gestartet",
@@ -3214,7 +3218,8 @@
           "weeklyAt": "Wöchentlich: {{day}}, {{time}}",
           "keeps": "Behält {{number}}",
           "settings": "Einstellungen",
-          "setUp": "Einrichten"
+          "setUp": "Einrichten",
+          "textPlaces": "Kopiert neue und geänderte Modelle an alle Orte, die du auswählst."
         },
         "settings": {
           "schedule": "Zeitplan",
@@ -3226,13 +3231,13 @@
           "time": "Uhrzeit",
           "keep": "Backups behalten",
           "keepHelp": "Ältere automatische Backups werden gelöscht. Selbst erstellte bleiben, bis du sie löschst.",
-          "folder": "Ordner",
           "folderHelp": "Backups enthalten Konten und Anmeldungen bei Modellseiten. Halte sie also privat.",
           "free": "{{size}} frei."
         },
         "sameDisk": {
           "text": "Die Backups liegen auf derselben Festplatte wie deine Bibliothek. Fällt sie aus, ist beides weg.",
-          "action": "Andere Festplatte nutzen"
+          "action": "Andere Festplatte nutzen",
+          "add": "Weiteren Ort hinzufügen"
         },
         "running": {
           "looking": "Neue und geänderte Dateien werden gesucht…",
@@ -3258,7 +3263,8 @@
           "delete": "Löschen",
           "deleteTitle": "Dieses Backup löschen?",
           "deleteConfirm": "Deine Bibliothek und die anderen Backups bleiben unverändert.",
-          "restore": "Wiederherstellen"
+          "restore": "Wiederherstellen",
+          "deleteEverywhere": "Es wird auch an allen Orten gelöscht, an die es kopiert wurde. Deine Bibliothek und die anderen Backups bleiben unverändert."
         },
         "errors": {
           "no_database": "Die Datenbank ist noch nicht eingerichtet.",
@@ -3278,7 +3284,21 @@
           "restore_failed": "Die Datenbank konnte nicht wiederhergestellt werden, daher wurde nichts geändert. Den Grund nennt das Serverprotokoll.",
           "safety_failed": "Die aktuelle Bibliothek konnte vorher nicht gesichert werden, daher wurde nichts geändert.",
           "storage_unreadable": "Ein Teil des Speicherordners kann nicht gelesen werden, daher wurde nichts geändert. Welcher, steht im Protokoll des Servers.",
-          "upload_gone": "Der Upload wurde unterbrochen. Wähle die Datei noch einmal."
+          "upload_gone": "Der Upload wurde unterbrochen. Wähle die Datei noch einmal.",
+          "place_unreachable": "Nicht erreichbar. Prüfe die Adresse und ob der Dienst online ist.",
+          "place_denied": "Die Schlüssel wurden abgelehnt. Prüfe sie und ob sie lesen, schreiben, auflisten und löschen dürfen.",
+          "place_no_bucket": "Es gibt keinen Bucket mit diesem Namen.",
+          "place_region": "Der Bucket liegt in einer anderen Region.",
+          "place_clock": "Die Uhr dieses Servers geht falsch, deshalb lehnt der Dienst ihn ab.",
+          "place_full": "Dort ist kein Platz mehr.",
+          "place_failed": "Der Dienst hat einen Fehler gemeldet. Welcher es war, steht im Serverprotokoll.",
+          "place_changed": "Das ist nicht der Ordner, der verbunden wurde.",
+          "place_already": "Dieser Ordner ist bereits verbunden.",
+          "place_taken": "Eine andere Thingport-Instanz kopiert ihre Backups in diesen Ordner. Wenn du ihn hier verwendest, hört sie damit auf.",
+          "place_password_needed": "Die Backups dort sind verschlüsselt. Gib ihr Passwort ein.",
+          "place_password": "Das ist nicht das Passwort der Backups dort.",
+          "place_not_encrypted": "Die Backups dort sind nicht verschlüsselt. Schalte die Verschlüsselung aus oder wähle einen anderen Ordner.",
+          "place_address": "Das ist keine Adresse."
         },
         "restore": {
           "title": "Alles wiederherstellen?",
@@ -3304,6 +3324,56 @@
           "database": "Konten und Einstellungen werden vorbereitet",
           "restarting": "Alles kommt an seinen Platz",
           "bytes": "{{done}} von {{total}}"
+        },
+        "copying": {
+          "title": "Wird nach {{place}} kopiert",
+          "safe": "Das Backup ist auf diesem Server bereits sicher.",
+          "stop": "Stoppen",
+          "stopped": "Kopieren gestoppt. Es geht mit dem nächsten Backup weiter.",
+          "again": "Erneut versuchen",
+          "failed": "Backups werden nicht nach {{place}} kopiert."
+        },
+        "places": {
+          "title": "Speichern in",
+          "help": "Jedes Backup wird an alle eingeschalteten Orte kopiert, auch selbst erstellte. Schaltest du einen aus, bleiben seine Backups dort.",
+          "server": "Dieser Server",
+          "bucket": "S3-Bucket",
+          "in": "Vorhanden in: {{places}}",
+          "add": "Ort hinzufügen",
+          "actions": "Aktionen für den Ort",
+          "copyNow": "Jetzt kopieren",
+          "change": "Ändern",
+          "disconnect": "Trennen",
+          "disconnectTitle": "{{place}} trennen?",
+          "disconnectConfirm": "Die Backups bleiben dort. Verbinde den Ort erneut, um sie zu sehen und wiederherzustellen.",
+          "disconnectEncrypted": "Die Backups bleiben dort. Um sie zu sehen und wiederherzustellen, verbinde den Ort erneut mit seinem Passwort.",
+          "encrypted": "Verschlüsselt",
+          "addTitle": "S3-Bucket hinzufügen",
+          "changeTitle": "S3-Bucket ändern",
+          "service": "Dienst",
+          "other": "Anderer",
+          "address": "Adresse",
+          "bucketName": "Bucket",
+          "region": "Region",
+          "regionHelp": "Nur, wenn dein Server eine andere verwendet.",
+          "folder": "Ordner",
+          "access_key": "Zugriffsschlüssel",
+          "secret_key": "Geheimer Schlüssel",
+          "unchanged": "Unverändert",
+          "encrypt": "Mit einem Passwort verschlüsseln",
+          "encryptHelp": "Nur wer das Passwort kennt, kann die Kopien öffnen.",
+          "encryptWarning": "Ohne das Passwort kann sie niemand wiederherstellen, auch du nicht.",
+          "password": "Passwort",
+          "passwordHelp": "Mindestens 8 Zeichen. Bewahre es nicht auf diesem Server auf.",
+          "show": "Passwort anzeigen",
+          "hide": "Passwort verbergen",
+          "guide": "Anleitung",
+          "connect": "Testen und verbinden",
+          "testSave": "Testen und speichern",
+          "takeOver": "Hier verwenden",
+          "connected": "Verbunden. Backups werden ab jetzt nach {{place}} kopiert.",
+          "connectedFound_one": "Verbunden. {{count}} Backup dort gefunden",
+          "connectedFound_other": "Verbunden. {{count}} Backups dort gefunden"
         }
       },
       "migrate": {

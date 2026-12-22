@@ -1,0 +1,172 @@
+import React from "react";
+import { useTranslation } from "react-i18next";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Divider from "@mui/material/Divider";
+import IconButton from "@mui/material/IconButton";
+import Link from "@mui/material/Link";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
+import Stack from "@mui/material/Stack";
+import Switch from "@mui/material/Switch";
+import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
+import AddIcon from "@mui/icons-material/Add";
+import CloudOutlinedIcon from "@mui/icons-material/CloudOutlined";
+import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import LinkOffIcon from "@mui/icons-material/LinkOff";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import type { BackupOverview, BackupPlace } from "../../api/backups";
+import HelpTip from "../../components/HelpTip";
+import { formatBytes } from "../MigratePage/parts";
+import { BACKUP_GUIDE, errorText, k } from "./parts";
+import { placeDetail, placeName } from "./places";
+
+type Props = {
+  folder: BackupOverview["folder"];
+  places: BackupPlace[];
+  isOn: (place: BackupPlace) => boolean;
+  onSwitch: (place: BackupPlace, on: boolean) => void;
+  onAdd: () => void;
+  onChange: (place: BackupPlace) => void;
+  onCopy: (place: BackupPlace) => void;
+  onRemove: (place: BackupPlace) => void;
+};
+
+function PlaceRow({
+  icon,
+  name,
+  detail,
+  children,
+}: {
+  icon: React.ReactNode;
+  name: React.ReactNode;
+  detail: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 1 }}>
+      <Box sx={{ display: "flex", color: "text.secondary" }} aria-hidden>
+        {icon}
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="body2" fontWeight={600} component="div">
+          {name}
+        </Typography>
+        <Typography variant="caption" component="div" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+          {detail}
+        </Typography>
+      </Box>
+      {children}
+    </Stack>
+  );
+}
+
+/** Where backups go: the folder on this server, and the places each one is copied to. */
+export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange, onCopy, onRemove }: Props) {
+  const { t, i18n } = useTranslation("app");
+  const [menu, setMenu] = React.useState<{ anchor: HTMLElement; place: BackupPlace } | null>(null);
+  const act = (action: (place: BackupPlace) => void) => () => {
+    const place = menu?.place;
+    setMenu(null);
+    if (place) action(place);
+  };
+  return (
+    <Box sx={{ pt: 1.5 }}>
+      <Typography variant="body2" fontWeight={600} component="h3">
+        {t(k("places.title"))}
+        <HelpTip text={t(k("places.help"))} />
+      </Typography>
+      <PlaceRow
+        icon={<DnsOutlinedIcon fontSize="small" />}
+        name={
+          <>
+            {t(k("places.server"))}
+            <HelpTip text={t(k("settings.folderHelp"))} />
+          </>
+        }
+        detail={
+          <>
+            <Box component="code" sx={{ fontFamily: "monospace" }}>
+              {folder.path}
+            </Box>{" "}
+            {folder.free_bytes !== null &&
+              t(k("settings.free"), { size: formatBytes(folder.free_bytes, i18n.language) })}{" "}
+            <Link href={`${BACKUP_GUIDE}#another-disk`} target="_blank" rel="noopener noreferrer">
+              {t(k("sameDisk.action"))}
+            </Link>
+          </>
+        }
+      />
+      {places.map((place) => (
+        <PlaceRow
+          key={place.id}
+          icon={<CloudOutlinedIcon fontSize="small" />}
+          name={
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <span>{placeName(t, place)}</span>
+              {place.encrypted && (
+                <Tooltip title={t(k("places.encrypted"))}>
+                  <LockOutlinedIcon sx={{ fontSize: 15 }} color="action" titleAccess={t(k("places.encrypted"))} />
+                </Tooltip>
+              )}
+            </Stack>
+          }
+          detail={
+            place.error ? (
+              <Box component="span" sx={{ color: "warning.main" }}>
+                {errorText(t, place.error.code)}
+              </Box>
+            ) : (
+              placeDetail(place)
+            )
+          }
+        >
+          <Tooltip title={t(k("places.actions"))}>
+            <IconButton
+              size="small"
+              aria-label={t(k("places.actions"))}
+              onClick={(event) => setMenu({ anchor: event.currentTarget, place })}
+            >
+              <MoreVertIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Switch
+            checked={isOn(place)}
+            onChange={(event) => onSwitch(place, event.target.checked)}
+            slotProps={{ input: { "aria-label": placeName(t, place) } }}
+          />
+        </PlaceRow>
+      ))}
+      <Button size="small" startIcon={<AddIcon />} onClick={onAdd} sx={{ mt: 0.5 }}>
+        {t(k("places.add"))}
+      </Button>
+      <Menu open={menu !== null} anchorEl={menu?.anchor ?? null} onClose={() => setMenu(null)}>
+        <MenuItem onClick={act(onCopy)} disabled={!menu?.place.enabled}>
+          <ListItemIcon>
+            <RefreshIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t(k("places.copyNow"))}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={act(onChange)}>
+          <ListItemIcon>
+            <EditOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>{t(k("places.change"))}</ListItemText>
+        </MenuItem>
+        <Divider />
+        <MenuItem onClick={act(onRemove)}>
+          <ListItemIcon>
+            <LinkOffIcon fontSize="small" color="error" />
+          </ListItemIcon>
+          <ListItemText>{t(k("places.disconnect"))}</ListItemText>
+        </MenuItem>
+      </Menu>
+    </Box>
+  );
+}
