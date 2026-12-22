@@ -250,11 +250,10 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
   await drop(saved.removing);
   await save();
 
-  const keep = await keptThere();
   const index = await store.index(signal);
   let failure: unknown = null;
   if (saved.enabled) {
-    const { copy } = placeWork(await folder.list(), there, keep);
+    const { copy } = placeWork(await folder.list(), there, await keptThere());
     if (copy.length) await changePlace(place.id, () => ({ unsettled: true }));
     for (const info of copy) {
       signal.throwIfAborted();
@@ -307,7 +306,8 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
         noteBackupChange();
       }
     }
-    const { prune } = placeWork([], there, keep);
+    // Read again: copying may have taken hours, and an admin may have had more kept since.
+    const { prune } = placeWork([], there, await keptThere());
     if (prune.length) collect = true;
     await drop(prune.map(({ id }) => id));
     await save();

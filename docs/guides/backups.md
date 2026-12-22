@@ -147,7 +147,9 @@ the backup, so sign in with yours from then.
 
 Copied your backups to [an S3 bucket](#an-s3-bucket)? Connect it on the new server the same way, with its password if it
 has one. Its backups join the list, and **Restore** fetches what it needs from there. Restore before you turn on automatic
-backups: from then, older automatic ones past **Backups to keep** are deleted from the bucket too. A restore keeps the places
+backups: from then, older automatic ones past **Backups to keep** are deleted from the bucket too. A restore also brings
+back the backup's own schedule and **Backups to keep**, so if you want to keep more of them than that, turn the bucket
+off under **Save to** first: you can still restore from it. A restore keeps the places
 connected at that moment, not the ones from the backup.
 
 Have the backups folder itself? Mount it at `/app/backups` instead, and its backups are in the list.

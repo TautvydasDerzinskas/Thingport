@@ -603,6 +603,23 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect((await place()).unsettled).toBe(false);
   }, 90_000);
 
+  it("deletes by how many are to be kept once it has copied, not as it was when it started", async () => {
+    const save = (keep: number) =>
+      saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep }, "2026-01-01");
+    await save(3);
+    await connect().expect(201);
+    for (let n = 0; n < 4; n++) {
+      write("part.stl", `version ${n}`);
+      if (n === 3) {
+        s3.before = async ({ method, name }) => {
+          if (method === "PUT" && name.endsWith("/info.json")) await save(7);
+        };
+      }
+      await backUp(null);
+    }
+    expect(infos()).toHaveLength(4);
+  }, 90_000);
+
   it("deletes no automatic ones there while they're off, as on a new server that's to restore one", async () => {
     await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, schedule: "daily", keep: 7 }, "2026-01-01");
     await connect().expect(201);
