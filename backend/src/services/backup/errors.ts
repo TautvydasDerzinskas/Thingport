@@ -17,7 +17,26 @@ export type BackupErrorCode =
   | "safety_failed"
   /** A part of the storage folder that can't be read, so what a restore would do there isn't known. */
   | "storage_unreadable"
+  /** Places backups are copied to (place.ts): why one can't be used. */
+  | PlaceErrorCode
   | "unexpected";
+
+export type PlaceErrorCode =
+  | "place_unreachable"
+  | "place_denied"
+  | "place_no_bucket"
+  | "place_region"
+  | "place_clock"
+  | "place_full"
+  | "place_failed"
+  /** The folder isn't, or is no longer, the one that was connected. */
+  | "place_changed"
+  | "place_already"
+  /** Another instance copies there: it has to be told to stop first. */
+  | "place_taken"
+  | "place_password_needed"
+  | "place_password"
+  | "place_not_encrypted";
 
 /** Why a backup or a restore failed, by a code the page translates (adminSettings.backups.errors.<code>). */
 export class BackupError extends Error {

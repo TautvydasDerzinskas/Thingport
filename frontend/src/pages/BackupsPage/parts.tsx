@@ -47,6 +47,20 @@ const KNOWN_ERRORS = new Set([
   "safety_failed",
   "storage_unreadable",
   "upload_gone",
+  "place_unreachable",
+  "place_denied",
+  "place_no_bucket",
+  "place_region",
+  "place_clock",
+  "place_full",
+  "place_failed",
+  "place_changed",
+  "place_already",
+  "place_taken",
+  "place_password_needed",
+  "place_password",
+  "place_not_encrypted",
+  "place_address",
 ]);
 
 /** What went wrong, translated where it's one of the server's known reasons. */

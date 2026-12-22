@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import { prisma } from "../../db";
 import { createLogger } from "../../logger";
 import { pauseTurns, startDetached } from "../../modelFiles/lane";
@@ -8,13 +9,15 @@ import { createLog } from "../auditLog";
 import { holdImportWorker, resumeImportWorker } from "../importWorker";
 import { migrationBusy } from "../migrate/busy";
 import { createNotification } from "../notificationService";
-import { beginBackup } from "./busy";
+import { beginBackup, holdBackup } from "./busy";
+import { pauseCopies } from "./copies";
 import { backupMigrations, buildDatabase, dropBuilt, RESTORED_KEY, swapDatabase } from "./database";
 import { asBackupError, BackupError } from "./errors";
 import { closeGate, restoreProgress, setRestoreProgress } from "./gate";
 import { canHold, carryOut, finishFiles, leftRestores, RestoreStaging, sha256Of } from "./restoreFiles";
-import { holdBackup, openStore, startBackup } from "./runs";
+import { openStore, startBackup } from "./runs";
 import { saveBackupError } from "./settings";
+import { fetchDump, openBackup } from "./source";
 
 // Restoring a backup: everything goes back to its moment. Its files are made ready first, while people go on working.
 // So is its database, beside the live one (database.ts). Then the app answers nobody for the moments both take their
@@ -61,6 +64,8 @@ export function startRestore(
   const safetyRun = safety ? startBackup(adminId) : null;
   startDetached("restore", async () => {
     let mine = safety ? null : place;
+    // Reading the same folder, and cut off by the restart anyway. A failed restore lets it go on.
+    const resumeCopies = await pauseCopies();
     try {
       if (safetyRun) {
         const made = await safetyRun.finished;
@@ -90,33 +95,47 @@ export function startRestore(
     } finally {
       release();
       mine?.done();
+      resumeCopies();
     }
   });
   return { finished };
 }
 
 async function restore(id: string, signal: AbortSignal, adminId: string): Promise<void> {
-  const store = await openStore();
-  const manifest = await store.manifest(id);
-  if (!manifest) throw new BackupError("damaged", "The backup's manifest can't be read.");
+  setRestoreProgress({ step: "checking", bytes: 0, total_bytes: 0 });
+  const source = await openBackup(id, signal);
+  const manifest = source?.manifest;
+  if (!source || !manifest) throw new BackupError("damaged", "The backup's manifest can't be read.");
   if (!canHold(manifest.files)) {
     throw new BackupError("damaged", "The backup names files that can't be in the storage folder.");
   }
   const total = manifest.files.reduce((sum, file) => sum + file.size, 0);
-  setRestoreProgress({ step: "checking", bytes: 0, total_bytes: 0 });
-  const dump = store.dumpPath(id);
-  if ((await sha256Of(dump, signal)) !== manifest.database.sha256) {
-    throw new BackupError("damaged", "The backup's database is damaged.");
-  }
-  const applied = await backupMigrations(dump, signal);
-
-  const staging = new RestoreStaging(`${id}-${crypto.randomBytes(4).toString("hex")}`, store, manifest);
+  const staging = new RestoreStaging(
+    `${id}-${crypto.randomBytes(4).toString("hex")}`,
+    (await openStore()).root,
+    source,
+    manifest,
+  );
   // Whether the database is, or may be, the backup's by now: from there the files only go forward.
   let kept = false;
   let built = false;
   let open: (() => void) | null = null;
   let resume: (() => void) | null = null;
   try {
+    const dump = source.dump ?? path.join(await staging.makeFolder(), "database.dump");
+    if (!source.dump) {
+      const size = manifest.database.size;
+      let came = 0;
+      await fetchDump(source, dump, signal, (more) => {
+        came += more;
+        setRestoreProgress({ step: "checking", bytes: came, total_bytes: size });
+      });
+    }
+    if ((await sha256Of(dump, signal)) !== manifest.database.sha256) {
+      throw new BackupError("damaged", "The backup's database is damaged.");
+    }
+    const applied = await backupMigrations(dump, signal);
+
     let done = 0;
     setRestoreProgress({ step: "files", bytes: 0, total_bytes: total });
     await staging.prepare(signal, (size) => {

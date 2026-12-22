@@ -30,6 +30,7 @@ import {
 } from "../src/services/backup/restoreFiles";
 import { openStore, startBackup } from "../src/services/backup/runs";
 import { readBackupState } from "../src/services/backup/settings";
+import { openBackup } from "../src/services/backup/source";
 import type { BackupInfo } from "../src/services/backup/store";
 import { ourMigrations } from "../src/services/migrate/history";
 import { hasPgTools, oldInstance, pgEnv, RELEASE_1_0_0_MIGRATIONS } from "./migrateFixture";
@@ -412,7 +413,12 @@ describe.skipIf(!hasPgTools)("restoring", () => {
       expect(await restore(whole.id)).toMatchObject({ code: "storage_unreadable" });
       expect(exit).not.toHaveBeenCalled();
       const stepsOf = async (name: string) => {
-        const staging = new RestoreStaging(name, store, (await store.manifest(partial.id))!);
+        const staging = new RestoreStaging(
+          name,
+          store.root,
+          (await openBackup(partial.id, new AbortController().signal))!,
+          (await store.manifest(partial.id))!,
+        );
         await staging.prepare(new AbortController().signal);
         const { steps } = await staging.commit("m");
         await staging.discard();

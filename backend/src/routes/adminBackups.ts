@@ -13,14 +13,7 @@ import {
 import { sendBackup } from "../services/backup/download";
 import { restoreProgress } from "../services/backup/gate";
 import { startRestore } from "../services/backup/restore";
-import {
-  backupFolder,
-  backupProgress,
-  cancelBackup,
-  deleteBackup,
-  openStore,
-  startBackup,
-} from "../services/backup/runs";
+import { backupFolder, backupProgress, cancelBackup, deleteBackup, startBackup } from "../services/backup/runs";
 import { changeBackupSettings } from "../services/backup/schedule";
 import {
   BACKUP_KEEP_OPTIONS,
@@ -29,16 +22,24 @@ import {
   readBackupSettings,
   readBackupState,
 } from "../services/backup/settings";
-import { type BackupInfo, isBackupId } from "../services/backup/store";
+import { allBackups, type Placed } from "../services/backup/source";
+import { isBackupId } from "../services/backup/store";
+import { cancelCopies, copiesActive, copyProgress } from "../services/backup/copies";
+import { BackupError } from "../services/backup/errors";
+import { readPlaces } from "../services/backup/places";
 import { getStorageUsage } from "../services/adminService";
 import { asyncHandler } from "../utils/asyncHandler";
+import placesRouter, { placeOut } from "./adminBackupPlaces";
 import { HttpError } from "../utils/fileUtils";
 import { parseBody } from "../utils/validate";
 
 // Administration > Backups: mounted by admin.ts behind its admin-only guards, so an API token never reaches it.
 const router = Router();
 
-const toOut = (backup: BackupInfo) => ({
+// Places backups are copied to.
+router.use("/places", placesRouter);
+
+const toOut = (backup: Placed) => ({
   id: backup.id,
   created_at: backup.createdAt,
   trigger: backup.trigger,
@@ -48,6 +49,8 @@ const toOut = (backup: BackupInfo) => ({
   bytes: backup.bytes,
   added_bytes: backup.addedBytes,
   unreadable: backup.unreadable,
+  on_server: backup.onServer,
+  places: backup.places,
 });
 
 const settingsOut = (settings: Awaited<ReturnType<typeof readBackupSettings>>) => ({
@@ -71,22 +74,40 @@ function progressOut() {
   );
 }
 
+function copyingOut() {
+  const copying = copyProgress();
+  return (
+    copying && {
+      place: copying.place,
+      backup: copying.backup,
+      bytes: copying.bytes,
+      total_bytes: copying.totalBytes,
+    }
+  );
+}
+
 router.get(
   "/",
   asyncHandler(async (_req, res) => {
     // Read first, so one that ends meanwhile still shows as running, and the page looks again: the list may be of before.
     const changes = backupChanges();
     const running = progressOut();
+    const copying = copyingOut();
+    const active = copiesActive();
+    const places = await readPlaces();
     const [settings, state, folder, backups] = await Promise.all([
       readBackupSettings(),
       readBackupState(),
       backupFolder(),
-      openStore().then((store) => store.list()),
+      allBackups(places),
     ]);
     res.json({
       settings: settingsOut(settings),
       folder,
       running,
+      copying,
+      copies_active: active,
+      places: places.map(placeOut),
       restoring: restoreProgress(),
       changes,
       error: state.error,
@@ -97,7 +118,13 @@ router.get(
 
 // How far it is, for the page to ask every second or two without reading the folder.
 router.get("/progress", (_req, res) => {
-  res.json({ running: progressOut(), restoring: restoreProgress(), changes: backupChanges() });
+  res.json({
+    running: progressOut(),
+    copying: copyingOut(),
+    copies_active: copiesActive(),
+    restoring: restoreProgress(),
+    changes: backupChanges(),
+  });
 });
 
 // About how big a whole backup would be: apart, as a big library takes a while to measure.
@@ -143,6 +170,15 @@ router.post("/cancel", (_req, res) => {
   res.status(204).end();
 });
 
+// Only the copying to a place: the backup itself is made. The next one starts it again.
+router.post(
+  "/copying/cancel",
+  asyncHandler(async (_req, res) => {
+    if (!(await cancelCopies())) throw new HttpError(409, "Nothing is being copied.", "not_running");
+    res.status(204).end();
+  }),
+);
+
 const idOf = (value: unknown): string => {
   const id = String(value);
   if (!isBackupId(id)) throw new HttpError(404, "No such backup");
@@ -155,7 +191,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const id = idOf(req.params.id);
     void createLog({ userId: req.userId!, action: "backup_downloaded", details: { id } });
-    await sendBackup(res, id);
+    // One only in a place may not be reached.
+    await sendBackup(res, id).catch((err: unknown) => {
+      throw err instanceof BackupError ? new HttpError(409, err.message, err.code) : err;
+    });
   }),
 );
 
@@ -200,7 +239,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const id = idOf(req.params.id);
     const { safety } = parseBody(z.object({ safety: z.boolean() }), req.body);
-    if (!(await openStore().then((store) => store.list())).some((backup) => backup.id === id)) {
+    if (!(await allBackups()).some((backup) => backup.id === id)) {
       throw new HttpError(404, "No such backup");
     }
     startRestore(id, { safety }, req.userId!);

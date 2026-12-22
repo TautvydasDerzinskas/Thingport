@@ -580,6 +580,7 @@
         "backupIncomplete_other": "Backup finished: {{count}} files couldn't be read and aren't in it",
         "restoreFailed": "A restore failed. Nothing was changed",
         "backupFailed": "A backup failed",
+        "backupCopyFailed": "A backup couldn't be copied to another place",
         "migrateDone_one": "Migration finished: {{count}} model came over",
         "migrateDone_other": "Migration finished: {{count}} models came over",
         "published": "Published on {{site}}: {{title}}",
@@ -2412,6 +2413,9 @@
           "backup_uploaded": "Brought back a backup file",
           "backup_restored": "Restored a backup",
           "backup_settings_changed": "Changed the backup settings",
+          "backup_place_added": "Added a place for backups",
+          "backup_place_changed": "Changed a place for backups",
+          "backup_place_removed": "Disconnected a place for backups",
           "migration_export_read": "Copied by another instance",
           "achievement_settings_changed": "Achievements changed",
           "storage_cleanup_started": "Started freeing space",
@@ -3214,7 +3218,8 @@
           "weeklyAt": "Weekly: {{day}}, {{time}}",
           "keeps": "Keeps {{number}}",
           "settings": "Settings",
-          "setUp": "Set up"
+          "setUp": "Set up",
+          "textPlaces": "Copies new and changed models to every place you choose."
         },
         "settings": {
           "schedule": "Schedule",
@@ -3226,13 +3231,13 @@
           "time": "Time",
           "keep": "Backups to keep",
           "keepHelp": "Older automatic backups are deleted. The ones you make yourself stay until you delete them.",
-          "folder": "Folder",
           "folderHelp": "Backups hold accounts and provider sign-ins, so keep them private.",
           "free": "{{size}} free."
         },
         "sameDisk": {
           "text": "Backups are on the same disk as your library, so a failed disk takes both.",
-          "action": "Use another disk"
+          "action": "Use another disk",
+          "add": "Add another place"
         },
         "running": {
           "looking": "Looking for new and changed files…",
@@ -3258,7 +3263,8 @@
           "delete": "Delete",
           "deleteTitle": "Delete this backup?",
           "deleteConfirm": "Your library and the other backups stay as they are.",
-          "restore": "Restore"
+          "restore": "Restore",
+          "deleteEverywhere": "It's also deleted from every place it was copied to. Your library and the other backups stay as they are."
         },
         "errors": {
           "no_database": "The database isn't set up yet.",
@@ -3278,7 +3284,21 @@
           "restore_failed": "The database couldn't be restored, so nothing was changed. The server's log says why.",
           "safety_failed": "The current library couldn't be backed up first, so nothing was changed.",
           "storage_unreadable": "Part of the storage folder can't be read, so nothing was changed. The server's log says which.",
-          "upload_gone": "The upload was interrupted. Choose the file again."
+          "upload_gone": "The upload was interrupted. Choose the file again.",
+          "place_unreachable": "It can't be reached. Check the address and that it's online.",
+          "place_denied": "It refused the keys. Check them, and that they may read, write, list and delete.",
+          "place_no_bucket": "There's no bucket with this name.",
+          "place_region": "The bucket is in another region.",
+          "place_clock": "This server's clock is wrong, so the service refuses it.",
+          "place_full": "There's no room left there.",
+          "place_failed": "The service answered with an error. The server's log says which.",
+          "place_changed": "The folder isn't the one that was connected.",
+          "place_already": "This folder is already connected.",
+          "place_taken": "Another Thingport instance copies its backups to this folder. If you use it here, that one stops.",
+          "place_password_needed": "The backups there are encrypted. Enter their password.",
+          "place_password": "That isn't the password of the backups there.",
+          "place_not_encrypted": "The backups there aren't encrypted. Turn encryption off, or choose another folder.",
+          "place_address": "That isn't an address."
         },
         "restore": {
           "title": "Restore everything?",
@@ -3304,6 +3324,56 @@
           "database": "Preparing accounts and settings",
           "restarting": "Putting it all in place",
           "bytes": "{{done}} of {{total}}"
+        },
+        "copying": {
+          "title": "Copying to {{place}}",
+          "safe": "The backup is already safe on this server.",
+          "stop": "Stop",
+          "stopped": "Copying stopped. It goes on with the next backup.",
+          "again": "Try again",
+          "failed": "Backups aren't being copied to {{place}}."
+        },
+        "places": {
+          "title": "Save to",
+          "help": "Every backup is copied to the places that are on, also the ones you make yourself. Turn one off and its backups stay there.",
+          "server": "This server",
+          "bucket": "S3 bucket",
+          "in": "In: {{places}}",
+          "add": "Add a place",
+          "actions": "Place actions",
+          "copyNow": "Copy now",
+          "change": "Change",
+          "disconnect": "Disconnect",
+          "disconnectTitle": "Disconnect {{place}}?",
+          "disconnectConfirm": "Its backups stay there. Connect it again to see and restore them.",
+          "disconnectEncrypted": "Its backups stay there. To see and restore them, connect it again with its password.",
+          "encrypted": "Encrypted",
+          "addTitle": "Add an S3 bucket",
+          "changeTitle": "Change the S3 bucket",
+          "service": "Service",
+          "other": "Other",
+          "address": "Address",
+          "bucketName": "Bucket",
+          "region": "Region",
+          "regionHelp": "Only if your server uses another one.",
+          "folder": "Folder",
+          "access_key": "Access key",
+          "secret_key": "Secret key",
+          "unchanged": "Unchanged",
+          "encrypt": "Encrypt with a password",
+          "encryptHelp": "Only someone with the password can open the copies.",
+          "encryptWarning": "Without the password they can't be restored on another server, not even by you.",
+          "password": "Password",
+          "passwordHelp": "At least 8 characters. Keep it somewhere other than this server.",
+          "show": "Show the password",
+          "hide": "Hide the password",
+          "guide": "Setup guide",
+          "connect": "Test and connect",
+          "testSave": "Test and save",
+          "takeOver": "Use it here",
+          "connected": "Connected. Backups are copied to {{place}} from now on.",
+          "connectedFound_one": "Connected, with {{count}} backup found there",
+          "connectedFound_other": "Connected, with {{count}} backups found there"
         }
       },
       "migrate": {

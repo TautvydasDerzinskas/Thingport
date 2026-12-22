@@ -34,7 +34,7 @@ const fileSchema = z.object({
 });
 export type BackupFile = z.infer<typeof fileSchema>;
 
-const infoSchema = z.object({
+export const infoSchema = z.object({
   format: z.literal(FORMAT),
   id: z.string().regex(ID),
   createdAt: z.string().datetime(),
@@ -233,7 +233,7 @@ export function parseManifest(text: string): BackupManifest | null {
   return read.success ? read.data : null;
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

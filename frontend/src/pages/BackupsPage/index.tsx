@@ -12,12 +12,16 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import BackupOutlinedIcon from "@mui/icons-material/BackupOutlined";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import CloudOutlinedIcon from "@mui/icons-material/CloudOutlined";
+import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import {
   type Backup,
   backupsApi,
   type BackupOverview,
+  type BackupPlace,
   type BackupProgress,
+  type CopyProgress,
   type RestoreProgress,
 } from "../../api/backups";
 import { UnauthorizedError } from "../../api/client";
@@ -32,17 +36,8 @@ import BackupSettingsDialog from "./BackupSettingsDialog";
 import RestoreDialog from "./RestoreDialog";
 import RestoreFile from "./RestoreFile";
 import RestoringCard from "./RestoringCard";
-import {
-  BACKUP_GUIDE,
-  errorText,
-  IconTile,
-  k,
-  localZone,
-  madeSince,
-  progressText,
-  requestCode,
-  scheduleText,
-} from "./parts";
+import { errorText, IconTile, k, localZone, madeSince, progressText, requestCode, scheduleText } from "./parts";
+import { placeName } from "./places";
 
 const POLL_MS = 1500;
 /** With nothing running, now and then: an automatic backup may start while the page is open. */
@@ -52,7 +47,50 @@ type Props = { onUnauthorized?: () => void };
 
 function RunningCard({ progress, onCancel }: { progress: BackupProgress; onCancel: () => void }) {
   const { t, i18n } = useTranslation(["app", "common"]);
-  const { title, count, detail, share } = progressText(t, progress, i18n.language);
+  return (
+    <ProgressCard {...progressText(t, progress, i18n.language)} stopLabel={t("common:cancel")} onStop={onCancel} />
+  );
+}
+
+/** A backup on its way to a place, once it's made. */
+function CopyingCard({
+  progress,
+  place,
+  onStop,
+}: {
+  progress: CopyProgress;
+  place: BackupPlace | undefined;
+  onStop: () => void;
+}) {
+  const { t, i18n } = useTranslation("app");
+  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  return (
+    <ProgressCard
+      title={t(k("copying.title"), { place: place ? placeName(t, place) : t(k("places.bucket")) })}
+      count={t(k("restoring.bytes"), { done: size(progress.bytes), total: size(progress.total_bytes) })}
+      detail={t(k("copying.safe"))}
+      share={progress.total_bytes ? Math.min(100, (progress.bytes / progress.total_bytes) * 100) : null}
+      stopLabel={t(k("copying.stop"))}
+      onStop={onStop}
+    />
+  );
+}
+
+function ProgressCard({
+  title,
+  count,
+  detail,
+  share,
+  stopLabel,
+  onStop,
+}: {
+  title: string;
+  count: string | null;
+  detail: string;
+  share: number | null;
+  stopLabel: string;
+  onStop: () => void;
+}) {
   return (
     <Paper
       variant="outlined"
@@ -83,8 +121,8 @@ function RunningCard({ progress, onCancel }: { progress: BackupProgress; onCance
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
           {detail}
         </Typography>
-        <Button size="small" onClick={onCancel}>
-          {t("common:cancel")}
+        <Button size="small" onClick={onStop}>
+          {stopLabel}
         </Button>
       </Stack>
     </Paper>
@@ -136,6 +174,9 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   const running = overview?.running ?? null;
   const busy = running !== null;
   const changes = overview?.changes ?? null;
+  const copying = overview?.copying ?? null;
+  const places = overview?.places ?? [];
+  const watching = busy || Boolean(overview?.copies_active);
   React.useEffect(
     () =>
       repeat(
@@ -149,16 +190,17 @@ export default function BackupsPage({ onUnauthorized }: Props) {
             return null;
           });
           if (!answer || stopped()) return;
-          const { running: next, restoring: under, changes: now } = answer;
+          const { running: next, copying: sent, copies_active: active, restoring: under, changes: now } = answer;
           if (under) return follow(under);
           // Started or ended, even both since the last look: the list, the folder and the last error changed with it. Or
           // the settings changed, or none of it could be read before.
           if (Boolean(next) !== busy || now !== changes) await load();
-          else if (next) setOverview((previous) => previous && { ...previous, running: next });
+          else
+            setOverview((previous) => previous && { ...previous, running: next, copying: sent, copies_active: active });
         },
-        busy ? POLL_MS : IDLE_POLL_MS,
+        watching ? POLL_MS : IDLE_POLL_MS,
       ),
-    [busy, changes, follow, load, onUnauthorized],
+    [busy, watching, changes, follow, load, onUnauthorized],
   );
 
   React.useEffect(() => {
@@ -206,10 +248,25 @@ export default function BackupsPage({ onUnauthorized }: Props) {
       await load();
     });
 
+  const stopCopy = () =>
+    void act(async () => {
+      await backupsApi.cancelCopy().catch((err: unknown) => {
+        if (requestCode(err) !== "not_running") throw err;
+      });
+      showToast({ message: t(k("copying.stopped")), severity: "info" });
+      await load();
+    });
+
+  const copyAgain = (place: BackupPlace) =>
+    void act(async () => {
+      await backupsApi.copyNow(place.id, place.error?.code === "place_taken");
+      await load();
+    });
+
   const remove = async (backup: Backup) => {
     const ok = await confirm({
       title: t(k("list.deleteTitle")),
-      message: t(k("list.deleteConfirm")),
+      message: t(k(backup.places.length ? "list.deleteEverywhere" : "list.deleteConfirm")),
       confirmLabel: t("common:delete"),
       destructive: true,
     });
@@ -262,6 +319,9 @@ export default function BackupsPage({ onUnauthorized }: Props) {
   return (
     <Stack spacing={3} sx={{ maxWidth: 1040 }}>
       {running && <RunningCard progress={running} onCancel={cancel} />}
+      {copying && (
+        <CopyingCard progress={copying} place={places.find((place) => place.id === copying.place)} onStop={stopCopy} />
+      )}
       {overview?.error && !running && (
         <Alert severity="error">
           {t(k("failed"), {
@@ -273,6 +333,21 @@ export default function BackupsPage({ onUnauthorized }: Props) {
           {errorText(t, overview.error.code)}
         </Alert>
       )}
+      {places
+        .filter((place) => place.enabled && place.error && place.id !== copying?.place)
+        .map((place) => (
+          <Alert
+            key={place.id}
+            severity="warning"
+            action={
+              <Button color="inherit" size="small" onClick={() => copyAgain(place)}>
+                {t(k(place.error?.code === "place_taken" ? "places.takeOver" : "copying.again"))}
+              </Button>
+            }
+          >
+            {t(k("copying.failed"), { place: placeName(t, place) })} {errorText(t, place.error?.code ?? null)}
+          </Alert>
+        ))}
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" } }}>
         <Paper variant="outlined" sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
@@ -322,7 +397,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
             )}
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            {t(k("auto.text"))}
+            {t(k(places.length ? "auto.textPlaces" : "auto.text"))}
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ minHeight: 24 }}>
             {settings && automatic && (
@@ -331,6 +406,21 @@ export default function BackupsPage({ onUnauthorized }: Props) {
                 <Chip size="small" variant="outlined" label={t(k("auto.keeps"), { number: settings.keep })} />
               </>
             )}
+            {places.length > 0 && (
+              <Chip size="small" variant="outlined" icon={<DnsOutlinedIcon />} label={t(k("places.server"))} />
+            )}
+            {places
+              .filter((place) => place.enabled)
+              .map((place) => (
+                <Chip
+                  key={place.id}
+                  size="small"
+                  variant="outlined"
+                  color={place.error ? "warning" : "default"}
+                  icon={<CloudOutlinedIcon />}
+                  label={placeName(t, place)}
+                />
+              ))}
           </Stack>
           <Box sx={{ mt: "auto", pt: 0.5 }}>
             <Button
@@ -353,18 +443,12 @@ export default function BackupsPage({ onUnauthorized }: Props) {
         onUnauthorized={onUnauthorized}
       />
 
-      {overview?.folder.same_disk && inUse && (
+      {overview?.folder.same_disk && inUse && !places.some((place) => place.enabled) && (
         <Alert
           severity="warning"
           action={
-            <Button
-              color="inherit"
-              size="small"
-              href={`${BACKUP_GUIDE}#another-disk`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t(k("sameDisk.action"))}
+            <Button color="inherit" size="small" onClick={() => setSettingUp(true)}>
+              {t(k("sameDisk.add"))}
             </Button>
           }
         >
@@ -403,6 +487,7 @@ export default function BackupsPage({ onUnauthorized }: Props) {
                 <BackupRow
                   key={backup.id}
                   backup={backup}
+                  places={places}
                   busy={busy || starting}
                   onRestore={setAsking}
                   onDelete={(item) => void remove(item)}
@@ -418,6 +503,8 @@ export default function BackupsPage({ onUnauthorized }: Props) {
         <BackupSettingsDialog
           settings={overview.settings}
           folder={overview.folder}
+          places={places}
+          onPlaces={() => void load()}
           onSaved={(saved) => {
             setOverview((previous) => previous && { ...previous, settings: saved });
             // The folder's own state may have changed with what's kept.

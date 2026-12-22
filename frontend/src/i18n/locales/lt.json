@@ -606,6 +606,7 @@
         "backupIncomplete_other": "Kopija sukurta: {{count}} failų nepavyko nuskaityti, jų kopijoje nėra",
         "restoreFailed": "Atkurti nepavyko. Niekas nepakeista",
         "backupFailed": "Nepavyko sukurti atsarginės kopijos",
+        "backupCopyFailed": "Nepavyko nukopijuoti atsarginės kopijos į kitą vietą",
         "migrateDone_one": "Perkėlimas baigtas: perkeltas {{count}} modelis",
         "migrateDone_few": "Perkėlimas baigtas: perkelti {{count}} modeliai",
         "migrateDone_many": "Perkėlimas baigtas: perkelta {{count}} modelio",
@@ -2539,6 +2540,9 @@
           "backup_uploaded": "Grąžino atsarginės kopijos failą",
           "backup_restored": "Atkūrė atsarginę kopiją",
           "backup_settings_changed": "Pakeitė atsarginių kopijų nustatymus",
+          "backup_place_added": "Pridėjo atsarginių kopijų vietą",
+          "backup_place_changed": "Pakeitė atsarginių kopijų vietą",
+          "backup_place_removed": "Atjungė atsarginių kopijų vietą",
           "migration_export_read": "Nukopijuotas kito egzemplioriaus",
           "achievement_settings_changed": "Pakeisti pasiekimai",
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
@@ -3386,7 +3390,8 @@
           "weeklyAt": "Kas savaitę: {{day}}, {{time}}",
           "keeps": "Saugoma: {{number}}",
           "settings": "Nustatymai",
-          "setUp": "Nustatyti"
+          "setUp": "Nustatyti",
+          "textPlaces": "Kopijuoja naujus ir pakeistus modelius į visas jūsų pasirinktas vietas."
         },
         "settings": {
           "schedule": "Tvarkaraštis",
@@ -3398,13 +3403,13 @@
           "time": "Laikas",
           "keep": "Kiek kopijų saugoti",
           "keepHelp": "Senesnės automatinės kopijos ištrinamos. Jūsų sukurtos lieka, kol jas ištrinsite.",
-          "folder": "Aplankas",
           "folderHelp": "Kopijose yra paskyros ir prisijungimai prie modelių svetainių, todėl laikykite jas privačiai.",
           "free": "Laisva {{size}}."
         },
         "sameDisk": {
           "text": "Kopijos yra tame pačiame diske kaip ir biblioteka, todėl diskui sugedus prarastumėte abi.",
-          "action": "Naudoti kitą diską"
+          "action": "Naudoti kitą diską",
+          "add": "Pridėti kitą vietą"
         },
         "running": {
           "looking": "Ieškoma naujų ir pakeistų failų…",
@@ -3434,7 +3439,8 @@
           "delete": "Ištrinti",
           "deleteTitle": "Ištrinti šią kopiją?",
           "deleteConfirm": "Biblioteka ir kitos kopijos nepasikeis.",
-          "restore": "Atkurti"
+          "restore": "Atkurti",
+          "deleteEverywhere": "Ji bus ištrinta ir iš visų vietų, į kurias nukopijuota. Biblioteka ir kitos kopijos nepasikeis."
         },
         "errors": {
           "no_database": "Duomenų bazė dar nenustatyta.",
@@ -3454,7 +3460,21 @@
           "restore_failed": "Nepavyko atkurti duomenų bazės, todėl niekas nepakeista. Priežastis nurodyta serverio žurnale.",
           "safety_failed": "Nepavyko pirma sukurti dabartinės bibliotekos kopijos, todėl niekas nepakeista.",
           "storage_unreadable": "Dalies saugyklos aplanko nepavyko perskaityti, todėl niekas nepakeista. Kurios, rašoma serverio žurnale.",
-          "upload_gone": "Įkėlimas nutrūko. Pasirinkite failą dar kartą."
+          "upload_gone": "Įkėlimas nutrūko. Pasirinkite failą dar kartą.",
+          "place_unreachable": "Nepavyko pasiekti. Patikrinkite adresą ir ar serveris veikia.",
+          "place_denied": "Raktai atmesti. Patikrinkite juos ir ar jie leidžia skaityti, rašyti, matyti sąrašą ir trinti.",
+          "place_no_bucket": "Tokios saugyklos nėra.",
+          "place_region": "Saugykla yra kitame regione.",
+          "place_clock": "Šio serverio laikrodis rodo neteisingai, todėl paslauga jį atmeta.",
+          "place_full": "Ten nebeliko vietos.",
+          "place_failed": "Paslauga atsakė klaida. Kokia, rašoma serverio žurnale.",
+          "place_changed": "Tai ne tas aplankas, kuris buvo prijungtas.",
+          "place_already": "Šis aplankas jau prijungtas.",
+          "place_taken": "Į šį aplanką kopijas deda kitas Thingport serveris. Jei naudosite jį čia, anas nustos.",
+          "place_password_needed": "Ten esančios kopijos užšifruotos. Įveskite jų slaptažodį.",
+          "place_password": "Tai ne ten esančių kopijų slaptažodis.",
+          "place_not_encrypted": "Ten esančios kopijos nešifruotos. Išjunkite šifravimą arba pasirinkite kitą aplanką.",
+          "place_address": "Tai ne adresas."
         },
         "restore": {
           "title": "Atkurti viską?",
@@ -3480,6 +3500,58 @@
           "database": "Ruošiamos paskyros ir nustatymai",
           "restarting": "Viskas dedama į vietas",
           "bytes": "{{done}} iš {{total}}"
+        },
+        "copying": {
+          "title": "Kopijuojama į {{place}}",
+          "safe": "Atsarginė kopija jau saugi šiame serveryje.",
+          "stop": "Stabdyti",
+          "stopped": "Kopijavimas sustabdytas. Jis tęsis su kita atsargine kopija.",
+          "again": "Bandyti dar kartą",
+          "failed": "Atsarginės kopijos nekopijuojamos į {{place}}."
+        },
+        "places": {
+          "title": "Saugoti į",
+          "help": "Kiekviena kopija, ir jūsų sukurta, nukopijuojama į visas įjungtas vietas. Vietą išjungus, jos kopijos ten lieka.",
+          "server": "Šis serveris",
+          "bucket": "S3 saugykla",
+          "in": "Yra: {{places}}",
+          "add": "Pridėti vietą",
+          "actions": "Vietos veiksmai",
+          "copyNow": "Kopijuoti dabar",
+          "change": "Keisti",
+          "disconnect": "Atjungti",
+          "disconnectTitle": "Atjungti {{place}}?",
+          "disconnectConfirm": "Kopijos ten liks. Prijunkite vietą iš naujo, kad jas matytumėte ir atkurtumėte.",
+          "disconnectEncrypted": "Kopijos ten liks. Kad jas matytumėte ir atkurtumėte, prijunkite vietą iš naujo su jos slaptažodžiu.",
+          "encrypted": "Užšifruota",
+          "addTitle": "Pridėti S3 saugyklą",
+          "changeTitle": "Keisti S3 saugyklą",
+          "service": "Paslauga",
+          "other": "Kita",
+          "address": "Adresas",
+          "bucketName": "Saugyklos pavadinimas",
+          "region": "Regionas",
+          "regionHelp": "Tik jei jūsų serveris naudoja kitą.",
+          "folder": "Aplankas",
+          "access_key": "Prieigos raktas",
+          "secret_key": "Slaptasis raktas",
+          "unchanged": "Nepakeistas",
+          "encrypt": "Šifruoti slaptažodžiu",
+          "encryptHelp": "Kopijas atvers tik žinantis slaptažodį.",
+          "encryptWarning": "Be slaptažodžio jų kitame serveryje niekas neatkurs, net ir jūs.",
+          "password": "Slaptažodis",
+          "passwordHelp": "Bent 8 simboliai. Laikykite jį ne šiame serveryje.",
+          "show": "Rodyti slaptažodį",
+          "hide": "Slėpti slaptažodį",
+          "guide": "Nustatymo vadovas",
+          "connect": "Patikrinti ir prijungti",
+          "testSave": "Patikrinti ir išsaugoti",
+          "takeOver": "Naudoti čia",
+          "connected": "Prijungta. Nuo šiol atsarginės kopijos kopijuojamos į {{place}}.",
+          "connectedFound_one": "Prijungta. Ten rasta {{count}} kopija",
+          "connectedFound_few": "Prijungta. Ten rastos {{count}} kopijos",
+          "connectedFound_many": "Prijungta. Ten rasta {{count}} kopijos",
+          "connectedFound_other": "Prijungta. Ten rasta {{count}} kopijų"
         }
       },
       "migrate": {

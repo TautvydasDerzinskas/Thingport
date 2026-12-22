@@ -597,6 +597,7 @@
         "backupIncomplete_other": "Sauvegarde terminée : {{count}} fichiers illisibles n'y sont pas",
         "restoreFailed": "Une restauration a échoué. Rien n'a changé",
         "backupFailed": "Une sauvegarde a échoué",
+        "backupCopyFailed": "Une sauvegarde n'a pas pu être copiée vers un autre emplacement",
         "migrateDone_one": "Migration terminée : {{count}} modèle est venu",
         "migrateDone_many": "Migration terminée : {{count}} de modèles sont venus",
         "migrateDone_other": "Migration terminée : {{count}} modèles sont venus",
@@ -2512,6 +2513,9 @@
           "backup_uploaded": "A importé un fichier de sauvegarde",
           "backup_restored": "A restauré une sauvegarde",
           "backup_settings_changed": "A modifié les réglages des sauvegardes",
+          "backup_place_added": "A ajouté un emplacement de sauvegarde",
+          "backup_place_changed": "A modifié un emplacement de sauvegarde",
+          "backup_place_removed": "A déconnecté un emplacement de sauvegarde",
           "migration_export_read": "Copiée par une autre instance",
           "achievement_settings_changed": "Succès modifiés",
           "storage_cleanup_started": "Libération d’espace lancée",
@@ -3341,7 +3345,8 @@
           "weeklyAt": "Chaque semaine : {{day}}, {{time}}",
           "keeps": "En garde {{number}}",
           "settings": "Réglages",
-          "setUp": "Configurer"
+          "setUp": "Configurer",
+          "textPlaces": "Copie les modèles nouveaux ou modifiés vers tous les emplacements choisis."
         },
         "settings": {
           "schedule": "Fréquence",
@@ -3353,13 +3358,13 @@
           "time": "Heure",
           "keep": "Sauvegardes à garder",
           "keepHelp": "Les sauvegardes automatiques plus anciennes sont supprimées. Celles que vous créez restent jusqu'à ce que vous les supprimiez.",
-          "folder": "Dossier",
           "folderHelp": "Les sauvegardes contiennent les comptes et les connexions aux sites de modèles : gardez-les privées.",
           "free": "{{size}} libres."
         },
         "sameDisk": {
           "text": "Les sauvegardes sont sur le même disque que votre bibliothèque : une panne emporterait les deux.",
-          "action": "Utiliser un autre disque"
+          "action": "Utiliser un autre disque",
+          "add": "Ajouter un autre emplacement"
         },
         "running": {
           "looking": "Recherche des fichiers nouveaux ou modifiés…",
@@ -3387,7 +3392,8 @@
           "delete": "Supprimer",
           "deleteTitle": "Supprimer cette sauvegarde ?",
           "deleteConfirm": "Votre bibliothèque et les autres sauvegardes ne changent pas.",
-          "restore": "Restaurer"
+          "restore": "Restaurer",
+          "deleteEverywhere": "Elle est aussi supprimée de tous les emplacements où elle a été copiée. Votre bibliothèque et les autres sauvegardes ne changent pas."
         },
         "errors": {
           "no_database": "La base de données n'est pas encore configurée.",
@@ -3407,7 +3413,21 @@
           "restore_failed": "La base de données n'a pas pu être restaurée, donc rien n'a changé. Le journal du serveur dit pourquoi.",
           "safety_failed": "La bibliothèque actuelle n'a pas pu être sauvegardée d'abord, donc rien n'a changé.",
           "storage_unreadable": "Une partie du dossier de stockage est illisible, donc rien n'a été modifié. Le journal du serveur indique laquelle.",
-          "upload_gone": "L'envoi a été interrompu. Choisissez à nouveau le fichier."
+          "upload_gone": "L'envoi a été interrompu. Choisissez à nouveau le fichier.",
+          "place_unreachable": "Injoignable. Vérifiez l'adresse et que le service est en ligne.",
+          "place_denied": "Les clés ont été refusées. Vérifiez-les, et qu'elles permettent de lire, écrire, lister et supprimer.",
+          "place_no_bucket": "Aucun bucket ne porte ce nom.",
+          "place_region": "Le bucket est dans une autre région.",
+          "place_clock": "L'horloge de ce serveur n'est pas à l'heure, le service le refuse donc.",
+          "place_full": "Il n'y a plus de place là-bas.",
+          "place_failed": "Le service a répondu par une erreur. Le journal du serveur dit laquelle.",
+          "place_changed": "Ce n'est pas le dossier qui avait été connecté.",
+          "place_already": "Ce dossier est déjà connecté.",
+          "place_taken": "Une autre instance Thingport copie ses sauvegardes dans ce dossier. Si vous l'utilisez ici, elle s'arrêtera.",
+          "place_password_needed": "Les sauvegardes qui s'y trouvent sont chiffrées. Saisissez leur mot de passe.",
+          "place_password": "Ce n'est pas le mot de passe des sauvegardes qui s'y trouvent.",
+          "place_not_encrypted": "Les sauvegardes qui s'y trouvent ne sont pas chiffrées. Désactivez le chiffrement ou choisissez un autre dossier.",
+          "place_address": "Ce n'est pas une adresse."
         },
         "restore": {
           "title": "Tout restaurer ?",
@@ -3433,6 +3453,57 @@
           "database": "Préparation des comptes et des réglages",
           "restarting": "Mise en place",
           "bytes": "{{done}} sur {{total}}"
+        },
+        "copying": {
+          "title": "Copie vers {{place}}",
+          "safe": "La sauvegarde est déjà en sécurité sur ce serveur.",
+          "stop": "Arrêter",
+          "stopped": "Copie arrêtée. Elle reprendra avec la prochaine sauvegarde.",
+          "again": "Réessayer",
+          "failed": "Les sauvegardes ne sont pas copiées vers {{place}}."
+        },
+        "places": {
+          "title": "Enregistrer dans",
+          "help": "Chaque sauvegarde est copiée vers les emplacements activés, y compris celles que vous créez. Si vous en désactivez un, ses sauvegardes y restent.",
+          "server": "Ce serveur",
+          "bucket": "Bucket S3",
+          "in": "Dans : {{places}}",
+          "add": "Ajouter un emplacement",
+          "actions": "Actions de l'emplacement",
+          "copyNow": "Copier maintenant",
+          "change": "Modifier",
+          "disconnect": "Déconnecter",
+          "disconnectTitle": "Déconnecter {{place}} ?",
+          "disconnectConfirm": "Ses sauvegardes y restent. Reconnectez-le pour les voir et les restaurer.",
+          "disconnectEncrypted": "Ses sauvegardes y restent. Pour les voir et les restaurer, reconnectez-le avec son mot de passe.",
+          "encrypted": "Chiffré",
+          "addTitle": "Ajouter un bucket S3",
+          "changeTitle": "Modifier le bucket S3",
+          "service": "Service",
+          "other": "Autre",
+          "address": "Adresse",
+          "bucketName": "Bucket",
+          "region": "Région",
+          "regionHelp": "Seulement si votre serveur en utilise une autre.",
+          "folder": "Dossier",
+          "access_key": "Clé d'accès",
+          "secret_key": "Clé secrète",
+          "unchanged": "Inchangée",
+          "encrypt": "Chiffrer avec un mot de passe",
+          "encryptHelp": "Seule une personne ayant le mot de passe peut ouvrir les copies.",
+          "encryptWarning": "Sans le mot de passe, personne ne pourra les restaurer sur un autre serveur, pas même vous.",
+          "password": "Mot de passe",
+          "passwordHelp": "Au moins 8 caractères. Gardez-le ailleurs que sur ce serveur.",
+          "show": "Afficher le mot de passe",
+          "hide": "Masquer le mot de passe",
+          "guide": "Guide de configuration",
+          "connect": "Tester et connecter",
+          "testSave": "Tester et enregistrer",
+          "takeOver": "Utiliser ici",
+          "connected": "Connecté. Les sauvegardes sont désormais copiées vers {{place}}.",
+          "connectedFound_one": "Connecté. {{count}} sauvegarde trouvée",
+          "connectedFound_many": "Connecté. {{count}} sauvegardes trouvées",
+          "connectedFound_other": "Connecté. {{count}} sauvegardes trouvées"
         }
       },
       "migrate": {

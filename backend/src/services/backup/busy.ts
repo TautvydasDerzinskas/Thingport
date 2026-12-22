@@ -38,11 +38,37 @@ export function stopBackup(): boolean {
   return true;
 }
 
+// Backups being downloaded, restored or copied to a place, each with how many times: those stay until that's done.
+const inUse = new Map<string, number>();
+
+/** Keeps a backup from being deleted until the returned call. */
+export function holdBackup(id: string): () => void {
+  inUse.set(id, (inUse.get(id) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (inUse.get(id) ?? 1) - 1;
+    if (left > 0) inUse.set(id, left);
+    else inUse.delete(id);
+  };
+}
+
+export const isHeld = (id: string): boolean => inUse.has(id);
+
+// Copying to a place (copies.ts) doesn't take the one place above, as it may go on for hours; it's stopped with it.
+let haltCopying: () => void = () => undefined;
+export const onHaltCopies = (halt: () => void): void => void (haltCopying = halt);
+/** Cuts off copying to places; what's been sent stays there, and it goes on from that when it's next started. */
+export const haltCopies = (): void => haltCopying();
+export const backupsClosed = (): boolean => closed;
+
 /** On a stop: ends what's running and starts nothing more. An automatic backup that began now would be cut off with its
  *  day recorded as done; one that's due stays so until the next start. */
 export function closeBackups(): void {
   closed = true;
   stopBackup();
+  haltCopies();
 }
 
 /** Tests only: lets backups start again after closeBackups. */

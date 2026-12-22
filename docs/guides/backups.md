@@ -54,6 +54,53 @@ Running Thingport without Docker? Set `BACKUP_DIR` to the folder. One inside the
 You can also copy the backups folder elsewhere with a tool you already use, such as a NAS's own backup. Copy the whole
 folder, as backups share files in it.
 
+## An S3 bucket
+
+Thingport can copy every backup to an S3 bucket too, so a broken or stolen server doesn't take the backups along. That's
+Amazon S3, Cloudflare R2, Backblaze B2, or a server of your own that speaks S3, such as MinIO or Garage.
+
+First, at the service:
+
+1. Make a **private** bucket. Leave versioning and object lock off: with them on, backups Thingport deletes still take
+   room, or can't be deleted.
+2. Make an access key for that bucket only. It has to be able to list, read, write and delete.
+
+| Service       | Where the key is made                   | What it needs                                                                                                                                                    |
+| ------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Amazon S3     | IAM → a user → **Security credentials** | `s3:ListBucket`, `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` on what's in it |
+| Cloudflare R2 | **R2** → **Manage API tokens**          | **Object Read & Write** on the bucket                                                                                                                            |
+| Backblaze B2  | **Application Keys**                    | **Read and Write** on the bucket                                                                                                                                 |
+| Your own      | The server's own settings               | Read, write and delete on the bucket                                                                                                                             |
+
+Then in Thingport:
+
+1. Open **Administration → Backups**, then **Set up** or **Settings** under **Automatic backups**.
+2. Under **Save to**, click **Add a place** and pick the service.
+3. Fill in the bucket and the keys. Amazon also needs the **region**, such as `eu-central-1`. The others need the
+   **address** the service shows, without the bucket's name. One on your own network may start with `http://`.
+4. Turn on **Encrypt with a password** if you want it (see below), and click **Test and connect**. Thingport writes,
+   reads and deletes a small file to see that the keys can do all of that.
+
+The backups you have are copied first, then each new one once it's made, also the ones you make yourself. Only new and
+changed files are sent. A copy that's cut off, by a lost connection or a restart, goes on from what was sent. When
+copying fails, every admin gets a notification, the page says why, and Thingport tries again every half hour.
+
+Each place keeps as many automatic backups as you set under **Backups to keep**, or all of them while automatic backups
+are off. Deleting a backup deletes it there too.
+Turn a place off to stop copying to it, or **Disconnect** it from its ⋮ menu: the backups in it stay either way.
+
+The bucket's folder belongs to one Thingport instance at a time. When you connect one that another instance still uses,
+Thingport asks first, and the other instance then stops copying there. Give each instance a folder of its own.
+
+### Encryption
+
+It's off unless you turn it on, and it can only be chosen when a place is added. With it, files, their names and the
+database are encrypted before they leave the server, and only someone with the password can open them.
+
+**On another server, nobody can restore these backups without the password, not even you.** This server keeps the key
+while the place is connected, so it doesn't ask. Keep the password in a password manager, not only on this server. The
+backups on the server itself aren't encrypted.
+
 ## What's in a backup
 
 | In it                                                                       | Left out                                                       |
@@ -62,8 +109,9 @@ folder, as backups share files in it.
 | The whole database: accounts, collections, chats, history and settings      | Uploads and imports still under way                            |
 |                                                                             | `.env` and your compose file, so keep a copy of those yourself |
 
-A backup holds password hashes and people's provider sign-ins, and it isn't encrypted. Keep the file and the folder
-where only you can read them.
+A backup holds password hashes, people's provider sign-ins and the keys of the places backups are copied to. It isn't
+encrypted, except in [a place you gave a password](#encryption). Keep the file, the folder and the bucket where only you
+can read them.
 
 A file that can't be read is left out, and the backup says how many were.
 
@@ -96,6 +144,13 @@ checked, and nothing changes until you click **Restore**. Keep the page open whi
 
 On a new server, install Thingport, make the first account, and do the same. That account is replaced by the ones in
 the backup, so sign in with yours from then.
+
+Copied your backups to [an S3 bucket](#an-s3-bucket)? Connect it on the new server the same way, with its password if it
+has one. Its backups join the list, and **Restore** fetches what it needs from there. Restore before you turn on automatic
+backups: from then, older automatic ones past **Backups to keep** are deleted from the bucket too. A restore also brings
+back the backup's own schedule and **Backups to keep**, so if you want to keep more of them than that, turn the bucket
+off under **Save to** first: you can still restore from it. A restore keeps the places
+connected at that moment, not the ones from the backup.
 
 Have the backups folder itself? Mount it at `/app/backups` instead, and its backups are in the list.
 

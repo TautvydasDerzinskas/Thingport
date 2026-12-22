@@ -348,6 +348,15 @@ below, in the same pull request, with the test that pins it.
   stops a restore before the swap (one of another size needs no reading: it's replaced), and a file the backup says it
   couldn't read is left as it is. No SQL from a backup is run, only its rows are read. Pinned by
   `tests/backupRestore.test.ts`.
+- **A copy of a backup holds nothing up, and is whole or not listed.** Backups are copied to places away from the server
+  (`backup/copies.ts`, an S3 bucket in `s3.ts`) after they're made, beside everything: copying takes neither the place a
+  backup runs in nor a turn, and only reads the backup folder, holding the backup it's at (`holdBackup`). Its failure is
+  the place's, never the backup's. A set's `info.json` goes last and is deleted first, each file is checked against its
+  SHA-256 as it's sent, and what a cut-off copy sent is found and used by the next. Small files go in packs, deleted only
+  when no backup there names anything in them, and, as in the folder, nothing is deleted while a manifest there can't be
+  read or a listing is incomplete. Automatic ones past the number kept go only while automatic backups are on. One instance copies to a place at a time (`owner.json`), checked before a backup is listed and before anything
+  unnamed is deleted. A restore stops the copying, and keeps the places connected now (`swapDatabase`). Pinned by
+  `tests/backupPlaces.test.ts`.
 - **The write guard.** A write the app makes (a request, detached work, boot work) to `Plate`, `PrintFile`,
   `PreviewImage` or `DescriptionImage`, or to a model's paths or rows through `Print`, outside a turn or `bulkImport`
   throws under tests and is logged elsewhere (`modelFiles/writeGuard.ts`, a Prisma middleware on every client). It

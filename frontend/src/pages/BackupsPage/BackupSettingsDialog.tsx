@@ -1,28 +1,39 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
-import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { UnauthorizedError } from "../../api/client";
-import { BACKUP_KEEP_OPTIONS, backupsApi, type BackupOverview, type BackupSettings } from "../../api/backups";
+import {
+  BACKUP_KEEP_OPTIONS,
+  type BackupPlace,
+  backupsApi,
+  type BackupOverview,
+  type BackupSettings,
+} from "../../api/backups";
+import { useConfirm } from "../../components/ConfirmProvider";
+import { useToast } from "../../components/ToastProvider";
 import HelpTip from "../../components/HelpTip";
 import Segmented from "../../components/controls/Segmented";
-import { formatBytes } from "../MigratePage/parts";
-import { BACKUP_GUIDE, errorText, k, localZone, requestCode, settingsToSave, weekdayName } from "./parts";
+import PlaceDialog from "./PlaceDialog";
+import { placeName, saveAround } from "./places";
+import SaveTo from "./SaveTo";
+import { errorText, k, localZone, requestCode, settingsToSave, weekdayName } from "./parts";
 
 type Props = {
   settings: BackupSettings;
   folder: BackupOverview["folder"];
+  places: BackupPlace[];
   onSaved: (settings: BackupSettings) => void;
+  /** Places changed at once, without saving the rest. */
+  onPlaces: () => void;
   onClose: () => void;
   onUnauthorized?: () => void;
 };
@@ -42,13 +53,27 @@ function Row({ label, help, children }: { label: string; help?: string; children
   );
 }
 
-/** When automatic backups run and how many are kept. Off until it's saved with a schedule. */
-export default function BackupSettingsDialog({ settings, folder, onSaved, onClose, onUnauthorized }: Props) {
+/** When automatic backups run, how many are kept and where they go. Off until it's saved with a schedule. Connecting a
+ *  place is saved as it's done, as it's tried out then; the switches are saved with the rest. */
+export default function BackupSettingsDialog({
+  settings,
+  folder,
+  places,
+  onSaved,
+  onPlaces,
+  onClose,
+  onUnauthorized,
+}: Props) {
   const { t, i18n } = useTranslation(["app", "common"]);
   // Opened from "Set up", daily is what's offered; nothing is on until it's saved.
   const [draft, setDraft] = React.useState<BackupSettings>(
     settings.schedule === "off" ? { ...settings, schedule: "daily" } : settings,
   );
+  const confirm = useConfirm();
+  const showToast = useToast();
+  const [switched, setSwitched] = React.useState<Record<string, boolean>>({});
+  /** The place whose form is open; null for a new one. */
+  const [editing, setEditing] = React.useState<BackupPlace | null | undefined>(undefined);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const change = (patch: Partial<BackupSettings>) => setDraft((previous) => ({ ...previous, ...patch }));
@@ -59,13 +84,33 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
     setSaving(true);
     setError(null);
     try {
-      onSaved(await backupsApi.saveSettings(toSave));
+      onSaved(await saveAround(places, switched, backupsApi.switchPlace, () => backupsApi.saveSettings(toSave)));
       onClose();
     } catch (err) {
       if (err instanceof UnauthorizedError) onUnauthorized?.();
       else setError(errorText(t, requestCode(err)));
       setSaving(false);
     }
+  };
+
+  const act = async (task: () => Promise<void>) => {
+    try {
+      await task();
+      onPlaces();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onUnauthorized?.();
+      else setError(errorText(t, requestCode(err)));
+    }
+  };
+
+  const disconnect = async (place: BackupPlace) => {
+    const ok = await confirm({
+      title: t(k("places.disconnectTitle"), { place: placeName(t, place) }),
+      message: t(k(place.encrypted ? "places.disconnectEncrypted" : "places.disconnectConfirm")),
+      confirmLabel: t(k("places.disconnect")),
+      destructive: true,
+    });
+    if (ok) await act(() => backupsApi.removePlace(place.id));
   };
 
   return (
@@ -126,20 +171,16 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
               />
             </Row>
           )}
-          <Row label={t(k("settings.folder"))} help={t(k("settings.folderHelp"))}>
-            <Box sx={{ textAlign: { sm: "right" }, minWidth: 0 }}>
-              <Typography variant="body2" component="code" sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
-                {folder.path}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" component="div">
-                {folder.free_bytes !== null &&
-                  t(k("settings.free"), { size: formatBytes(folder.free_bytes, i18n.language) })}{" "}
-                <Link href={`${BACKUP_GUIDE}#another-disk`} target="_blank" rel="noopener noreferrer">
-                  {t(k("sameDisk.action"))}
-                </Link>
-              </Typography>
-            </Box>
-          </Row>
+          <SaveTo
+            folder={folder}
+            places={places}
+            isOn={(place) => switched[place.id] ?? place.enabled}
+            onSwitch={(place, on) => setSwitched((previous) => ({ ...previous, [place.id]: on }))}
+            onAdd={() => setEditing(null)}
+            onChange={setEditing}
+            onCopy={(place) => void act(() => backupsApi.copyNow(place.id, place.error?.code === "place_taken"))}
+            onRemove={(place) => void disconnect(place)}
+          />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -150,6 +191,22 @@ export default function BackupSettingsDialog({ settings, folder, onSaved, onClos
           {t("common:save")}
         </Button>
       </DialogActions>
+      {editing !== undefined && (
+        <PlaceDialog
+          place={editing}
+          onSaved={(place) => {
+            showToast({
+              message: place.backups
+                ? t(k("places.connectedFound"), { count: place.backups })
+                : t(k("places.connected"), { place: placeName(t, place) }),
+              severity: "success",
+            });
+            onPlaces();
+          }}
+          onClose={() => setEditing(undefined)}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
     </Dialog>
   );
 }
