@@ -562,6 +562,20 @@ describe.skipIf(!hasPgTools)("copying backups to a place", () => {
     expect((await download().expect(409)).body.code).toBe("damaged");
   }, 60_000);
 
+  it("reads a backup from a place when the disk here can't read its own", async () => {
+    write("part.stl", "original");
+    await connect().expect(201);
+    const { id } = await backUp();
+    // A folder in its place can't be read by anyone, root included.
+    const manifest = path.join((await openStore()).setPath(id), "manifest.json");
+    fs.rmSync(manifest);
+    fs.mkdirSync(manifest);
+    const download = () => request(app).get(`/api/admin/backups/${id}/download`).set(auth());
+    await download().expect(200);
+    s3.files.delete(`thingport/sets/${id}/manifest.json.gz`);
+    expect((await download()).status).toBeGreaterThanOrEqual(500);
+  }, 60_000);
+
   it("keeps as many automatic ones there as here", async () => {
     await saveBackupSettings({ ...DEFAULT_BACKUP_SETTINGS, keep: 3 }, "2026-01-01");
     await connect().expect(201);

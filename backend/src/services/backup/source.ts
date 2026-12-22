@@ -45,8 +45,12 @@ export async function allBackups(places?: readonly BackupPlace[]): Promise<Place
 export async function openBackup(id: string, signal: AbortSignal): Promise<BackupSource | null> {
   const store = new BackupStore((await backupRoot()).path);
   let unread: BackupSource | null = null;
+  let failure: unknown = null;
   if ((await store.list()).some((backup) => backup.id === id)) {
-    const manifest = await store.manifest(id);
+    const manifest = await store.manifest(id).catch((err: unknown) => {
+      failure = err;
+      return null;
+    });
     const source: BackupSource = {
       manifest,
       open: (file) => createReadStream(store.objectPath(file.sha256), { highWaterMark: 1 << 20 }),
@@ -73,7 +77,6 @@ export async function openBackup(id: string, signal: AbortSignal): Promise<Backu
     unread = source;
   }
   const holding = (await readPlaces()).filter((place) => place.backups.some((backup) => backup.id === id));
-  let failure: unknown = null;
   for (const place of holding) {
     try {
       const there = placeStore(place);
