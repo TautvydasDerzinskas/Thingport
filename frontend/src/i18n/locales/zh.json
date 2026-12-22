@@ -3120,7 +3120,8 @@
           "database": "正在保存账户和设置…",
           "count": "{{done}} / {{total}} 个文件",
           "bytes": "{{done}} / {{total}}。",
-          "leave": "您可以离开此页面。"
+          "leave": "您可以离开此页面。",
+          "sending": "正在发送到保存位置…"
         },
         "list": {
           "models_other": "{{count}} 个模型",
@@ -3171,7 +3172,15 @@
           "place_password_needed": "其中的备份已加密，请输入密码。",
           "place_password": "这不是其中备份的密码。",
           "place_not_encrypted": "其中的备份未加密。请关闭加密或选择其他文件夹。",
-          "place_address": "这不是有效的地址。"
+          "place_address": "这不是有效的地址。",
+          "drive_signed_out": "Google 已让 Thingport 退出登录。请重新登录。",
+          "drive_project": "Google 不接受该项目的 ID 或密钥。请重新下载其文件。",
+          "drive_off": "您的项目未启用 Google Drive。请启用后等待一分钟再试。",
+          "drive_refused": "Google 未授予 Drive 访问权限。请重新打开 Google 并允许访问。",
+          "drive_address": "这不是登录结束时的地址。该地址以 http://localhost 开头。",
+          "drive_expired": "此次登录已过期。请重新打开 Google 并粘贴新地址。",
+          "drive_folder_gone": "此 Google Drive 中没有该文件夹。它可能在回收站中，或由其他账号或项目创建。",
+          "nowhere": "备份必须有保存位置。请先开启另一个位置。"
         },
         "restore": {
           "title": "恢复全部内容？",
@@ -3245,7 +3254,40 @@
           "testSave": "测试并保存",
           "takeOver": "在此使用",
           "connected": "已连接。今后备份会复制到 {{place}}。",
-          "connectedFound_other": "已连接，在其中找到 {{count}} 个备份"
+          "connectedFound_other": "已连接，在其中找到 {{count}} 个备份",
+          "driveText": "您自己的 Drive。Thingport 只能看到它创建的文件。",
+          "bucketText": "Amazon、Cloudflare R2、Backblaze B2 或您自己的服务器。",
+          "kindTitle": "备份保存到哪里？",
+          "notHere": "新备份不会留在此服务器上；现有备份在每个位置都有后会从这里删除。恢复时会重新下载。"
+        },
+        "drive": {
+          "again": "重新登录",
+          "step": "第 {{step}} 步，共 {{steps}} 步",
+          "projectTitle": "创建您的 Google 项目",
+          "project1": "打开 Google 的快速设置，并用要使用其 Drive 的账号登录。",
+          "project2": "选择 <b>Desktop app</b>，接受条款并点击 <b>Continue</b>。",
+          "project3": "点击 <b>Download JSON</b>。",
+          "projectOpen": "打开快速设置",
+          "fileTitle": "将文件交给 Thingport",
+          "fileText": "就是您刚下载的文件。此服务器用它向 Google 请求访问权限，文件只保存在这里。",
+          "drop": "将文件拖放到此处",
+          "choose": "选择文件，或拖放到此处",
+          "fileWrong": "这不是 Google 的文件。其文件名以 client_secret 开头。",
+          "webWrong": "此文件属于 Web 应用。请创建 Desktop app 类型的客户端。",
+          "client_id": "客户端 ID",
+          "client_secret": "客户端密钥",
+          "paste": "改为粘贴 ID 和密钥",
+          "enableTitle": "启用 Google Drive",
+          "enableText": "在打开的页面上点击 <b>Enable</b>。不点击也能登录，但无法完成连接。页面已选中您的项目。",
+          "enableOpen": "打开 Google Drive API",
+          "signInTitle": "登录",
+          "signIn1": "打开 Google 并允许访问。",
+          "signIn2": "最后一个页面无法加载。复制其地址并粘贴到这里。",
+          "signInOpen": "打开 Google",
+          "noPage": "无法访问此网站",
+          "noPageText": "这是正常的。请复制上方的地址。",
+          "address": "复制的地址",
+          "next": "下一步"
         }
       },
       "migrate": {

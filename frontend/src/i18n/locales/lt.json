@@ -3417,7 +3417,8 @@
           "database": "Išsaugomos paskyros ir nustatymai…",
           "count": "Failai: {{done}} iš {{total}}",
           "bytes": "{{done}} iš {{total}}.",
-          "leave": "Galite palikti šį puslapį."
+          "leave": "Galite palikti šį puslapį.",
+          "sending": "Siunčiama į saugojimo vietas…"
         },
         "list": {
           "models_one": "{{count}} modelis",
@@ -3474,7 +3475,15 @@
           "place_password_needed": "Ten esančios kopijos užšifruotos. Įveskite jų slaptažodį.",
           "place_password": "Tai ne ten esančių kopijų slaptažodis.",
           "place_not_encrypted": "Ten esančios kopijos nešifruotos. Išjunkite šifravimą arba pasirinkite kitą aplanką.",
-          "place_address": "Tai ne adresas."
+          "place_address": "Tai ne adresas.",
+          "drive_signed_out": "„Google“ atjungė Thingport. Prisijunkite iš naujo.",
+          "drive_project": "„Google“ nepriima projekto ID arba paslapties. Atsisiųskite jo failą iš naujo.",
+          "drive_off": "Jūsų projekte neįjungtas „Google Drive“. Įjunkite, palaukite minutę ir bandykite dar kartą.",
+          "drive_refused": "„Google“ nesuteikė prieigos prie „Drive“. Vėl atverkite „Google“ ir leiskite.",
+          "drive_address": "Tai ne tas adresas, kuriuo baigėsi prisijungimas. Jis prasideda http://localhost.",
+          "drive_expired": "Šis prisijungimas nebegalioja. Vėl atverkite „Google“ ir įklijuokite naują adresą.",
+          "drive_folder_gone": "Šiame „Google Drive“ aplanko nėra. Galbūt jis šiukšlinėje arba sukurtas su kita paskyra ar projektu.",
+          "nowhere": "Kopijas reikia kur nors laikyti. Pirmiausia įjunkite kitą vietą."
         },
         "restore": {
           "title": "Atkurti viską?",
@@ -3551,7 +3560,40 @@
           "connectedFound_one": "Prijungta. Ten rasta {{count}} kopija",
           "connectedFound_few": "Prijungta. Ten rastos {{count}} kopijos",
           "connectedFound_many": "Prijungta. Ten rasta {{count}} kopijos",
-          "connectedFound_other": "Prijungta. Ten rasta {{count}} kopijų"
+          "connectedFound_other": "Prijungta. Ten rasta {{count}} kopijų",
+          "driveText": "Jūsų „Drive“. Thingport mato tik savo sukurtus failus.",
+          "bucketText": "„Amazon“, „Cloudflare R2“, „Backblaze B2“ arba jūsų serveris.",
+          "kindTitle": "Kur saugoti kopijas?",
+          "notHere": "Naujos kopijos šiame serveryje nebus laikomos, o esamos bus ištrintos, kai bus visose vietose. Atkuriant jos atsisiunčiamos."
+        },
+        "drive": {
+          "again": "Prisijungti iš naujo",
+          "step": "{{step}} žingsnis iš {{steps}}",
+          "projectTitle": "Sukurkite „Google“ projektą",
+          "project1": "Atverkite greitąją „Google“ sąranką ir prisijunkite su paskyra, kurios „Drive“ norite naudoti.",
+          "project2": "Pasirinkite <b>Desktop app</b>, sutikite su sąlygomis ir spustelėkite <b>Continue</b>.",
+          "project3": "Spustelėkite <b>Download JSON</b>.",
+          "projectOpen": "Atverti greitąją sąranką",
+          "fileTitle": "Pateikite failą",
+          "fileText": "Tai ką tik atsisiųstas failas. Su juo šis serveris prašo „Google“ prieigos, ir jis lieka čia.",
+          "drop": "Numeskite failą čia",
+          "choose": "Pasirinkite failą arba numeskite jį čia",
+          "fileWrong": "Tai ne „Google“ failas. Jo pavadinimas prasideda client_secret.",
+          "webWrong": "Šis failas skirtas žiniatinklio programai. Sukurkite „Desktop app“ tipo klientą.",
+          "client_id": "Kliento ID",
+          "client_secret": "Kliento paslaptis",
+          "paste": "Įklijuoti ID ir paslaptį",
+          "enableTitle": "Įjunkite „Google Drive“",
+          "enableText": "Atsivėrusiame puslapyje spustelėkite <b>Enable</b>. Prisijungti pavyks ir be to, bet prijungti nepavyks. Jūsų projektas jau parinktas.",
+          "enableOpen": "Atverti „Google Drive API“",
+          "signInTitle": "Prisijunkite",
+          "signIn1": "Atverkite „Google“ ir leiskite prieigą.",
+          "signIn2": "Paskutinis puslapis neatsivers. Nukopijuokite jo adresą ir įklijuokite čia.",
+          "signInOpen": "Atverti „Google“",
+          "noPage": "Svetainė nepasiekiama",
+          "noPageText": "Taip ir turi būti. Nukopijuokite adresą viršuje.",
+          "address": "Nukopijuotas adresas",
+          "next": "Toliau"
         }
       },
       "migrate": {

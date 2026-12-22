@@ -36,7 +36,15 @@ export type PlaceErrorCode =
   | "place_taken"
   | "place_password_needed"
   | "place_password"
-  | "place_not_encrypted";
+  | "place_not_encrypted"
+  /** Google Drive (drive.ts, driveSignIn.ts). */
+  | "drive_signed_out"
+  | "drive_project"
+  | "drive_off"
+  | "drive_refused"
+  | "drive_address"
+  | "drive_expired"
+  | "drive_folder_gone";
 
 /** Why a backup or a restore failed, by a code the page translates (adminSettings.backups.errors.<code>). */
 export class BackupError extends Error {

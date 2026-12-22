@@ -14,6 +14,8 @@ export type BackupSettings = {
   time_zone: string;
   /** How many automatic backups are kept. */
   keep: number;
+  /** Off: backups go straight to the places, and none stays on the server. */
+  keep_here: boolean;
 };
 
 export type Backup = {
@@ -49,8 +51,24 @@ export type PlaceFields = {
   secret_key: string;
 };
 
+/** A Google Drive, as it's given to connect or to sign in to again. */
+export type DriveFields = {
+  kind: "drive";
+  /** The sign-in begun with `driveSignIn`, and the address the browser ended at. */
+  sign_in: string;
+  address: string;
+  folder: string;
+};
+
+export type DriveClient = { client_id: string; client_secret: string };
+
+/** What reaching a place takes, without its secrets. */
+type PlaceTarget =
+  | Omit<PlaceFields, "secret_key">
+  | { kind: "drive"; folder: string; folder_id: string; email: string | null; client_id: string };
+
 /** A place every backup is copied to. */
-export type BackupPlace = Omit<PlaceFields, "secret_key"> & {
+export type BackupPlace = PlaceTarget & {
   id: string;
   encrypted: boolean;
   /** Off: nothing more is copied there, and what's there stays. */
@@ -65,7 +83,7 @@ export type BackupPlace = Omit<PlaceFields, "secret_key"> & {
 export type CopyProgress = { place: string; backup: string; bytes: number; total_bytes: number };
 
 export type BackupProgress = {
-  step: "looking" | "files" | "database";
+  step: "looking" | "sending" | "files" | "database";
   files: number;
   total_files: number;
   bytes: number;
@@ -144,9 +162,13 @@ export const backupsApi = {
   start: () => send<{ running: BackupProgress | null }>("", "POST"),
   cancel: () => send<void>("/cancel", "POST"),
   saveSettings: (settings: BackupSettings) => send<BackupSettings>("/settings", "PUT", settings),
-  addPlace: (place: PlaceFields & { password: string | null; take_over: boolean }) =>
+  addPlace: (place: (PlaceFields | DriveFields) & { password: string | null; take_over: boolean }) =>
     send<BackupPlace>("/places", "POST", place),
-  changePlace: (id: string, place: PlaceFields) => send<BackupPlace>(`/places/${encodeURIComponent(id)}`, "PUT", place),
+  changePlace: (id: string, place: PlaceFields | DriveFields) =>
+    send<BackupPlace>(`/places/${encodeURIComponent(id)}`, "PUT", place),
+  /** Begins a sign-in to Google, with a new client or the one a place has. */
+  driveSignIn: (from: DriveClient | { place: string }) =>
+    send<{ id: string; url: string }>("/places/drive/sign-in", "POST", from),
   switchPlace: (id: string, enabled: boolean) =>
     send<BackupPlace>(`/places/${encodeURIComponent(id)}/enabled`, "PUT", { enabled }),
   /** Forgets a place; its backups stay there. */

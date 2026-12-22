@@ -3245,7 +3245,8 @@
           "database": "Saving accounts and settings…",
           "count": "{{done}} of {{total}} files",
           "bytes": "{{done}} of {{total}}.",
-          "leave": "You can leave this page."
+          "leave": "You can leave this page.",
+          "sending": "Sending to where backups are saved…"
         },
         "list": {
           "models_one": "{{count}} model",
@@ -3298,7 +3299,15 @@
           "place_password_needed": "The backups there are encrypted. Enter their password.",
           "place_password": "That isn't the password of the backups there.",
           "place_not_encrypted": "The backups there aren't encrypted. Turn encryption off, or choose another folder.",
-          "place_address": "That isn't an address."
+          "place_address": "That isn't an address.",
+          "drive_signed_out": "Google signed Thingport out. Sign in again.",
+          "drive_project": "Google doesn't accept the project's ID or secret. Download its file again.",
+          "drive_off": "Google Drive isn't turned on for your project. Turn it on, wait a minute and try again.",
+          "drive_refused": "Google didn't give access to Drive. Open Google again and allow it.",
+          "drive_address": "That isn't the address the sign-in ended at. It starts with http://localhost.",
+          "drive_expired": "This sign-in has expired. Open Google again and paste the new address.",
+          "drive_folder_gone": "The folder isn't in this Google Drive. It may be in the trash, or made with another account or project.",
+          "nowhere": "Backups have to be kept somewhere. Turn on another place first."
         },
         "restore": {
           "title": "Restore everything?",
@@ -3373,7 +3382,40 @@
           "takeOver": "Use it here",
           "connected": "Connected. Backups are copied to {{place}} from now on.",
           "connectedFound_one": "Connected, with {{count}} backup found there",
-          "connectedFound_other": "Connected, with {{count}} backups found there"
+          "connectedFound_other": "Connected, with {{count}} backups found there",
+          "driveText": "Your own Drive. Thingport sees only the files it makes.",
+          "bucketText": "Amazon, Cloudflare R2, Backblaze B2, or your own server.",
+          "kindTitle": "Where should backups go?",
+          "notHere": "New backups skip this server, and the ones here go once every place has them. Restoring downloads them."
+        },
+        "drive": {
+          "again": "Sign in again",
+          "step": "Step {{step}} of {{steps}}",
+          "projectTitle": "Create your Google project",
+          "project1": "Open Google's quick setup and sign in with the account whose Drive you want to use.",
+          "project2": "Choose <b>Desktop app</b>, accept the terms and click <b>Continue</b>.",
+          "project3": "Click <b>Download JSON</b>.",
+          "projectOpen": "Open quick setup",
+          "fileTitle": "Give Thingport the file",
+          "fileText": "It's the file you just downloaded. It lets this server ask Google for access, and stays here.",
+          "drop": "Drop the file here",
+          "choose": "Choose the file, or drop it here",
+          "fileWrong": "This isn't the file from Google. Its name starts with client_secret.",
+          "webWrong": "This file is for a web application. Create a client of the type Desktop app.",
+          "client_id": "Client ID",
+          "client_secret": "Client secret",
+          "paste": "Paste the ID and secret instead",
+          "enableTitle": "Turn on Google Drive",
+          "enableText": "On the page that opens, click <b>Enable</b>. Signing in works without it, but connecting fails. Your project is already chosen.",
+          "enableOpen": "Open Google Drive API",
+          "signInTitle": "Sign in",
+          "signIn1": "Open Google and allow access.",
+          "signIn2": "The last page won't load. Copy its address and paste it here.",
+          "signInOpen": "Open Google",
+          "noPage": "This site can't be reached",
+          "noPageText": "That's expected. Copy the address above.",
+          "address": "Address you copied",
+          "next": "Next"
         }
       },
       "migrate": {

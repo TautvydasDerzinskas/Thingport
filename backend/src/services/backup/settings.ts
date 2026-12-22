@@ -14,6 +14,8 @@ export type BackupSettings = {
   timeZone: string;
   /** How many automatic ones are kept. */
   keep: number;
+  /** Off: backups go straight to the places set for them, and none stays on this server (away.ts). */
+  keepHere: boolean;
 };
 
 const SETTINGS_KEY = "backup_settings";
@@ -25,6 +27,7 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   weekday: 0,
   timeZone: "UTC",
   keep: 7,
+  keepHere: true,
 };
 
 export function isTimeZone(name: string): boolean {
@@ -39,6 +42,13 @@ export function isTimeZone(name: string): boolean {
 export async function readBackupSettings(): Promise<BackupSettings> {
   const row = await prisma.setting.findUnique({ where: { key: SETTINGS_KEY } });
   return { ...DEFAULT_BACKUP_SETTINGS, ...(row?.value as Partial<BackupSettings> | undefined) };
+}
+
+export async function keepHereWithoutPlaces(): Promise<void> {
+  const row = await prisma.setting.findUnique({ where: { key: SETTINGS_KEY } });
+  if ((row?.value as Partial<BackupSettings> | undefined)?.keepHere !== false) return;
+  const value = { ...(await readBackupSettings()), keepHere: true };
+  await prisma.setting.update({ where: { key: SETTINGS_KEY }, data: { value } });
 }
 
 export type BackupFailure = { code: BackupErrorCode; message: string; at: string };

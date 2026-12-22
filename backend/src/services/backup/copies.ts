@@ -79,17 +79,20 @@ async function duePlaces(done: ReadonlySet<string>): Promise<BackupPlace[]> {
   const places = await readPlaces();
   if (!places.length) return [];
   const [local, keep] = await Promise.all([openFolder().then((store) => store.list()), keptThere()]);
-  return places.filter((place) => {
+  const due = places.filter((place) => {
     if (done.has(place.id) || !isDue(place, Date.now())) return false;
     if (place.removing.length) return true;
     if (!place.enabled) return false;
     // Whether it works again, also when the backup it failed at is gone since.
     if (place.error) return true;
     // Sent for nothing, or left by a deletion cut off.
-    if (place.unsettled) return true;
+    if (place.unsettled && !place.seeding) return true;
     const { copy, prune } = placeWork(local, place.backups, keep);
     return copy.length > 0 || prune.some(({ id }) => !isHeld(id));
   });
+  // Asked for with nothing to do: not to be remembered, or it would be tried again as soon as it next failed.
+  for (const place of places) if (!due.includes(place)) forced.delete(place.id);
+  return due;
 }
 
 /** Copies what's to be copied, unless it's being done, and returns at once. */
@@ -196,17 +199,22 @@ async function copyTo(place: BackupPlace, signal: AbortSignal): Promise<void> {
   } catch (err) {
     // Stopped: what's left is due as before.
     if (signal.aborted) return;
-    const error = asBackupError(err);
-    log.warn("backups couldn't be copied to a place", { place: place.id, code: error.code, error: err });
-    await changePlace(place.id, () => ({
-      error: { code: error.code, message: error.message, at: new Date().toISOString() },
-    }));
-    // Once, not at each try.
-    if (!place.error) await tellAdmins();
+    await notePlaceFailure(place, err);
   } finally {
     progress = null;
     noteBackupChange();
   }
+}
+
+/** Keeps why a place failed, for the page and the next try. */
+export async function notePlaceFailure(place: BackupPlace, err: unknown): Promise<void> {
+  const error = asBackupError(err);
+  log.warn("backups couldn't be copied to a place", { place: place.id, code: error.code, error: err });
+  await changePlace(place.id, () => ({
+    error: { code: error.code, message: error.message, at: new Date().toISOString() },
+  }));
+  // Once, not at each try.
+  if (!place.error) await tellAdmins();
 }
 
 async function tellAdmins(): Promise<void> {
@@ -250,6 +258,7 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
   await drop(saved.removing);
   await save();
 
+  const { keepHere } = await readBackupSettings();
   const index = await store.index(signal);
   let failure: unknown = null;
   if (saved.enabled) {
@@ -314,9 +323,10 @@ async function settlePlace(place: BackupPlace, signal: AbortSignal): Promise<voi
   }
   // Not after a failure: what was sent would go, only to be sent again at the next try.
   if (failure) throw failure;
+  if (collect && saved.seeding && saved.enabled && !keepHere) return;
   if (collect) {
     await check();
     await store.collect(index, (id) => folder.manifest(id), signal);
   }
-  await changePlace(place.id, () => ({ unsettled: false }));
+  await changePlace(place.id, () => ({ unsettled: false, seeding: false }));
 }

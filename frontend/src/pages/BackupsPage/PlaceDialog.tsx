@@ -3,33 +3,29 @@ import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Collapse from "@mui/material/Collapse";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
-import InputAdornment from "@mui/material/InputAdornment";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
-import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
-import Typography from "@mui/material/Typography";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import { type BackupPlace, backupsApi, type PlaceFields } from "../../api/backups";
 import { UnauthorizedError } from "../../api/client";
 import Segmented from "../../components/controls/Segmented";
+import EncryptBox from "./EncryptBox";
 import { BACKUP_GUIDE, errorText, k, requestCode } from "./parts";
 import { emptyPlace, PLACE_SERVICES, placeReady, SERVICE_NAMES } from "./places";
 
+export type S3Place = Extract<BackupPlace, { kind: "s3" }>;
+
 type Props = {
   /** The place to change; a new one without. */
-  place: BackupPlace | null;
+  place: S3Place | null;
   onSaved: (place: BackupPlace) => void;
   onClose: () => void;
+  /** To the choice of what kind of place it is. */
+  onBack?: () => void;
   onUnauthorized?: () => void;
 };
 
@@ -41,7 +37,7 @@ const ADDRESS_HINT = {
 };
 
 /** Connects a bucket to copy backups to, or changes how one is reached. It's tried out before it's saved. */
-export default function PlaceDialog({ place, onSaved, onClose, onUnauthorized }: Props) {
+export default function PlaceDialog({ place, onSaved, onClose, onBack, onUnauthorized }: Props) {
   const { t } = useTranslation(["app", "common"]);
   const [fields, setFields] = React.useState<PlaceFields>(() => {
     if (!place) return emptyPlace();
@@ -50,7 +46,6 @@ export default function PlaceDialog({ place, onSaved, onClose, onUnauthorized }:
   });
   const [encrypt, setEncrypt] = React.useState(false);
   const [password, setPassword] = React.useState("");
-  const [shown, setShown] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   const { service } = fields;
@@ -164,56 +159,13 @@ export default function PlaceDialog({ place, onSaved, onClose, onUnauthorized }:
               })}
             </Box>
             {!place && (
-              <Box sx={{ border: 1, borderColor: "divider", borderRadius: 2, px: 1.5, py: 1 }}>
-                <Stack component="label" direction="row" spacing={1.5} alignItems="center" sx={{ cursor: "pointer" }}>
-                  <LockOutlinedIcon fontSize="small" color="action" aria-hidden />
-                  <Box sx={{ flex: 1 }}>
-                    <Typography variant="body2" fontWeight={600}>
-                      {t(k("places.encrypt"))}
-                    </Typography>
-                    <Typography variant="caption" color={encrypt ? "warning.main" : "text.secondary"}>
-                      {t(k(encrypt ? "places.encryptWarning" : "places.encryptHelp"))}
-                    </Typography>
-                  </Box>
-                  <Switch checked={encrypt} disabled={saving} onChange={(event) => setEncrypt(event.target.checked)} />
-                </Stack>
-                <Collapse in={encrypt} unmountOnExit>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    sx={{ mt: 1.5, mb: 0.5 }}
-                    type={shown ? "text" : "password"}
-                    label={t(k("places.password"))}
-                    helperText={t(k("places.passwordHelp"))}
-                    value={password}
-                    disabled={saving}
-                    onChange={(event) => setPassword(event.target.value)}
-                    slotProps={{
-                      htmlInput: { ...plain, autoComplete: "new-password" },
-                      input: {
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <Tooltip title={t(k(shown ? "places.hide" : "places.show"))}>
-                              <IconButton
-                                size="small"
-                                edge="end"
-                                aria-label={t(k(shown ? "places.hide" : "places.show"))}
-                                onClick={() => setShown(!shown)}
-                              >
-                                {shown ? (
-                                  <VisibilityOffOutlinedIcon fontSize="small" />
-                                ) : (
-                                  <VisibilityOutlinedIcon fontSize="small" />
-                                )}
-                              </IconButton>
-                            </Tooltip>
-                          </InputAdornment>
-                        ),
-                      },
-                    }}
-                  />
-                </Collapse>
-              </Box>
+              <EncryptBox
+                on={encrypt}
+                password={password}
+                disabled={saving}
+                onSwitch={setEncrypt}
+                onPassword={setPassword}
+              />
             )}
           </Stack>
         </DialogContent>
@@ -227,8 +179,8 @@ export default function PlaceDialog({ place, onSaved, onClose, onUnauthorized }:
           >
             {t(k("places.guide"))}
           </Link>
-          <Button onClick={onClose} disabled={saving}>
-            {t("common:cancel")}
+          <Button onClick={onBack ?? onClose} disabled={saving}>
+            {t(onBack ? "common:back" : "common:cancel")}
           </Button>
           <Button
             type="submit"

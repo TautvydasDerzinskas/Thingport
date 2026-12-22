@@ -40,6 +40,8 @@ type Wanted = { sha256: string; size: number };
 
 const damaged = (what: string) => new BackupError("damaged", `${what} is missing or damaged in the copy.`);
 
+const isDamaged = (err: unknown) => err instanceof BackupError && err.code === "damaged";
+
 /** What a place holds, as one look found it. */
 export type PlaceIndex = {
   objects: Map<string, number>;
@@ -175,20 +177,22 @@ export class PlaceStore {
     });
   }
 
-  /** Sends `missing`, read with `pathOf`, and adds it to the index as it goes. `each` is told the bytes read. */
+  /** Sends `missing`, read with `pathOf`, and adds it to the index as it goes. `each` is told the bytes read. With
+   *  `loose` a file that isn't what it should be is left out, else it stops the sending. */
   async sendFiles(
     index: PlaceIndex,
     missing: readonly Wanted[],
     pathOf: (sha256: string) => string,
     signal: AbortSignal,
     each: (size: number) => void,
+    loose = false,
   ): Promise<void> {
     const tasks: ((signal: AbortSignal) => Promise<void>)[] = [];
     let group: Wanted[] = [];
     let grouped = 0;
     const pack = () => {
       const files = group;
-      if (files.length) tasks.push((stop) => this.sendPack(index, files, pathOf, stop, each));
+      if (files.length) tasks.push((stop) => this.sendPack(index, files, pathOf, stop, each, loose));
       group = [];
       grouped = 0;
     };
@@ -197,7 +201,12 @@ export class PlaceStore {
         tasks.push(async (stop) => {
           const name = this.objectName(file.sha256);
           const body = checked(pathOf(file.sha256), file, each);
-          await this.place.put(name, this.stored(file.size), this.seal(name, body), stop);
+          try {
+            await this.place.put(name, this.stored(file.size), this.seal(name, body), stop);
+          } catch (err) {
+            if (loose && isDamaged(err)) return;
+            throw err;
+          }
           index.objects.set(name, this.stored(file.size));
         });
         continue;
@@ -216,6 +225,7 @@ export class PlaceStore {
     pathOf: (sha256: string) => string,
     signal: AbortSignal,
     each: (size: number) => void,
+    loose: boolean,
   ): Promise<void> {
     const name = `packs/${crypto.randomBytes(16).toString("hex")}`;
     const parts: Buffer[] = [];
@@ -223,11 +233,17 @@ export class PlaceStore {
     let offset = 0;
     for (const file of files) {
       signal.throwIfAborted();
-      const data = await readAll(this.seal(`packed/${file.sha256}`, checked(pathOf(file.sha256), file, each)));
+      const body = this.seal(`packed/${file.sha256}`, checked(pathOf(file.sha256), file, each));
+      const data = await readAll(body).catch((err: unknown) => {
+        if (loose && isDamaged(err)) return null;
+        throw err;
+      });
+      if (!data) continue;
       list.push([file.sha256, offset, file.size]);
       parts.push(data);
       offset += data.length;
     }
+    if (!list.length) return;
     const listing = await readAll(this.seal(`${name}#list`, bytes(Buffer.from(JSON.stringify(list)))));
     const end = Buffer.alloc(8);
     end.writeUInt32BE(listing.length);
@@ -347,7 +363,8 @@ async function* checked(file: string, expected: Wanted, each: (size: number) => 
       yield chunk;
     }
   } catch (err) {
-    if (isMissingError(err)) throw new BackupError("damaged", `${expected.sha256} is missing from the backup.`);
+    if (isMissingError(err) || (err as NodeJS.ErrnoException).code === "EACCES")
+      throw new BackupError("damaged", `${expected.sha256} is missing from the backup.`);
     throw err;
   }
   if (size !== expected.size || hash.digest("hex") !== expected.sha256) {

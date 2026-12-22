@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Collapse from "@mui/material/Collapse";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
@@ -14,7 +15,6 @@ import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import CloudOutlinedIcon from "@mui/icons-material/CloudOutlined";
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
@@ -25,11 +25,14 @@ import type { BackupOverview, BackupPlace } from "../../api/backups";
 import HelpTip from "../../components/HelpTip";
 import { formatBytes } from "../MigratePage/parts";
 import { BACKUP_GUIDE, errorText, k } from "./parts";
-import { placeDetail, placeName } from "./places";
+import { placeDetail, PlaceIcon, placeName } from "./places";
 
 type Props = {
   folder: BackupOverview["folder"];
   places: BackupPlace[];
+  /** Whether backups stay on this server too; only with a place on may they not. */
+  keepHere: boolean;
+  onKeepHere: (keep: boolean) => void;
   isOn: (place: BackupPlace) => boolean;
   onSwitch: (place: BackupPlace, on: boolean) => void;
   onAdd: () => void;
@@ -70,7 +73,18 @@ function PlaceRow({
 }
 
 /** Where backups go: the folder on this server, and the places each one is copied to. */
-export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange, onCopy, onRemove }: Props) {
+export default function SaveTo({
+  folder,
+  places,
+  keepHere,
+  onKeepHere,
+  isOn,
+  onSwitch,
+  onAdd,
+  onChange,
+  onCopy,
+  onRemove,
+}: Props) {
   const { t, i18n } = useTranslation("app");
   const [menu, setMenu] = React.useState<{
     /** Its button, or where it was right-clicked. */
@@ -108,7 +122,21 @@ export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange
             </Link>
           </>
         }
-      />
+      >
+        {places.length > 0 && (
+          <Switch
+            checked={keepHere || !places.some(isOn)}
+            disabled={!places.some(isOn)}
+            onChange={(event) => onKeepHere(event.target.checked)}
+            slotProps={{ input: { "aria-label": t(k("places.server")) } }}
+          />
+        )}
+      </PlaceRow>
+      <Collapse in={!keepHere && places.some(isOn)}>
+        <Typography variant="caption" component="p" color="warning.main" sx={{ m: 0, pb: 1 }}>
+          {t(k("places.notHere"))}
+        </Typography>
+      </Collapse>
       {places.map((place) => (
         <PlaceRow
           key={place.id}
@@ -116,7 +144,7 @@ export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange
             event.preventDefault();
             setMenu({ at: { left: event.clientX, top: event.clientY }, place });
           }}
-          icon={<CloudOutlinedIcon fontSize="small" />}
+          icon={<PlaceIcon place={place} fontSize="small" />}
           name={
             <Stack direction="row" spacing={0.5} alignItems="center">
               <span>{placeName(t, place)}</span>
@@ -177,7 +205,7 @@ export default function SaveTo({ folder, places, isOn, onSwitch, onAdd, onChange
           <ListItemIcon>
             <EditOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>{t(k("places.change"))}</ListItemText>
+          <ListItemText>{t(k(menu?.place.kind === "drive" ? "drive.again" : "places.change"))}</ListItemText>
         </MenuItem>
         <Divider />
         <MenuItem onClick={act(onRemove)}>
