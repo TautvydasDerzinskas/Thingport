@@ -74,6 +74,9 @@ Thingport to another. Install the app on another web port, then follow that guid
 needs room for a second copy of your library, and we haven't tested it on Unraid yet, so keep the stack until you've
 checked that everything came over.
 
+If you bring **Instance settings** too, they replace the app's FlareSolverr address with the stack's, which doesn't work
+here. Enter [the one with your server's IP address](#flaresolverr) again afterwards.
+
 ## Other way: a Compose stack
 
 This runs Thingport as a small Docker Compose stack: the Thingport container, its Postgres database and FlareSolverr.
