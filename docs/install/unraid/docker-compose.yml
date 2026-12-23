@@ -1,4 +1,4 @@
-# Thingport for Unraid
+# Thingport for Unraid, as a Compose stack. Installing Thingport from Community Applications is simpler: see README.md.
 #
 # Unraid has no Compose support of its own: install the "Compose Manager" (or "Compose
 # Manager Plus") plugin from Community Applications first, then:
