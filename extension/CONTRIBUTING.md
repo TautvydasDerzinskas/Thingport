@@ -485,7 +485,8 @@ to match.
 Safari extensions ship inside a Mac app. Without these credentials, releases attach an unsigned app: it works, but
 macOS blocks it when downloaded until the quarantine flag is removed, and Safari runs it only with **Settings ->
 Developer -> Allow unsigned extensions** on, which Safari turns off each time it quits. An app signed with a Developer
-ID and notarized by Apple opens normally and needs neither. (Distributing through the Mac App Store instead is a
+ID and notarized by Apple opens normally and, on Safari 18.4 or newer (the first to load such extensions), needs
+neither; older Safari still needs Allow unsigned extensions. (Distributing through the Mac App Store instead is a
 different process, not covered here.)
 
 What it takes:
@@ -524,7 +525,8 @@ What it takes:
 The next versioned release signs, notarizes and staples the app (`publish-safari` in
 `extension-store-release.yml`): it imports the certificate into a throwaway keychain, runs `npm run zip:safari` with
 the `SAFARI_*` variables below, and deletes the keychain and key afterwards. With the certificate but no notarization
-key it signs only and warns, since Gatekeeper still blocks a downloaded copy; the `extension-latest` notes say so. If
+key it signs only and warns, since Gatekeeper still blocks a downloaded copy; the `extension-latest` notes treat that
+build like an unsigned one (untested whether Safari loads a signed-only extension without Allow unsigned extensions). If
 the job fails, `extension-latest` goes without the Safari app until a release has one again. A certificate that doesn't match
 `APPLE_TEAM_ID` fails the job. The per-change builds in `extension-release.yml` never sign: they run pull request code.
 

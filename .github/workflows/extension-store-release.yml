@@ -334,9 +334,9 @@ jobs:
           SAFARI_NOTARIZED: ${{ needs.publish-safari.outputs.notarized }}
         run: |
           if [ "$SAFARI_NOTARIZED" = true ]; then
-            safari_trust="It's signed and notarized."
+            safari_trust="It's signed and notarized: on Safari 18.4 or newer it needs no further steps; older Safari also needs Safari → Settings → Developer → **Allow unsigned extensions** (see \`extension/README.md\`)."
           elif [ "$SAFARI_SIGNED" = true ]; then
-            safari_trust="It's signed but not notarized: remove the quarantine flag first (see \`extension/README.md\`)."
+            safari_trust="It's signed but not notarized: remove the quarantine flag first, and turn on Safari → Settings → Developer → **Allow unsigned extensions**, which Safari turns off each time it quits (see \`extension/README.md\`)."
           else
             safari_trust="It's unsigned: remove the quarantine flag first, and turn on Safari → Settings → Developer → **Allow unsigned extensions**, which Safari turns off each time it quits (see \`extension/README.md\`)."
           fi
