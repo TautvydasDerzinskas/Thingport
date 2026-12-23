@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
+import { alpha, type Theme } from "@mui/material/styles";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ViewInArIcon from "@mui/icons-material/ViewInAr";
@@ -13,10 +14,11 @@ import KindTile from "../../components/media/KindTile";
 import ModelRender from "../../components/media/ModelRender";
 import { neutralTint } from "../../theme";
 
+const shade = (opacity: number) => (theme: Theme) => alpha(theme.palette.common.black, opacity);
 const overlaySx = {
-  bgcolor: "rgba(0, 0, 0, 0.5)",
+  bgcolor: shade(0.5),
   color: "common.white",
-  "&:hover": { bgcolor: "rgba(0, 0, 0, 0.7)" },
+  "&:hover": { bgcolor: shade(0.7) },
 } as const;
 
 /** The model's pictures, one at a time. With none, the server's render of it, else its file's kind. */
@@ -104,7 +106,7 @@ export default function SharedPictures({
               py: 0.25,
               borderRadius: "10px",
               typography: "caption",
-              bgcolor: "rgba(0, 0, 0, 0.5)",
+              bgcolor: shade(0.5),
               color: "common.white",
             }}
           >

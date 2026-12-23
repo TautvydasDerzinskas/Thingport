@@ -48,10 +48,12 @@ export function takePlace(req: Request, res: Response, linkId: string, kind: "fi
   const now = Date.now();
   forgetOld(now);
   const link = useOf(`link:${linkId}`, now);
-  const visitor = useOf(`visitor:${visitorOf(req)}`, now);
   const over = (use: Use, limits: typeof LINK_LIMITS) =>
     (kind !== "preview" && use.started >= limits.started) || use.sending >= limits.atOnce;
-  if (over(link, LINK_LIMITS) || over(visitor, VISITOR_LIMITS)) throw busy(res);
+  // The link first: one that's used up remembers no more visitors, however many addresses someone makes up.
+  if (over(link, LINK_LIMITS)) throw busy(res);
+  const visitor = useOf(`visitor:${visitorOf(req)}`, now);
+  if (over(visitor, VISITOR_LIMITS)) throw busy(res);
   for (const use of [link, visitor]) {
     if (kind !== "preview") use.started += 1;
     use.sending += 1;
@@ -60,7 +62,10 @@ export function takePlace(req: Request, res: Response, linkId: string, kind: "fi
     // A window that ended meanwhile was replaced by one holding this count: that one is told.
     for (const key of [`link:${linkId}`, `visitor:${visitorOf(req)}`]) {
       const use = uses.get(key);
-      if (use) use.sending = Math.max(0, use.sending - 1);
+      if (!use) continue;
+      use.sending = Math.max(0, use.sending - 1);
+      // Only previews: nothing to count against them, so nothing to remember.
+      if (!use.sending && !use.started) uses.delete(key);
     }
   });
 }
@@ -86,6 +91,9 @@ export async function inZipPlace(
     else res.once("close", giveBack);
   }
 }
+
+/** For tests: how many links and visitors are remembered. */
+export const rememberedUses = () => uses.size;
 
 /** For tests. */
 export function forgetShareLinkUse(): void {

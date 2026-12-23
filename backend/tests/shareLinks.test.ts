@@ -11,6 +11,8 @@ import { setPreviewMode, setShareLinkSettings } from "../src/services/settingsSe
 import {
   forgetShareLinkUse,
   inZipPlace,
+  LINK_LIMITS,
+  rememberedUses,
   takePlace,
   VISITOR_LIMITS,
   ZIPS_AT_ONCE,
@@ -314,6 +316,20 @@ describe("the download limit", () => {
     for (let i = 0; i < VISITOR_LIMITS.atOnce; i++)
       expect(() => takePlace(from, answer(true).res, `gone-${i}`)).toThrow("The visitor has left");
     expect(() => takePlace(from, answer().res, "gone-x")).not.toThrow();
+  });
+
+  it("remembers no visitor turned away by the link's limit, nor one who only had previews", () => {
+    const watching = Array.from({ length: LINK_LIMITS.atOnce }, (_, n) => {
+      const { res, leave } = answer();
+      takePlace(visitor(`198.51.100.${n}`), res, "watched", "preview");
+      return leave;
+    });
+    const before = rememberedUses();
+    for (let n = 0; n < 50; n++)
+      expect(() => takePlace(visitor(`203.0.113.${n}`), answer().res, "watched", "preview")).toThrow("Too many");
+    expect(rememberedUses()).toBe(before);
+    watching.forEach((leave) => leave());
+    expect(rememberedUses()).toBe(0);
   });
 
   it("gives a zip's place back once it's written as well as sent", async () => {
