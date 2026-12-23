@@ -57,7 +57,7 @@ export const DOCS = [
     group: "Getting started",
     title: "Install on Unraid",
     nav: "Unraid",
-    description: "Run the Thingport stack on Unraid with the built-in Compose support or Compose Manager.",
+    description: "Install Thingport on Unraid from Community Applications, or run it as a Compose stack.",
   },
   {
     slug: "install/truenas",
