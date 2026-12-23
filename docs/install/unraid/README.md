@@ -29,8 +29,9 @@ FlareSolverr in the same stack.
    The public address and the mail server are optional, among the advanced settings. You can also set both later in
    Administration.
 
-3. In the **Docker** tab, click the Thingport icon and choose **WebUI**, or open `http://<your-unraid-ip>:8580`. The
-   first start sets up the database, so give it a minute. The first account you register becomes the admin account.
+3. In the **Docker** tab, click the Thingport icon and choose **WebUI**, or open `http://<your-unraid-ip>:8580`, with
+   your own web port if you changed it. The first start sets up the database, so give it a minute. The first account you
+   register becomes the admin account.
 4. Set up [FlareSolverr](#flaresolverr), then [check it](#check-it).
 
 ### FlareSolverr
@@ -54,8 +55,8 @@ To stay on one version, edit the container and set **Repository** to an exact on
 
 ### Back up
 
-Back up both folders in `/mnt/user/appdata/thingport-app`, with the container stopped: a copy of a running database may
-not open again.
+Back up the **Data** and **Storage** folders together, with the container stopped: a copy of a running database may not
+open again. Both are in `/mnt/user/appdata/thingport-app` unless you picked another share for one of them.
 
 ### More folders
 
