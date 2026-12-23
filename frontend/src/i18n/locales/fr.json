@@ -2558,7 +2558,10 @@
           "storage_cleanup_started": "Libération d’espace lancée",
           "photos_per_model_changed": "Nombre de photos par modèle modifié",
           "import_supporting_files_changed": "Part des fichiers du site gardés par modèle modifiée",
-          "storage_file_changed": "Fichier stocké modifié"
+          "storage_file_changed": "Fichier stocké modifié",
+          "share_link_settings_changed": "Liens de partage modifiés",
+          "share_link_created": "Lien de partage créé",
+          "share_link_deleted": "Lien de partage supprimé"
         },
         "authorsLinked": "{{count}} modèle(s) relié(s)",
         "descriptionsRefetched": "{{email}} — {{updated}} description(s) sur {{total}} modifiée(s)",
@@ -2608,7 +2611,9 @@
           "forget": "Entrée de {{name}} retirée de « {{model}} »",
           "restoreWaiting": "{{name}} de « {{model}} » attend la prochaine visite de Thingport Grab",
           "restoreLeft": "{{name}} n’est pas revenu dans « {{model}} ». {{reason}}"
-        }
+        },
+        "shareLinksOn": "Liens de partage activés",
+        "shareLinksOff": "Liens de partage désactivés"
       },
       "rendering": {
         "heading": "Rendu",
@@ -3359,6 +3364,19 @@
           "infoOff": "Activés, chacun reçoit ce qu’il avait déjà obtenu. Désactivés, ils sont masqués et conservés.",
           "saveFailed": "Impossible d’enregistrer le réglage des succès.",
           "loadFailed": "Impossible de charger le réglage des succès."
+        },
+        "shareLinks": {
+          "label": "Liens de partage",
+          "summary": "Permettez aux utilisateurs de créer un lien qui ouvre l'un de leurs modèles à n'importe qui, sans compte.",
+          "infoTitle": "Liens de partage",
+          "infoPage": "Un lien ouvre une page avec ce seul modèle. Rien d'autre sur cette instance Thingport n'est accessible depuis cette page.",
+          "infoChoices": "La personne qui crée un lien choisit s'il permet le téléchargement et quand il expire.",
+          "infoAddress": "Les liens utilisent l'adresse publique de l'instance si elle est définie, sinon l'adresse qu'utilise la personne. Les personnes hors de votre réseau ont besoin d'une adresse qu'elles peuvent joindre.",
+          "infoIndependent": "Un réglage à part : ils fonctionnent même sans les fonctions sociales.",
+          "infoOff": "Une fois désactivés, tous les liens cessent aussitôt de fonctionner. Ils sont conservés pour leur réactivation.",
+          "saveFailed": "Impossible d'enregistrer le réglage des liens de partage.",
+          "loadFailed": "Impossible de charger le réglage des liens de partage.",
+          "listHeading": "Liens partagés de tous"
         }
       },
       "backups": {
@@ -9032,6 +9050,55 @@
       "filamentChip": "{{name}}, couleur {{color}}",
       "tooLong": "{{max}} caractères au maximum.",
       "clearPrinter": "Effacer l’imprimante"
+    },
+    "shareLinks": {
+      "action": "Lien de partage…",
+      "title": "Lien de partage",
+      "help": "Toute personne disposant de ce lien peut ouvrir ce modèle sans compte. Elle ne voit rien d'autre de votre bibliothèque. Si vous fermez cette fenêtre sans copier un nouveau lien, il est supprimé.",
+      "address": "Adresse du lien",
+      "copy": "Copier",
+      "copied": "Copié",
+      "access": "Les autres peuvent",
+      "view": "Voir",
+      "viewDownload": "Voir et télécharger",
+      "expires": "Expire",
+      "days7": "7 jours",
+      "days30": "30 jours",
+      "never": "Jamais",
+      "expiresOn": "Expire le {{date}}",
+      "neverExpires": "N'expire jamais",
+      "expired": "Expiré",
+      "expiredHint": "Ce lien a expiré. Choisissez sa durée pour qu'il fonctionne à nouveau.",
+      "licenceWarning": "La licence de ce modèle n'autorise pas le partage de ses fichiers. À vous de décider si vous les partagez quand même.",
+      "delete": "Supprimer le lien",
+      "confirmDelete": "Supprimer le lien vers « {{name}} » ? Il ne fonctionnera plus pour personne.",
+      "loadFailed": "Impossible de charger les liens de partage",
+      "saveFailed": "Impossible d'enregistrer la modification",
+      "deleteFailed": "Impossible de supprimer le lien",
+      "copyFailed": "Impossible de copier le lien. Sélectionnez-le et copiez-le vous-même.",
+      "listTitle": "Liens partagés",
+      "listHelp": "Les modèles que toute personne disposant du lien peut ouvrir sans compte.",
+      "columns": {
+        "model": "Modèle",
+        "by": "Partagé par",
+        "created": "Créé",
+        "opened": "Ouvertures"
+      },
+      "change": "Modifier le lien",
+      "open": "Ouvrir le lien",
+      "empty": "Aucun lien partagé pour l'instant. Choisissez « Lien de partage… » dans le menu d'un modèle pour en créer un.",
+      "page": {
+        "by": "Par {{name}}",
+        "downloadAll": "Tout télécharger ({{size}})",
+        "download": "Télécharger ({{size}})",
+        "viewOnly": "Consultation seule",
+        "gone": "Ce lien ne fonctionne plus",
+        "goneHint": "Demandez-en un nouveau à la personne qui l'a envoyé.",
+        "loadFailed": "Impossible de charger cette page",
+        "files_one": "{{count}} fichier",
+        "files_many": "{{count}} fichiers",
+        "files_other": "{{count}} fichiers"
+      }
     }
   },
   "providers": {

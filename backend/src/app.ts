@@ -49,6 +49,8 @@ import studioRoutes from "./routes/studio";
 import publishRoutes from "./routes/publish";
 import { toolLocks } from "./routes/toolLocks";
 import migrateExportRoutes from "./routes/migrateExport";
+import shareLinkRoutes from "./routes/shareLinks";
+import sharedPageRoutes from "./routes/sharedPages";
 import activityRoutes from "./routes/activity";
 import aiCategorizationRoutes from "./routes/aiCategorization";
 import aiDescriptionRoutes from "./routes/aiDescriptions";
@@ -78,6 +80,8 @@ export function createApp(): Express {
   app.use(pathToken);
   // Another instance copying this one online, with a migration token: it reads its own body, after the token.
   app.use("/api/migrate-export", migrateExportRoutes);
+  // What a share link opens, for anyone who has it: before every router that asks for a sign-in.
+  app.use("/api/s", sharedPageRoutes);
   // A widget's script, HTML and fetch body are larger than the default 100 kB; their own validation sets the limits.
   app.use("/api/widgets", express.json({ limit: "8mb" }));
   // A tool's script and the values it keeps.
@@ -142,6 +146,7 @@ export function createApp(): Express {
   app.use("/api", importQueueRoutes);
   app.use("/api", collectionsRoutes);
   app.use("/api", socialRoutes);
+  app.use("/api", shareLinkRoutes);
   app.use("/api", chatRoutes);
   app.use("/api", federationRoutes);
   app.use("/api", collectionSyncsRoutes);

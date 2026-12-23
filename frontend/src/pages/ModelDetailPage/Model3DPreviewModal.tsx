@@ -49,7 +49,7 @@ const overlayButtonSx = {
 };
 
 type Props = {
-  print: Print;
+  print: Pick<Print, "plates">;
   onClose: () => void;
   /** A model with print profiles, shown as profiles: the panel lists them and the open one's plates. */
   profileEntries?: ProfileEntry[] | null;

@@ -344,6 +344,15 @@ export const DOCS = [
       "Collections that are private, shared with the people you pick or public, found on Explore and under Shared with you, profiles to show them on, and chats with models in them, across connected instances too.",
   },
   {
+    slug: "features/share-links",
+    source: "docs/features/share-links.md",
+    group: "Features",
+    title: "Share links",
+    nav: "Share links",
+    description:
+      "Send one model to anyone with a link. It opens a page of its own without an account, for viewing or downloading, until the day you pick.",
+  },
+  {
     slug: "features/connected-instances",
     source: "docs/features/connected-instances.md",
     group: "Features",

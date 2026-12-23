@@ -5,6 +5,7 @@ import Box from "@mui/material/Box";
 import AddLinkIcon from "@mui/icons-material/AddLink";
 import LinkIcon from "@mui/icons-material/Link";
 import PublishIcon from "@mui/icons-material/Publish";
+import InsertLinkIcon from "@mui/icons-material/InsertLink";
 import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
@@ -34,6 +35,7 @@ import { useConfirm } from "../../components/ConfirmProvider";
 import { useToast } from "../../components/ToastProvider";
 import LinkSourceDialog from "../../components/linkSource/LinkSourceDialog";
 import AddSiteLinkDialog from "../../components/siteLinks/AddSiteLinkDialog";
+import ShareLinkDialog from "../../components/shareLinks/ShareLinkDialog";
 import PublishDialog from "../../components/publish/PublishDialog";
 import MultiPublishDialog from "../../components/publish/MultiPublishDialog";
 import { MANIFESTS, PROVIDER_IDS, type ProviderId } from "../../providers/index.generated";
@@ -44,6 +46,7 @@ import PlateThumbnail from "../../components/media/PlateThumbnail";
 import type { MenuPick } from "../../components/menus/menuAction";
 import { importProviderInfo } from "../../constants/importProviders";
 import { allProvidersOff, useDisabledProviders } from "../../hooks/useProviders";
+import { useSocialStatus } from "../../hooks/useSocialStatus";
 import { folderLabel, shortNames } from "../../utils/fileFolders";
 import { adaptedInfo } from "./AdaptedInfoIcon";
 import AddToCollectionModal from "./AddToCollectionModal";
@@ -86,7 +89,7 @@ export type ModelActionsOptions = {
 
 const THUMB = 28;
 
-type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish" | "publishMulti";
+type DialogName = "collection" | "fillGaps" | "link" | "siteLink" | "publish" | "publishMulti" | "shareLink";
 
 /** The sites a model can be published to (a manifest's `capabilities.publish`). */
 const PUBLISH_SITES = PROVIDER_IDS.filter((id) => "publish" in MANIFESTS[id].capabilities);
@@ -127,6 +130,7 @@ export function useModelActions({
   // Another user's model, from one of their public collections: everything that uses it, nothing that changes it.
   const owner = print.owner ?? null;
   const disabledProviders = useDisabledProviders();
+  const shareLinksOn = useSocialStatus()?.share_links ?? false;
   const canLink = offerLink && !owner && !print.source_provider && !toolOwned && !allProvidersOff(disabledProviders);
   // Its links come with the model page's own fetch, which a model in a list doesn't have.
   const canAddSiteLink =
@@ -444,6 +448,17 @@ export function useModelActions({
       onSelect: customize.start,
     },
   );
+  add(
+    shareLinksOn &&
+      !owner &&
+      !toolOwned && {
+        key: "shareLink",
+        group: "files",
+        label: t("models:shareLinks.action"),
+        icon: <InsertLinkIcon />,
+        onSelect: () => openDialog("shareLink"),
+      },
+  );
   if (!owner) {
     add(
       toolOwned
@@ -716,6 +731,15 @@ export function useModelActions({
           onUpdated={(updated) => onUpdated?.(updated)}
           viewer={viewer}
           initialSection={editSection satisfies EditSection | undefined}
+        />
+      )}
+
+      {dialogOpen("shareLink") && (
+        <ShareLinkDialog
+          printId={print.id}
+          title={print.title || print.name}
+          onClose={closeDialog("shareLink")}
+          onUnauthorized={onUnauthorized}
         />
       )}
 

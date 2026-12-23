@@ -37,6 +37,10 @@ export type SocialStatus = {
   instance_host: string | null;
   /** Achievements are on: badges on My models. Their own switch, apart from social features. */
   achievements: boolean;
+  /** Share links are on: a model can be opened to anyone with its link. Their own switch too. */
+  share_links: boolean;
+  /** They're on and this user has made one: the avatar menu lists them. */
+  has_share_links: boolean;
 };
 
 /** Administration > Users' social features card and its settings. `chats` counts only while `enabled` is on. */

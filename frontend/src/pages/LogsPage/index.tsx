@@ -93,6 +93,9 @@ const ACTION_COLORS: Record<LogAction, ActionColor> = {
   grab_disconnected: "default",
   social_settings_changed: "warning",
   achievement_settings_changed: "warning",
+  share_link_settings_changed: "warning",
+  share_link_created: "info",
+  share_link_deleted: "error",
   chat_room_created: "info",
   chat_room_edited: "default",
   chat_room_deleted: "error",
@@ -200,6 +203,8 @@ export default function LogsPage({ onUnauthorized }: Props) {
       case "collection_item_removed":
       case "collection_sync_enabled":
       case "collection_sync_disabled":
+      case "share_link_created":
+      case "share_link_deleted":
         return typeof d.name === "string" ? d.name : "";
       case "user_invited":
         return typeof d.email === "string" ? d.email : "";
@@ -218,6 +223,10 @@ export default function LogsPage({ onUnauthorized }: Props) {
       case "achievement_settings_changed":
         return typeof d.enabled === "boolean"
           ? t(d.enabled ? "adminSettings.logs.achievementsOn" : "adminSettings.logs.achievementsOff")
+          : "";
+      case "share_link_settings_changed":
+        return typeof d.enabled === "boolean"
+          ? t(d.enabled ? "adminSettings.logs.shareLinksOn" : "adminSettings.logs.shareLinksOff")
           : "";
       case "chat_room_created":
       case "chat_room_edited":

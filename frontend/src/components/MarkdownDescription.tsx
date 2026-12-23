@@ -7,10 +7,10 @@ import { printsApi } from "../api/prints";
 import { dividerBorderColor } from "../theme";
 
 // Stored images are referenced relative to the API, without the auth token.
-function urlTransform(url: string, key: string): string {
-  if (key === "src" && url.startsWith("/description-image/")) return printsApi.fileUrl(url);
+const urlTransform = (base: string) => (url: string, key: string) => {
+  if (key === "src" && url.startsWith("/description-image/")) return printsApi.fileUrl(`${base}${url}`);
   return defaultUrlTransform(url);
-}
+};
 
 const components: Components = {
   a: ({ href, children }) => (
@@ -30,8 +30,17 @@ const remoteComponents: Components = {
 };
 
 /** Renders a model description. Raw HTML in it is not rendered, so it needs no sanitizing. `remote` for one from a
- *  partner instance: no images, so a viewer's browser never reaches anywhere else. */
-export default function MarkdownDescription({ markdown, remote = false }: { markdown: string; remote?: boolean }) {
+ *  partner instance: no images, so a viewer's browser never reaches anywhere else. `imageBase` goes before the stored
+ *  images' paths: a share link's, whose page reads everything through it. */
+export default function MarkdownDescription({
+  markdown,
+  remote = false,
+  imageBase = "",
+}: {
+  markdown: string;
+  remote?: boolean;
+  imageBase?: string;
+}) {
   return (
     <Box
       sx={{
@@ -79,7 +88,7 @@ export default function MarkdownDescription({ markdown, remote = false }: { mark
       <Markdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         components={remote ? remoteComponents : components}
-        urlTransform={remote ? defaultUrlTransform : urlTransform}
+        urlTransform={remote ? defaultUrlTransform : urlTransform(imageBase)}
       >
         {markdown}
       </Markdown>

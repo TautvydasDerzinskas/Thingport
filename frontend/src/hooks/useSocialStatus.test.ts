@@ -11,6 +11,8 @@ const ON: SocialStatus = {
   federation: false,
   instance_host: null,
   achievements: false,
+  share_links: false,
+  has_share_links: false,
 };
 const OFF: SocialStatus = {
   enabled: false,
@@ -19,6 +21,8 @@ const OFF: SocialStatus = {
   federation: false,
   instance_host: null,
   achievements: false,
+  share_links: false,
+  has_share_links: false,
 };
 
 // The status is kept for the whole page, so each test gets the module afresh.
@@ -72,6 +76,18 @@ describe("social status", () => {
     stop();
     await vi.advanceTimersByTimeAsync(120_000);
     expect(status).toHaveBeenCalledTimes(1);
+  });
+  it("asks anew for whoever signs in next", async () => {
+    const { subscribeSocialStatus } = await freshModule();
+    status.mockResolvedValueOnce({ ...ON, has_share_links: true }).mockResolvedValueOnce(ON);
+    const signOut = subscribeSocialStatus(() => undefined);
+    await settle();
+    signOut();
+    const heard: SocialStatus[] = [];
+    subscribeSocialStatus((value) => heard.push(value));
+    await settle();
+    expect(heard).toContainEqual(ON);
+    expect(heard).not.toContainEqual({ ...ON, has_share_links: true });
   });
   it("doesn't ask again for a failure a refresh has already answered", async () => {
     vi.useFakeTimers();

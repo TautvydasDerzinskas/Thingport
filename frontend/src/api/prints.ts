@@ -711,6 +711,8 @@ export function outcomeUnknown(failure: { status: number; code?: string | null }
 export const printsApi = {
   fileUrl: (rel: string) => {
     if (!rel) return rel;
+    // A share link's own files: open to anyone, so the session has no business in the address.
+    if (rel.startsWith("/s/")) return `${apiBase()}${rel}`;
     return appendTokenToUrl(`${apiBase()}${rel}`);
   },
 

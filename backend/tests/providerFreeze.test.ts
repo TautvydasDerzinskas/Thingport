@@ -298,7 +298,10 @@ describe("provider-module freeze", () => {
               : // Another instance copying this one online, also ahead of it.
                 mount.regexp.test("/api/migrate-export/__freeze__")
                 ? "/api/migrate-export"
-                : null;
+                : // What a share link opens, for anyone who has it.
+                  mount.regexp.test("/api/s/__freeze__")
+                  ? "/api/s"
+                  : null;
         if (!prefix) throw new Error(`Unknown Express mount: ${mount.regexp}`);
         const wholeRouter = [importsRoutes, settingsRoutes, providerCollectionsRoutes].includes(mount.handle as never);
         // Providers' own routers are mounted inside one router of theirs (providers/routes.ts).

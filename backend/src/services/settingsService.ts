@@ -140,6 +140,27 @@ export async function setSocialSettings(patch: Partial<SocialSettings>): Promise
   return getSocialSettings();
 }
 
+// Share links (services/shareLinks.ts): anyone with one opens a model without an account. Off until an admin turns them
+// on, and apart from social features, which are between people with accounts.
+export type ShareLinkSettings = { enabled: boolean };
+const SHARE_LINKS_KEY = "share_links";
+
+export async function getShareLinkSettings(): Promise<ShareLinkSettings> {
+  const row = await prisma.setting.findUnique({ where: { key: SHARE_LINKS_KEY } });
+  const value = (row?.value ?? {}) as Partial<ShareLinkSettings>;
+  return { enabled: value.enabled === true };
+}
+
+export async function setShareLinkSettings(settings: ShareLinkSettings): Promise<ShareLinkSettings> {
+  const value = { enabled: settings.enabled };
+  await prisma.setting.upsert({
+    where: { key: SHARE_LINKS_KEY },
+    create: { key: SHARE_LINKS_KEY, value },
+    update: { value },
+  });
+  return value;
+}
+
 // Achievements (services/achievementService.ts): badges users earn, shown on their My models. Off until an admin turns
 // them on, and apart from social features: they work with those off.
 export type AchievementSettings = { enabled: boolean };

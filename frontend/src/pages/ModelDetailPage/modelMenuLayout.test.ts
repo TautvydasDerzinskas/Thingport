@@ -18,6 +18,7 @@ const GROUPS: Record<ModelActionId, ModelActionGroup> = {
   copy: "library",
   download: "files",
   customize: "files",
+  shareLink: "files",
   toolOwned: "manage",
   edit: "manage",
   delete: "danger",

@@ -33,8 +33,9 @@ describe("the file door", () => {
   // fileState instead, or list it with its reason.
   const EXISTS_SYNC_LEFT: Record<string, [count: number, why: string]> = {
     "src/services/printCreation.ts": [1, "whether to make a new plate's pictures: PR 12"],
-    "src/routes/prints.ts": [3, "the picture routes: PR 12"],
-    "src/routes/plates.ts": [4, "a plate's thumbnail, 3D preview and render (PR 12) and an upload's temp file (PR 16)"],
+    "src/routes/prints.ts": [1, "a model's own thumbnail: PR 12"],
+    "src/routes/plates.ts": [1, "an upload's temp file: PR 16"],
+    "src/services/sendModelPictures.ts": [5, "the pictures, 3D previews and renders it sends: PR 12"],
     "src/services/modelPreviewCache.ts": [9, "render markers and cached renders: PR 12"],
     "src/services/previewImageService.ts": [3, "the card picture and its copies: PR 12"],
     "src/services/buildPlatePreviewCache.ts": [2, "a build-plate preview ready or failed: PR 12"],

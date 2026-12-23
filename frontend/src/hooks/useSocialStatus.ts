@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { socialApi, type SocialStatus } from "../api/social";
 
-// Whether social features are on, and Explore offered: the instance's, so one answer does for every caller, and every
-// answer reaches everything showing it -- the sidebar's Explore included. Asked again when an admin switches them here
+// Whether social features are on, and Explore offered: one answer does for every caller, and every answer reaches
+// everything showing it -- the sidebar's Explore included. Kept until nothing shows it, as when signed out: the next to
+// sign in may be someone else, and has_share_links is the user's own. Asked again when an admin switches them here
 // (refreshSocialStatus), when the tab comes back after a while (an admin may have switched them elsewhere), and a little
 // after a failed answer, which counts as off meanwhile.
 const OFF: SocialStatus = {
@@ -12,6 +13,8 @@ const OFF: SocialStatus = {
   federation: false,
   instance_host: null,
   achievements: false,
+  share_links: false,
+  has_share_links: false,
 };
 const STALE_MS = 60_000;
 const RETRY_MS = 30_000;
@@ -61,17 +64,21 @@ export function readSocialStatus(): Promise<SocialStatus> {
   return load();
 }
 
-/** Asks again, as after an admin changed the setting: whatever was asked before doesn't count. Answers with the fresh
- *  status, for a caller that needs it as well as everything showing it. */
-export function refreshSocialStatus(): Promise<SocialStatus> {
+/** Drops the answer, one still on its way, and the asking again a failure had put off. */
+function forget() {
   generation += 1;
   cached = undefined;
   inFlight = null;
-  // This is the asking again a failure had put off.
   if (retry) {
     clearTimeout(retry);
     retry = null;
   }
+}
+
+/** Asks again, as after an admin changed the setting: whatever was asked before doesn't count. Answers with the fresh
+ *  status, for a caller that needs it as well as everything showing it. */
+export function refreshSocialStatus(): Promise<SocialStatus> {
+  forget();
   return load();
 }
 
@@ -83,10 +90,7 @@ export function subscribeSocialStatus(listener: (status: SocialStatus) => void):
   });
   return () => {
     listeners.delete(listener);
-    if (!listeners.size && retry) {
-      clearTimeout(retry);
-      retry = null;
-    }
+    if (!listeners.size) forget();
   };
 }
 

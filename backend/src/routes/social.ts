@@ -66,8 +66,8 @@ router.use(requireAuth);
 // For everyone: whether the sidebar offers Explore and Chats, and whether a collection's form offers making it public.
 router.get(
   "/social",
-  asyncHandler(async (_req, res) => {
-    res.json(await socialStatus());
+  asyncHandler(async (req, res) => {
+    res.json(await socialStatus(req.userId!));
   }),
 );
 

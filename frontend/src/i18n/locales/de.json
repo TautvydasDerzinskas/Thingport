@@ -2458,7 +2458,10 @@
           "storage_cleanup_started": "Speicherfreigabe gestartet",
           "photos_per_model_changed": "Anzahl behaltener Fotos pro Modell geändert",
           "import_supporting_files_changed": "Menge behaltener Website-Dateien pro Modell geändert",
-          "storage_file_changed": "Gespeicherte Datei geändert"
+          "storage_file_changed": "Gespeicherte Datei geändert",
+          "share_link_settings_changed": "Geteilte Links geändert",
+          "share_link_created": "Geteilten Link erstellt",
+          "share_link_deleted": "Geteilten Link gelöscht"
         },
         "authorsLinked": "{{count}} Modell(e) verknüpft",
         "descriptionsRefetched": "{{email}} – {{updated}} von {{total}} Beschreibung(en) geändert",
@@ -2502,7 +2505,9 @@
           "forget": "Eintrag von {{name}} aus „{{model}}“ entfernt",
           "restoreWaiting": "{{name}} aus „{{model}}“ wartet auf den nächsten Besuch von Thingport Grab",
           "restoreLeft": "{{name}} kam nicht in „{{model}}“ zurück. {{reason}}"
-        }
+        },
+        "shareLinksOn": "Geteilte Links ein",
+        "shareLinksOff": "Geteilte Links aus"
       },
       "rendering": {
         "heading": "Rendering",
@@ -3232,6 +3237,19 @@
           "infoOff": "Beim Einschalten bekommen alle, was sie schon erreicht hatten. Ausgeschaltet sind sie ausgeblendet und bleiben erhalten.",
           "saveFailed": "Die Einstellung für Erfolge konnte nicht gespeichert werden.",
           "loadFailed": "Die Einstellung für Erfolge konnte nicht geladen werden."
+        },
+        "shareLinks": {
+          "label": "Geteilte Links",
+          "summary": "Lass Benutzer Links erstellen, mit denen jeder eines ihrer Modelle ohne Konto öffnen kann.",
+          "infoTitle": "Geteilte Links",
+          "infoPage": "Ein Link öffnet eine Seite mit genau diesem Modell. Nichts anderes auf dieser Thingport-Instanz ist von dort erreichbar.",
+          "infoChoices": "Wer einen Link erstellt, wählt, ob er Downloads erlaubt und wann er abläuft.",
+          "infoAddress": "Links verwenden die öffentliche Adresse der Instanz, falls eine festgelegt ist, sonst die Adresse, die die Person gerade verwendet. Personen außerhalb deines Netzwerks brauchen eine, die sie erreichen können.",
+          "infoIndependent": "Ein eigener Schalter: Sie funktionieren auch ohne soziale Funktionen.",
+          "infoOff": "Beim Ausschalten funktioniert sofort kein Link mehr. Sie bleiben gespeichert, bis du sie wieder einschaltest.",
+          "saveFailed": "Die Einstellung für geteilte Links konnte nicht gespeichert werden.",
+          "loadFailed": "Die Einstellung für geteilte Links konnte nicht geladen werden.",
+          "listHeading": "Geteilte Links von allen"
         }
       },
       "backups": {
@@ -8651,6 +8669,54 @@
       "filamentChip": "{{name}}, Farbe {{color}}",
       "tooLong": "Höchstens {{max}} Zeichen.",
       "clearPrinter": "Drucker leeren"
+    },
+    "shareLinks": {
+      "action": "Link teilen…",
+      "title": "Link teilen",
+      "help": "Jeder mit diesem Link kann dieses Modell ohne Konto öffnen. Sonst ist nichts aus deiner Bibliothek zu sehen. Schließt du dies, ohne einen neuen Link zu kopieren, wird er entfernt.",
+      "address": "Linkadresse",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "access": "Andere können",
+      "view": "Ansehen",
+      "viewDownload": "Ansehen und herunterladen",
+      "expires": "Läuft ab",
+      "days7": "7 Tage",
+      "days30": "30 Tage",
+      "never": "Nie",
+      "expiresOn": "Läuft am {{date}} ab",
+      "neverExpires": "Läuft nie ab",
+      "expired": "Abgelaufen",
+      "expiredHint": "Dieser Link ist abgelaufen. Wähle, wie lange er gelten soll, damit er wieder funktioniert.",
+      "licenceWarning": "Die Lizenz dieses Modells erlaubt es nicht, seine Dateien weiterzugeben. Ob du sie trotzdem teilst, entscheidest du.",
+      "delete": "Link löschen",
+      "confirmDelete": "Link zu „{{name}}“ löschen? Er funktioniert dann für niemanden mehr.",
+      "loadFailed": "Die geteilten Links konnten nicht geladen werden",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden",
+      "deleteFailed": "Der Link konnte nicht gelöscht werden",
+      "copyFailed": "Der Link konnte nicht kopiert werden. Markiere ihn und kopiere ihn selbst.",
+      "listTitle": "Geteilte Links",
+      "listHelp": "Modelle, die jeder mit dem Link ohne Konto öffnen kann.",
+      "columns": {
+        "model": "Modell",
+        "by": "Geteilt von",
+        "created": "Erstellt",
+        "opened": "Geöffnet"
+      },
+      "change": "Link ändern",
+      "open": "Link öffnen",
+      "empty": "Noch keine geteilten Links. Wähle „Link teilen…“ im Menü eines Modells, um einen zu erstellen.",
+      "page": {
+        "by": "Von {{name}}",
+        "downloadAll": "Alles herunterladen ({{size}})",
+        "download": "Herunterladen ({{size}})",
+        "viewOnly": "Nur ansehen",
+        "gone": "Dieser Link funktioniert nicht mehr",
+        "goneHint": "Bitte die Person, die ihn geschickt hat, um einen neuen.",
+        "loadFailed": "Diese Seite konnte nicht geladen werden",
+        "files_one": "{{count}} Datei",
+        "files_other": "{{count}} Dateien"
+      }
     }
   },
   "providers": {

@@ -86,6 +86,8 @@ See [Connect an AI assistant with MCP](mcp.md).
   delete or overwrite models, pictures or files stay off until you turn them on.
 - **Not manage itself:** a token can't be used to generate a new token, revoke one or sign in, so a leaked token can't
   be turned into anything more.
+- **Not read or make [share links](../features/share-links.md):** each one opens a model to anyone, so they stay yours to
+  handle in the app.
 - **Not reach administration:** even an admin's token can't open the admin pages or settings, which hold instance
   secrets such as email and Thingiverse credentials.
 

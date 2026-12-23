@@ -2585,7 +2585,10 @@
           "storage_cleanup_started": "Pradėta atlaisvinti vietą",
           "photos_per_model_changed": "Pakeista, kiek nuotraukų paliekama vienam modeliui",
           "import_supporting_files_changed": "Pakeista, kiek svetainės failų paliekama importuojant",
-          "storage_file_changed": "Pakeistas saugomas failas"
+          "storage_file_changed": "Pakeistas saugomas failas",
+          "share_link_settings_changed": "Pakeistos dalijimosi nuorodos",
+          "share_link_created": "Sukurta dalijimosi nuoroda",
+          "share_link_deleted": "Ištrinta dalijimosi nuoroda"
         },
         "authorsLinked": "Susieta modelių: {{count}}",
         "descriptionsRefetched": "{{email}} — pakeista aprašymų: {{updated}} iš {{total}}",
@@ -2639,7 +2642,9 @@
           "forget": "Pašalintas {{name}} įrašas iš „{{model}}“",
           "restoreWaiting": "{{name}} iš „{{model}}“ laukia kito Thingport Grab apsilankymo",
           "restoreLeft": "{{name}} negrįžo į „{{model}}“. {{reason}}"
-        }
+        },
+        "shareLinksOn": "Dalijimosi nuorodos įjungtos",
+        "shareLinksOff": "Dalijimosi nuorodos išjungtos"
       },
       "rendering": {
         "heading": "Atvaizdavimas",
@@ -3404,6 +3409,19 @@
           "infoOff": "Įjungus visi gauna tai, ką jau buvo pelnę. Išjungus jie paslepiami ir išsaugomi.",
           "saveFailed": "Nepavyko išsaugoti pasiekimų nustatymo.",
           "loadFailed": "Nepavyko įkelti pasiekimų nustatymo."
+        },
+        "shareLinks": {
+          "label": "Dalijimosi nuorodos",
+          "summary": "Leiskite naudotojams kurti nuorodas, kurios be paskyros bet kam atidaro vieną jų modelį.",
+          "infoTitle": "Dalijimosi nuorodos",
+          "infoPage": "Nuoroda atidaro puslapį su tuo vienu modeliu. Iš jo nepasieksite nieko kito šiame Thingport serveryje.",
+          "infoChoices": "Nuorodos kūrėjas pasirenka, ar leisti atsisiųsti ir kada ji nustoja galioti.",
+          "infoAddress": "Nuorodose naudojamas viešasis serverio adresas, jei jis nustatytas, kitaip – adresas, kuriuo naudojasi žmogus. Žmonėms už jūsų tinklo reikia jiems pasiekiamo adreso.",
+          "infoIndependent": "Atskiras jungiklis: veikia ir išjungus socialines funkcijas.",
+          "infoOff": "Išjungus visos nuorodos iškart nustoja veikti. Jos išsaugomos, kol vėl įjungsite.",
+          "saveFailed": "Nepavyko išsaugoti dalijimosi nuorodų nustatymo.",
+          "loadFailed": "Nepavyko įkelti dalijimosi nuorodų nustatymo.",
+          "listHeading": "Visų bendrinamos nuorodos"
         }
       },
       "backups": {
@@ -9214,6 +9232,56 @@
       "filamentChip": "{{name}}, spalva {{color}}",
       "tooLong": "Ne daugiau kaip {{max}} simbolių.",
       "clearPrinter": "Išvalyti spausdintuvą"
+    },
+    "shareLinks": {
+      "action": "Dalijimosi nuoroda…",
+      "title": "Dalijimosi nuoroda",
+      "help": "Kiekvienas, turintis šią nuorodą, gali atidaryti šį modelį be paskyros. Nieko daugiau jūsų bibliotekoje jis nemato. Uždarius šį langą nenukopijavus naujos nuorodos, ji pašalinama.",
+      "address": "Nuorodos adresas",
+      "copy": "Kopijuoti",
+      "copied": "Nukopijuota",
+      "access": "Žmonės gali",
+      "view": "Peržiūrėti",
+      "viewDownload": "Peržiūrėti ir atsisiųsti",
+      "expires": "Galioja",
+      "days7": "7 dienas",
+      "days30": "30 dienų",
+      "never": "Visada",
+      "expiresOn": "Galioja iki {{date}}",
+      "neverExpires": "Galioja visada",
+      "expired": "Nebegalioja",
+      "expiredHint": "Ši nuoroda nebegalioja. Pasirinkite, kiek laiko ji turėtų galioti, ir ji vėl veiks.",
+      "licenceWarning": "Šio modelio licencija neleidžia dalytis jo failais. Ar vis tiek jais dalytis, sprendžiate jūs.",
+      "delete": "Ištrinti nuorodą",
+      "confirmDelete": "Ištrinti nuorodą į „{{name}}“? Ji nustos veikti visiems, kas ją turi.",
+      "loadFailed": "Nepavyko įkelti dalijimosi nuorodų",
+      "saveFailed": "Nepavyko išsaugoti pakeitimo",
+      "deleteFailed": "Nepavyko ištrinti nuorodos",
+      "copyFailed": "Nepavyko nukopijuoti nuorodos. Pažymėkite ją ir nukopijuokite patys.",
+      "listTitle": "Bendrinamos nuorodos",
+      "listHelp": "Modeliai, kuriuos be paskyros gali atidaryti kiekvienas, turintis nuorodą.",
+      "columns": {
+        "model": "Modelis",
+        "by": "Dalijasi",
+        "created": "Sukurta",
+        "opened": "Atidaryta"
+      },
+      "change": "Keisti nuorodą",
+      "open": "Atidaryti nuorodą",
+      "empty": "Bendrinamų nuorodų dar nėra. Sukurkite ją modelio meniu pasirinkę „Dalijimosi nuoroda…“.",
+      "page": {
+        "by": "Autorius: {{name}}",
+        "downloadAll": "Atsisiųsti viską ({{size}})",
+        "download": "Atsisiųsti ({{size}})",
+        "viewOnly": "Tik peržiūra",
+        "gone": "Ši nuoroda nebeveikia",
+        "goneHint": "Paprašykite naujos to, kas ją atsiuntė.",
+        "loadFailed": "Nepavyko įkelti šio puslapio",
+        "files_one": "{{count}} failas",
+        "files_few": "{{count}} failai",
+        "files_many": "{{count}} failo",
+        "files_other": "{{count}} failų"
+      }
     }
   },
   "providers": {

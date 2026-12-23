@@ -27,7 +27,14 @@ export default function PlateThumbnail({ plate, size = 32 }: Props) {
   if (plateCaps(plate).preview3d) {
     return (
       <Box sx={boxSx}>
-        <ModelSnapshot url={printsApi.fileUrl(plate.url)} ext={ext} plateId={plate.id} theme="light" compact />
+        <ModelSnapshot
+          url={printsApi.fileUrl(plate.url)}
+          ext={ext}
+          // With its id the picture is saved as the plate's, which a share link's page has no business doing.
+          plateId={plate.url.startsWith("/s/") ? undefined : plate.id}
+          theme="light"
+          compact
+        />
       </Box>
     );
   }

@@ -63,6 +63,25 @@ describe("nginx-config.sh", () => {
     expect(conf).toContain("client_max_body_size 0;");
   });
 
+  it("keeps sessions and share links' keys out of the log", () => {
+    const { conf } = startWith({});
+    const rules = [...conf.matchAll(/^ {4}"~(\^.+)"\s+"(\$.+)";$/gm)].map(([, pattern, logged]) => ({
+      pattern: new RegExp(pattern),
+      logged: logged.replace(/\$(\w+)/g, "$<$1>"),
+    }));
+    const log = (request: string) => {
+      const rule = rules.find(({ pattern }) => pattern.test(request));
+      return rule ? request.replace(rule.pattern, rule.logged) : request;
+    };
+    expect(rules).toHaveLength(3);
+    expect(log("GET /s/Zk3-9f_Qw HTTP/1.1")).toBe("GET /s/*** HTTP/1.1");
+    expect(log("GET /api/s/Zk3-9f_Qw/plate/1/thumb.jpg?v=2 HTTP/1.1")).toBe(
+      "GET /api/s/***/plate/1/thumb.jpg?v=2 HTTP/1.1",
+    );
+    expect(log("GET /api/t/secret/print/1 HTTP/1.1")).toBe("GET /api/t/***/print/1 HTTP/1.1");
+    expect(log("GET /api/social HTTP/1.1")).toBe("GET /api/social HTTP/1.1");
+  });
+
   it("uses 512 when the limit is missing or empty", () => {
     expect(limitOf(undefined).limit).toBe("512");
     expect(limitOf("").limit).toBe("512");
