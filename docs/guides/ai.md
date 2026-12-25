@@ -215,7 +215,7 @@ Thingport and says what's wrong:
   (`ollama pull qwen2.5:7b`).
 - **Timed out**: a local model may still be loading. Try again, or raise the request timeout.
 
-When a provider turns a request down, the error shows its own message after the HTTP status, such as a model name it
-doesn't know or a used-up quota.
+**Test connection** says more than System Health, which shows only the HTTP status: when the provider gives a reason,
+such as a model name it doesn't know or a used-up quota, it follows the status.
 
 Every run is recorded in **Administration → Logs**, with how many models were checked, suggested, applied and failed.

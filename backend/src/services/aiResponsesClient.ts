@@ -1,5 +1,5 @@
 import { toolCall } from "./aiAnswerJson";
-import { effortFor } from "./aiProviderClient";
+import { effortFor, providerWords } from "./aiProviderClient";
 import type { ChatImage, ChatTurn, ToolApi, ToolChatRequest } from "./aiToolChat";
 
 // OpenAI's Responses API, for tool conversations (aiToolChat.ts). Its reasoning models take tools over chat
@@ -79,10 +79,10 @@ type ResponsesAnswer = {
   };
 };
 
-function readTurn(answer: ResponsesAnswer): ChatTurn {
+function readTurn(answer: ResponsesAnswer, apiKey: string | null): ChatTurn {
   if (answer.status === "failed") {
-    const message = answer.error?.message;
-    throw new Error(`The AI provider failed${typeof message === "string" ? `: ${message.slice(0, 300)}` : ""}`);
+    const words = providerWords(JSON.stringify({ error: answer.error }), apiKey);
+    throw new Error(`The AI provider failed${words ? `: ${words}` : ""}`);
   }
   const output = Array.isArray(answer.output) ? answer.output : [];
   const parts = output.flatMap((item) =>
@@ -137,7 +137,7 @@ export const responsesApi: ToolApi = {
       store: false,
     };
   },
-  read: (body, log) => {
+  read: (body, settings, log) => {
     const answer = body as ResponsesAnswer;
     log.debug("turn answered", {
       input_tokens: answer.usage?.input_tokens,
@@ -145,6 +145,6 @@ export const responsesApi: ToolApi = {
       output_tokens: answer.usage?.output_tokens,
       reasoning_tokens: answer.usage?.output_tokens_details?.reasoning_tokens,
     });
-    return readTurn(answer);
+    return readTurn(answer, settings.apiKey);
   },
 };

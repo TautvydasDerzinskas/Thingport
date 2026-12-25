@@ -698,30 +698,48 @@ describe("Studio's assistant", () => {
     ]);
   });
 
-  it("goes back to chat completions when a proxy passes OpenAI's error on but has no Responses API", async () => {
-    const connection = await offer("openai", await startAi());
-    const designId = await newDesign(person.token);
-    script = (body, index) => {
-      if (seen[index].path === "/v1/responses") return { status: 404, body: { detail: "Not Found" } };
-      return body.reasoning_effort === "none"
-        ? openAi([], "Nothing to do.")
-        : {
-            status: 400,
-            body: {
-              error: {
-                message: "Function tools need /v1/responses, or set reasoning_effort to 'none'. Not supported here.",
-              },
-            },
-          };
+  describe("behind a proxy that passes OpenAI's error on but has no Responses API", () => {
+    const refusal = {
+      status: 400,
+      body: {
+        error: { message: "Function tools need /v1/responses, or set reasoning_effort to 'none'. Unsupported." },
+      },
     };
-    const failed = await ask(person.token, designId, "Hello");
-    expect(seen.map(({ path }) => path)).toEqual(["/v1/chat/completions", "/v1/responses", "/v1/chat/completions"]);
-    // What the admin can do about it is in the provider's own words.
-    expect(failed.run).toMatchObject({ status: "failed", error: expect.stringMatching(/reasoning_effort to 'none'/) });
+    const missing = { status: 404, body: { detail: "Not Found" } };
+    const sent = () =>
+      seen.map(({ path, body }) => [
+        path,
+        body.reasoning_effort ?? (body.reasoning as { effort: string } | undefined)?.effort,
+      ]);
 
-    await prisma.aiConnection.update({ where: { id: connection.id }, data: { reasoningEffort: "none" } });
-    expect((await ask(person.token, designId, "Hello")).run.status).toBe("done");
-    expect(seen).toHaveLength(4);
+    it("asks over chat completions without reasoning, and tries the Responses API again next time", async () => {
+      const connection = await offer("openai", await startAi());
+      await prisma.aiConnection.update({ where: { id: connection.id }, data: { reasoningEffort: "low" } });
+      const designId = await newDesign(person.token);
+      script = (body, index) => {
+        if (seen[index].path === "/v1/responses") return missing;
+        return body.reasoning_effort === "none" ? openAi([], "Nothing to do.") : refusal;
+      };
+      expect((await ask(person.token, designId, "Hello")).run.status).toBe("done");
+      expect(sent()).toEqual([
+        ["/v1/chat/completions", "low"],
+        ["/v1/responses", "low"],
+        ["/v1/chat/completions", "none"],
+      ]);
+      // The proxy has the API by now, and the effort wasn't taken for refused.
+      script = () => ({ status: undefined, output: [] });
+      expect((await ask(person.token, designId, "Hello")).run.status).toBe("done");
+      expect(sent().slice(3)).toEqual([["/v1/responses", "low"]]);
+    });
+
+    it("gives the provider's own words when that's turned down too", async () => {
+      await offer("openai", await startAi());
+      const designId = await newDesign(person.token);
+      script = (_body, index) => (seen[index].path === "/v1/responses" ? missing : refusal);
+      const { run } = await ask(person.token, designId, "Hello");
+      expect(run).toMatchObject({ status: "failed", error: expect.stringMatching(/HTTP 400: Function tools need/) });
+      expect(seen).toHaveLength(3);
+    });
   });
 
   describe("over OpenAI's Responses API", () => {
@@ -821,8 +839,8 @@ describe("Studio's assistant", () => {
       expect(await turn()).toMatchObject({ ended: "limit", calls: [] });
       answers({ status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "No." }] }] });
       expect(await turn()).toMatchObject({ ended: "refusal", text: "No." });
-      answers({ status: "failed", error: { message: "Server trouble" }, output: [] });
-      await expect(turn()).rejects.toThrow("The AI provider failed: Server trouble");
+      answers({ status: "failed", error: { message: "Server trouble for sk-test" }, output: [] });
+      await expect(turn()).rejects.toThrow("The AI provider failed: Server trouble for [redacted]");
     });
   });
 

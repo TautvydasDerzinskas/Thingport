@@ -77,7 +77,7 @@ export type ToolApi = {
   url: (baseUrl: string) => string;
   minTurnMs: number;
   body: (settings: ProviderSettings, request: ToolChatRequest, withImages: boolean) => Record<string, unknown>;
-  read: (answer: unknown, log: Logger) => ChatTurn;
+  read: (answer: unknown, settings: ProviderSettings, log: Logger) => ChatTurn;
 };
 
 /** The AI that can't use tools is told apart from any other bad request: the assistant needs them. */
@@ -177,7 +177,7 @@ const chatApi: ToolApi = {
     })),
     tool_choice: "auto",
   }),
-  read: (body, log) => {
+  read: (body, _settings, log) => {
     const answer = body as OpenAiAnswer;
     // OpenAI and the like cache a prompt's unchanged start on their own: this says how much of it they reused.
     log.debug("turn answered", {
@@ -198,17 +198,20 @@ const chatApi: ToolApi = {
 
 // Connections whose chat completions turned tools down and pointed at the Responses API instead.
 const responsesOnly = new Set<string>();
-// Of those, the ones without that API: a proxy that only passed OpenAI's error on.
-const responsesMissing = new Set<string>();
 
 async function openAiToolTurn(settings: ProviderSettings, request: ToolChatRequest): Promise<ChatTurn> {
   if (!settings.baseUrl || !settings.model) throw new Error("Set the API base URL and model name first");
   const connection = `${settings.baseUrl}|${settings.model}`;
+  // A proxy can pass OpenAI's error on without having that API. Chat completions then takes tools only without
+  // reasoning. Found out again each turn, so one bad answer doesn't turn reasoning off until a restart.
+  let responsesMissing = false;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const last = attempt === ATTEMPTS - 1;
-    const api = wantsResponses(settings.baseUrl) || responsesOnly.has(connection) ? responsesApi : chatApi;
+    const api =
+      !responsesMissing && (wantsResponses(settings.baseUrl) || responsesOnly.has(connection)) ? responsesApi : chatApi;
+    const asked: ProviderSettings = responsesMissing ? { ...settings, reasoningEffort: "none" } : settings;
     const withImages = !imagesRejected.has(connection);
-    const sent = api.body(settings, request, withImages);
+    const sent = api.body(asked, request, withImages);
     const timeoutMs = Math.min(MAX_TURN_MS, Math.max(settings.timeoutMs, api.minTurnMs));
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
     try {
@@ -225,23 +228,24 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
         const body = await response.text();
         const problem = response.status === 400 ? body : "";
         const provider = providerWords(body, settings.apiKey);
-        if (api === responsesApi && responsesOnly.has(connection) && [404, 405].includes(response.status)) {
-          responsesOnly.delete(connection);
-          responsesMissing.add(connection);
-          request.log.warn("provider has no Responses API, going back to chat completions", { provider });
+        if (api === responsesApi && !wantsResponses(settings.baseUrl) && [404, 405].includes(response.status)) {
+          responsesMissing = true;
+          request.log.warn("provider has no Responses API, asking over chat completions without reasoning", {
+            provider,
+          });
           attempt--;
           continue;
         }
         // What the provider can't take is left out, and it's asked again; that doesn't count as an attempt.
         // Before the effort: OpenAI's words for this one name the effort too, which isn't what's wrong.
-        const pointsToResponses = api === chatApi && /\/v1\/responses/.test(problem);
-        if (pointsToResponses && !responsesMissing.has(connection)) {
+        if (api === chatApi && /\/v1\/responses/.test(problem)) {
+          if (responsesMissing) throw httpError(response.status, body, settings.apiKey);
           responsesOnly.add(connection);
           request.log.warn("provider takes tools only over its Responses API, asking there", { provider });
           attempt--;
           continue;
         }
-        const left = learnRefusal(settings, sent, problem);
+        const left = learnRefusal(asked, sent, problem);
         if (left) {
           request.log.warn("provider turned a setting down, asking again without it", { setting: left, provider });
           attempt--;
@@ -260,8 +264,7 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
           attempt--;
           continue;
         }
-        // Not when it points to an API it doesn't have: its own words then say which effort does work.
-        if (!pointsToResponses && /tool/i.test(problem) && /support|not allowed|unsupported/i.test(problem)) {
+        if (/tool/i.test(problem) && /support|not allowed|unsupported/i.test(problem)) {
           request.log.warn("provider turned tools down", { provider });
           throw new Error(NO_TOOLS);
         }
@@ -271,7 +274,7 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
         await waitToRetry(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(30000, retryAfter * 1000) : 2000);
         continue;
       }
-      return api.read(await response.json(), request.log);
+      return api.read(await response.json(), settings, request.log);
     } catch (error) {
       if (request.signal.aborted) throw error;
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
