@@ -135,9 +135,6 @@ async function readStream(response: Response, onPiece: () => void): Promise<Chat
   return { choices: [{ message: { content }, finish_reason: finishReason }], usage };
 }
 
-// Connections (base URL and model) that answered 400 to reasoning_effort, so later requests leave it out.
-export const reasoningEffortRejected = new Set<string>();
-
 // A reasoning model's thinking comes out of max_tokens too, so each effort gets room for it on top of the answer.
 // No effort sent leaves the model at its own default, which is about medium.
 export const THINKING_TOKENS: Record<ReasoningEffort | "unset", number> = {
@@ -147,6 +144,69 @@ export const THINKING_TOKENS: Record<ReasoningEffort | "unset", number> = {
   high: 12288,
   unset: 6144,
 };
+
+// What each connection (base URL and model) answered 400 to, so later requests are sent the way it takes them.
+const refused = new Set<string>();
+const refusalKey = (settings: ProviderSettings, what: string) => `${settings.baseUrl}|${settings.model}|${what}`;
+
+/** The connection's reasoning effort, unless its model turned that one down. */
+export function effortFor(settings: ProviderSettings): ReasoningEffort | null {
+  const effort = settings.reasoningEffort;
+  return effort && !refused.has(refusalKey(settings, `effort:${effort}`)) ? effort : null;
+}
+
+/** The token limit and reasoning effort of a chat completions request. */
+export function chatLimits(settings: ProviderSettings, answerTokens: number): Record<string, unknown> {
+  const effort = effortFor(settings);
+  const room = answerTokens + THINKING_TOKENS[effort ?? "unset"];
+  return {
+    // OpenAI's newer models take only max_completion_tokens; some local servers know only max_tokens.
+    ...(refused.has(refusalKey(settings, "max_tokens")) ? { max_completion_tokens: room } : { max_tokens: room }),
+    // Models differ in what they take: "none" stops qwen3 thinking, but gpt-oss ignores it and needs "low".
+    ...(effort ? { reasoning_effort: effort } : {}),
+  };
+}
+
+/**
+ * Reads a 400 for a setting of `sent` the model doesn't take and remembers it, so asking again leaves it out. Returns
+ * its name, or null when the error names none: another bad request says nothing about what the connection takes.
+ */
+export function learnRefusal(
+  settings: ProviderSettings,
+  sent: Record<string, unknown>,
+  problem: string,
+): string | null {
+  if ("max_tokens" in sent && /max_completion_tokens/.test(problem)) {
+    refused.add(refusalKey(settings, "max_tokens"));
+    return "max_tokens";
+  }
+  if ("temperature" in sent && /\btemperature\b/i.test(problem)) {
+    refused.add(refusalKey(settings, "temperature"));
+    return "temperature";
+  }
+  if (("reasoning_effort" in sent || "reasoning" in sent) && /reasoning/i.test(problem)) {
+    refused.add(refusalKey(settings, `effort:${settings.reasoningEffort}`));
+    return "reasoning effort";
+  }
+  return null;
+}
+
+/** A failed answer as an admin should read it: the status and the provider's own words, without the key. */
+export function httpError(status: number, body: string, apiKey: string | null): Error {
+  // OpenAI's own words for a wrong key repeat part of it.
+  if (status === 401) return new Error("The AI provider rejected the API key (HTTP 401)");
+  let message: unknown;
+  try {
+    const json = JSON.parse(body) as { error?: unknown; message?: unknown } | null;
+    const error = json?.error;
+    message = error && typeof error === "object" ? (error as { message?: unknown }).message : (error ?? json?.message);
+  } catch {
+    // A proxy's HTML page: the status says enough.
+  }
+  let words = typeof message === "string" ? message.trim() : "";
+  if (apiKey) words = words.replaceAll(apiKey, "[redacted]");
+  return new Error(`AI provider returned HTTP ${status}${words ? `: ${words.slice(0, 300)}` : ""}`);
+}
 
 /** Throws the given message as the answer's problem, logging what an admin needs to tell why. */
 export type Unusable = (message: string) => Error;
@@ -192,8 +252,6 @@ export async function askProvider<T>(options: AskOptions<T>): Promise<T> {
     read,
   } = options;
   const { stream } = options;
-  const connection = `${settings.baseUrl}|${settings.model}`;
-  let reasoningEffort = reasoningEffortRejected.has(connection) ? null : settings.reasoningEffort;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const last = attempt === attempts - 1;
     const started = Date.now();
@@ -208,6 +266,16 @@ export async function askProvider<T>(options: AskOptions<T>): Promise<T> {
       waited.stalled = true;
       timeout = setTimeout(() => controller.abort(), stream.idleMs);
     };
+    const sent = {
+      model: settings.model,
+      ...(refused.has(refusalKey(settings, "temperature")) ? {} : { temperature: 0 }),
+      // A safety net against a model that loops, not a fit: a normal answer should never reach it. These tasks rarely
+      // need much thought, and a reasoning model spends the same tokens on it before answering.
+      ...chatLimits(settings, answerTokens),
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+      response_format: { type: "json_schema", json_schema: { name: schemaName, strict: true, schema } },
+      messages: [{ role: "user", content }],
+    };
     try {
       const response = await fetch(chatUrl(settings.baseUrl!), {
         method: "POST",
@@ -216,32 +284,19 @@ export async function askProvider<T>(options: AskOptions<T>): Promise<T> {
           ...(settings.apiKey ? { authorization: `Bearer ${settings.apiKey}` } : {}),
         },
         signal: controller.signal,
-        body: JSON.stringify({
-          model: settings.model,
-          temperature: 0,
-          // A safety net against a model that loops, not a fit: a normal answer should never reach it.
-          max_tokens: answerTokens + THINKING_TOKENS[reasoningEffort ?? "unset"],
-          ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
-          response_format: { type: "json_schema", json_schema: { name: schemaName, strict: true, schema } },
-          // These tasks rarely need much thought, and a reasoning model spends max_tokens on it before answering.
-          // Models differ in what they take: "none" stops qwen3 thinking, but gpt-oss ignores it and needs "low".
-          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-          messages: [{ role: "user", content }],
-        }),
+        body: JSON.stringify(sent),
       });
       if (!response.ok) {
-        // Strict providers reject the field outright, e.g. OpenAI for a model that doesn't reason: ask again
-        // without it, which doesn't count as an attempt. Only when the error names it, so another bad request
-        // isn't taken for proof that the connection can't take a reasoning effort.
-        if (response.status === 400 && reasoningEffort && /reasoning/i.test(await response.clone().text())) {
-          reasoningEffort = null;
-          reasoningEffortRejected.add(connection);
-          requestLog.warn("provider rejected reasoning_effort, asking again without it");
+        const problem = await response.text();
+        // Asked again without what the model doesn't take, which doesn't count as an attempt.
+        const left = response.status === 400 ? learnRefusal(settings, sent, problem) : null;
+        if (left) {
+          requestLog.warn("provider turned a setting down, asking again without it", { setting: left });
           attempt--;
           continue;
         }
         const retryable = response.status === 429 || response.status >= 500;
-        if (!retryable || last) throw new Error(`AI provider returned HTTP ${response.status}`);
+        if (!retryable || last) throw httpError(response.status, problem, settings.apiKey);
         const retryAfterHeader = response.headers.get("retry-after");
         const retryAfter = retryAfterHeader === null ? Number.NaN : Number(retryAfterHeader);
         const delay =

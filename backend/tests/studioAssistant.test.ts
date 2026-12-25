@@ -8,6 +8,8 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { createAiConnection } from "../src/services/aiConnectionService";
 import { setAiRetryDelayForTest } from "../src/services/aiProviderClient";
+import { toolChatTurn, type ToolChatRequest } from "../src/services/aiToolChat";
+import { createLogger } from "../src/logger";
 import { DEFAULT_STUDIO_ASSISTANT_PREFS, setStudioAssistantPrefs } from "../src/services/settingsService";
 
 // Studio's assistant end to end: the admin's switch and the AIs it offers, then runs against fake AIs that answer
@@ -17,7 +19,7 @@ const app = createApp();
 const stamp = Date.now();
 const KEY = "sk-ant-test-key";
 
-type Seen = { body: Record<string, unknown> };
+type Seen = { body: Record<string, unknown>; path?: string };
 type Script = (body: Record<string, unknown>, index: number) => unknown | Promise<unknown>;
 
 let server: http.Server | null = null;
@@ -46,7 +48,7 @@ async function startAi(): Promise<string> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
-    seen.push({ body });
+    seen.push({ body, path: req.url });
     const answer = (await script(body, seen.length - 1)) as { status?: number; body?: unknown; content?: unknown[] };
     if (res.destroyed) return;
     if (body.stream && !answer.status) return streamClaude(res, answer as ClaudeMessage);
@@ -523,6 +525,7 @@ describe("Studio's assistant", () => {
       reasoningEffort: null,
     };
     expect((await createAiConnection({ ...base, model: "gpt-4o-mini" })).vision).toBe(true);
+    expect((await createAiConnection({ ...base, model: "gpt-6-luna" })).vision).toBe(true);
     expect((await createAiConnection({ ...base, model: "qwen2.5vl:7b" })).vision).toBe(true);
     expect((await createAiConnection({ ...base, model: "qwen3:8b" })).vision).toBe(false);
     expect((await createAiConnection({ ...base, model: "qwen3:8b", vision: true })).vision).toBe(true);
@@ -642,6 +645,139 @@ describe("Studio's assistant", () => {
     expect(thread.run.steps).toHaveLength(31);
     expect(thread.run.steps.every((step: { ok: boolean }) => step.ok)).toBe(true);
     expect(thread.messages.at(-1)).toMatchObject({ outcome: "done", text: "Finished checking the design." });
+  });
+
+  it("moves to the Responses API when chat completions won't take tools, and keeps the AI's reasoning", async () => {
+    const connection = await offer("openai", await startAi());
+    await prisma.aiConnection.update({ where: { id: connection.id }, data: { reasoningEffort: "medium" } });
+    const designId = await newDesign(person.token);
+    const reasoning = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "sealed" };
+    const call = {
+      type: "function_call",
+      id: "fc_1",
+      call_id: "call_a",
+      name: "studio_add_box",
+      arguments: JSON.stringify({ width: 20, depth: 20, height: 20 }),
+      status: "completed",
+    };
+    script = (_body, index) => {
+      if (seen[index].path === "/v1/chat/completions")
+        return {
+          status: 400,
+          body: {
+            error: {
+              message:
+                "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. " +
+                "To use function tools, use /v1/responses or set reasoning_effort to 'none'.",
+            },
+          },
+        };
+      return index === 1
+        ? { status: undefined, output: [reasoning, call] }
+        : {
+            output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Made a cube." }] }],
+          };
+    };
+    const thread = await ask(person.token, designId, "Make a cube");
+    expect(thread.run).toMatchObject({ status: "done", steps: [{ tool: "studio_add_box", ok: true }] });
+    expect(thread.messages.at(-1)).toMatchObject({ outcome: "done", text: "Made a cube." });
+    // One refusal, then straight there.
+    expect(seen.map(({ path }) => path)).toEqual(["/v1/chat/completions", "/v1/responses", "/v1/responses"]);
+
+    const first = seen[1].body as { tools: Record<string, unknown>[]; input: Record<string, unknown>[] };
+    // The effort isn't taken for what was turned down.
+    expect(first).toMatchObject({ store: false, reasoning: { effort: "medium" }, instructions: expect.any(String) });
+    expect(first.tools.every((tool) => tool.type === "function" && tool.name && tool.strict === false)).toBe(true);
+    expect(first.input).toEqual([{ role: "user", content: expect.stringContaining("Make a cube") }]);
+    // Its reasoning and call go back as they came, with the call's result after them.
+    const second = seen[2].body as { input: Record<string, unknown>[] };
+    expect(second.input.slice(1)).toEqual([
+      reasoning,
+      call,
+      { type: "function_call_output", call_id: "call_a", output: expect.any(String) },
+    ]);
+  });
+
+  describe("over OpenAI's Responses API", () => {
+    const settings = {
+      kind: "openai" as const,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6-astra",
+      apiKey: "sk-test",
+      timeoutMs: 2000,
+      reasoningEffort: null,
+    };
+    const png = { data: "cG5n", mimeType: "image/png" };
+    const chat = (messages: ToolChatRequest["messages"]): ToolChatRequest => ({
+      system: "Build parts.",
+      messages,
+      tools: [{ name: "look", description: "Looks", schema: { type: "object", properties: {} } }],
+      signal: new AbortController().signal,
+      log: createLogger("test"),
+    });
+    const answers = (body: unknown) =>
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(body)));
+    const sentTo = (spy: ReturnType<typeof answers>) => ({
+      url: String(spy.mock.calls[0][0]),
+      body: JSON.parse(String(spy.mock.calls[0][1]?.body)) as { input: unknown[] } & Record<string, unknown>,
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("goes there first for OpenAI itself, with a tool's pictures in its result", async () => {
+      const spy = answers({ status: "completed", output: [] });
+      await toolChatTurn(
+        settings,
+        chat([
+          { role: "user", text: "Look", images: [png] },
+          { role: "assistant", text: "Looking.", calls: [{ id: "call_1", name: "look", args: { from: "top" } }] },
+          { role: "tool", results: [{ id: "call_1", name: "look", text: "Seen", isError: false, images: [png] }] },
+        ]),
+      );
+      const { url, body } = sentTo(spy);
+      expect(url).toBe("https://api.openai.com/v1/responses");
+      expect(body).not.toHaveProperty("reasoning");
+      const picture = { type: "input_image", image_url: "data:image/png;base64,cG5n" };
+      expect(body.input).toEqual([
+        { role: "user", content: [picture, { type: "input_text", text: "Look" }] },
+        { role: "assistant", content: "Looking." },
+        { type: "function_call", call_id: "call_1", name: "look", arguments: '{"from":"top"}' },
+        { type: "function_call_output", call_id: "call_1", output: [{ type: "input_text", text: "Seen" }, picture] },
+      ]);
+    });
+
+    it("leaves out reasoning that came without its content, and the ids tied to it", async () => {
+      const spy = answers({ status: "completed", output: [] });
+      const call = { type: "function_call", call_id: "call_1", name: "look", arguments: "{}" };
+      await toolChatTurn(
+        settings,
+        chat([
+          { role: "user", text: "Look" },
+          {
+            role: "assistant",
+            text: "",
+            calls: [],
+            raw: [
+              { type: "reasoning", id: "rs_1" },
+              { ...call, id: "fc_1" },
+            ],
+          },
+        ]),
+      );
+      expect(sentTo(spy).body.input.slice(1)).toEqual([call]);
+    });
+
+    it("tells a cut-off answer, a refusal and a failure apart", async () => {
+      const call = { type: "function_call", call_id: "call_1", name: "look", arguments: '{"fr' };
+      answers({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [call] });
+      const turn = () => toolChatTurn(settings, chat([{ role: "user", text: "Look" }]));
+      expect(await turn()).toMatchObject({ ended: "limit", calls: [] });
+      answers({ status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "No." }] }] });
+      expect(await turn()).toMatchObject({ ended: "refusal", text: "No." });
+      answers({ status: "failed", error: { message: "Server trouble" }, output: [] });
+      await expect(turn()).rejects.toThrow("The AI provider failed: Server trouble");
+    });
   });
 
   it("says plainly when the AI can't use tools", async () => {

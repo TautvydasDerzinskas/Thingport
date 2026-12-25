@@ -1,17 +1,20 @@
 import type { Logger } from "../logger";
 import { claudeToolTurn } from "./aiAnthropicClient";
+import { responsesApi, wantsResponses } from "./aiResponsesClient";
 import {
+  chatLimits,
   chatUrl,
+  httpError,
+  learnRefusal,
   noSecretError,
   readableNetworkError,
-  reasoningEffortRejected,
-  THINKING_TOKENS,
   waitToRetry,
   type ProviderSettings,
 } from "./aiProviderClient";
 
 // A conversation in which an AI uses tools, one turn at a time, for either kind of AI: the OpenAI-style function
-// calling below, or Claude's tool use (aiAnthropicClient.ts). The caller runs the tools and keeps the conversation.
+// calling below, over chat completions or OpenAI's Responses API (aiResponsesClient.ts), or Claude's tool use
+// (aiAnthropicClient.ts). The caller runs the tools and keeps the conversation.
 
 export type ToolSpec = {
   name: string;
@@ -35,7 +38,7 @@ export type ChatImage = { data: string; mimeType: string };
 export type ChatMessage =
   /** `images` are the person's own pictures, sent with what they asked: only to an AI that sees them. */
   | { role: "user"; text: string; images?: ChatImage[] }
-  /** `raw` is the provider's own answer, replayed as it came: Claude's thinking has to go back unchanged. */
+  /** `raw` is the provider's own answer, replayed as it came: its thinking has to go back unchanged. */
   | { role: "assistant"; text: string; calls: ToolCall[]; raw?: unknown }
   | { role: "tool"; results: ToolResult[] };
 
@@ -64,6 +67,14 @@ const TURN_TOKENS = 8192;
 // A turn can take a while: a long design to read, thinking, a slow local model.
 const MIN_TURN_MS = 120_000;
 const ATTEMPTS = 3;
+
+/** One way of asking an OpenAI-style provider: where, what is sent, and how its answer reads. */
+export type ToolApi = {
+  url: (baseUrl: string) => string;
+  minTurnMs: number;
+  body: (settings: ProviderSettings, request: ToolChatRequest, withImages: boolean) => Record<string, unknown>;
+  read: (answer: unknown, log: Logger) => ChatTurn;
+};
 
 /** The AI that can't use tools is told apart from any other bad request: the assistant needs them. */
 export const NO_TOOLS = "This AI can't use tools, which the Studio assistant needs. Pick another one.";
@@ -137,63 +148,101 @@ type OpenAiAnswer = {
   }[];
 };
 
+/** A call with its arguments read: JSON text, or an object from the providers that send one. */
+export function toolCall(id: string, name: string, given: unknown): ToolCall {
+  if (given && typeof given === "object" && !Array.isArray(given))
+    return { id, name, args: given as Record<string, unknown> };
+  try {
+    const parsed: unknown = JSON.parse(typeof given === "string" && given.trim() ? given : "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return { id, name, args: parsed as Record<string, unknown> };
+  } catch {
+    // Falls through to an invalid call.
+  }
+  return { id, name, args: {}, invalid: String(given).slice(0, 200) };
+}
+
 function readCalls(answer: OpenAiAnswer): ToolCall[] {
   const raw = answer.choices?.[0]?.message?.tool_calls;
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((call, index): ToolCall[] => {
     const name = call.function?.name;
     if (typeof name !== "string") return [];
-    // Ollama names no ids, and some providers send the arguments as an object rather than JSON text.
+    // Ollama names no ids.
     const id = typeof call.id === "string" && call.id ? call.id : `call_${index}`;
-    const given = call.function?.arguments;
-    if (given && typeof given === "object" && !Array.isArray(given))
-      return [{ id, name, args: given as Record<string, unknown> }];
-    try {
-      const parsed: unknown = JSON.parse(typeof given === "string" && given.trim() ? given : "{}");
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-        return [{ id, name, args: parsed as Record<string, unknown> }];
-    } catch {
-      // Falls through to an invalid call.
-    }
-    return [{ id, name, args: {}, invalid: String(given).slice(0, 200) }];
+    return [toolCall(id, name, call.function?.arguments)];
   });
 }
+
+const chatApi: ToolApi = {
+  url: chatUrl,
+  minTurnMs: MIN_TURN_MS,
+  body: (settings, request, withImages) => ({
+    model: settings.model,
+    ...chatLimits(settings, TURN_TOKENS),
+    messages: openAiMessages(request, withImages),
+    tools: request.tools.map((tool) => ({
+      type: "function",
+      function: { name: tool.name, description: tool.description, parameters: tool.schema },
+    })),
+    tool_choice: "auto",
+  }),
+  read: (body, log) => {
+    const answer = body as OpenAiAnswer;
+    // OpenAI and the like cache a prompt's unchanged start on their own: this says how much of it they reused.
+    log.debug("turn answered", {
+      input_tokens: answer.usage?.prompt_tokens,
+      cached_tokens: answer.usage?.prompt_tokens_details?.cached_tokens,
+      output_tokens: answer.usage?.completion_tokens,
+    });
+    const content = answer.choices?.[0]?.message?.content;
+    const calls = readCalls(answer);
+    const finish = answer.choices?.[0]?.finish_reason;
+    return {
+      text: typeof content === "string" ? content.trim() : "",
+      calls,
+      ended: calls.length ? "tools" : finish === "length" ? "limit" : "answer",
+    };
+  },
+};
+
+// Connections whose chat completions turned tools down and pointed at the Responses API instead.
+const responsesOnly = new Set<string>();
 
 async function openAiToolTurn(settings: ProviderSettings, request: ToolChatRequest): Promise<ChatTurn> {
   if (!settings.baseUrl || !settings.model) throw new Error("Set the API base URL and model name first");
   const connection = `${settings.baseUrl}|${settings.model}`;
-  let reasoningEffort = reasoningEffortRejected.has(connection) ? null : settings.reasoningEffort;
-  let withImages = !imagesRejected.has(connection);
-  const timeoutMs = Math.max(settings.timeoutMs, MIN_TURN_MS);
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const last = attempt === ATTEMPTS - 1;
+    const api = wantsResponses(settings.baseUrl) || responsesOnly.has(connection) ? responsesApi : chatApi;
+    const withImages = !imagesRejected.has(connection);
+    const sent = api.body(settings, request, withImages);
+    const timeoutMs = Math.max(settings.timeoutMs, api.minTurnMs);
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
     try {
-      const response = await fetch(chatUrl(settings.baseUrl), {
+      const response = await fetch(api.url(settings.baseUrl), {
         method: "POST",
         headers: {
           "content-type": "application/json",
           ...(settings.apiKey ? { authorization: `Bearer ${settings.apiKey}` } : {}),
         },
         signal,
-        body: JSON.stringify({
-          model: settings.model,
-          max_tokens: TURN_TOKENS + THINKING_TOKENS[reasoningEffort ?? "unset"],
-          messages: openAiMessages(request, withImages),
-          tools: request.tools.map((tool) => ({
-            type: "function",
-            function: { name: tool.name, description: tool.description, parameters: tool.schema },
-          })),
-          tool_choice: "auto",
-          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-        }),
+        body: JSON.stringify(sent),
       });
       if (!response.ok) {
-        const problem = response.status === 400 ? await response.text() : "";
+        const body = await response.text();
+        const problem = response.status === 400 ? body : "";
         // What the provider can't take is left out, and it's asked again; that doesn't count as an attempt.
-        if (reasoningEffort && /reasoning/i.test(problem)) {
-          reasoningEffort = null;
-          reasoningEffortRejected.add(connection);
+        // Before the effort: OpenAI's words for this one name the effort too, which isn't what's wrong.
+        if (api === chatApi && /\/v1\/responses/.test(problem)) {
+          responsesOnly.add(connection);
+          request.log.warn("provider takes tools only over its Responses API, asking there");
+          attempt--;
+          continue;
+        }
+        const left = learnRefusal(settings, sent, problem);
+        if (left) {
+          request.log.warn("provider turned a setting down, asking again without it", { setting: left });
           attempt--;
           continue;
         }
@@ -203,7 +252,6 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
         )
           throw new Error(NO_PICTURES);
         if (withImages && /image/i.test(problem)) {
-          withImages = false;
           imagesRejected.add(connection);
           request.log.warn("provider turned pictures down, asking again without them");
           attempt--;
@@ -211,27 +259,12 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
         }
         if (/tool/i.test(problem) && /support|not allowed|unsupported/i.test(problem)) throw new Error(NO_TOOLS);
         const retryable = response.status === 429 || response.status >= 500;
-        if (!retryable || last) throw new Error(`AI provider returned HTTP ${response.status}`);
+        if (!retryable || last) throw httpError(response.status, body, settings.apiKey);
         const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN);
         await waitToRetry(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(30000, retryAfter * 1000) : 2000);
         continue;
       }
-      const answer = (await response.json()) as OpenAiAnswer;
-      // OpenAI and the like cache a prompt's unchanged start on their own: this says how much of it they reused.
-      request.log.debug("turn answered", {
-        input_tokens: answer.usage?.prompt_tokens,
-        cached_tokens: answer.usage?.prompt_tokens_details?.cached_tokens,
-        output_tokens: answer.usage?.completion_tokens,
-      });
-      const content = answer.choices?.[0]?.message?.content;
-      const text = typeof content === "string" ? content.trim() : "";
-      const calls = readCalls(answer);
-      const finish = answer.choices?.[0]?.finish_reason;
-      return {
-        text,
-        calls,
-        ended: calls.length ? "tools" : finish === "length" ? "limit" : "answer",
-      };
+      return api.read(await response.json(), request.log);
     } catch (error) {
       if (request.signal.aborted) throw error;
       const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
