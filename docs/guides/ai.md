@@ -177,7 +177,8 @@ An admin also finds **Add AI model** and **Choose available models** at the bott
 
 With OpenAI's own models the assistant uses OpenAI's Responses API, so a reasoning model thinks between steps and
 remembers why it did what it did. A higher **Reasoning effort** gives better designs, slower and at a higher price.
-Thingport asks OpenAI not to store these requests.
+One request may take up to 10 minutes in all, so lower the effort if a run stops there. A restricted API key needs
+write access to Responses. Thingport asks OpenAI not to store these requests.
 
 The assistant needs a model that can use tools (function calling). Claude and the larger cloud models can; small local
 models often can't, and the box says so. Every prompt is billed to a cloud AI's account, and a request may take several

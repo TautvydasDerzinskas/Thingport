@@ -698,6 +698,32 @@ describe("Studio's assistant", () => {
     ]);
   });
 
+  it("goes back to chat completions when a proxy passes OpenAI's error on but has no Responses API", async () => {
+    const connection = await offer("openai", await startAi());
+    const designId = await newDesign(person.token);
+    script = (body, index) => {
+      if (seen[index].path === "/v1/responses") return { status: 404, body: { detail: "Not Found" } };
+      return body.reasoning_effort === "none"
+        ? openAi([], "Nothing to do.")
+        : {
+            status: 400,
+            body: {
+              error: {
+                message: "Function tools need /v1/responses, or set reasoning_effort to 'none'. Not supported here.",
+              },
+            },
+          };
+    };
+    const failed = await ask(person.token, designId, "Hello");
+    expect(seen.map(({ path }) => path)).toEqual(["/v1/chat/completions", "/v1/responses", "/v1/chat/completions"]);
+    // What the admin can do about it is in the provider's own words.
+    expect(failed.run).toMatchObject({ status: "failed", error: expect.stringMatching(/reasoning_effort to 'none'/) });
+
+    await prisma.aiConnection.update({ where: { id: connection.id }, data: { reasoningEffort: "none" } });
+    expect((await ask(person.token, designId, "Hello")).run.status).toBe("done");
+    expect(seen).toHaveLength(4);
+  });
+
   describe("over OpenAI's Responses API", () => {
     const settings = {
       kind: "openai" as const,
@@ -766,6 +792,26 @@ describe("Studio's assistant", () => {
         ]),
       );
       expect(sentTo(spy).body.input.slice(1)).toEqual([call]);
+    });
+
+    it("drops an effort the model turns down, but not over an error about its reasoning items", async () => {
+      let error = {
+        message: "Item 'rs_1' of type 'reasoning' was provided without its following item.",
+        param: "input",
+      };
+      const efforts: unknown[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        const { reasoning } = JSON.parse(String(init?.body)) as { reasoning?: { effort: string } };
+        efforts.push(reasoning?.effort);
+        return reasoning
+          ? new Response(JSON.stringify({ error }), { status: 400 })
+          : new Response(JSON.stringify({ status: "completed", output: [] }));
+      });
+      const turn = () => toolChatTurn({ ...settings, reasoningEffort: "none" }, chat([{ role: "user", text: "Look" }]));
+      await expect(turn()).rejects.toThrow("HTTP 400: Item 'rs_1'");
+      error = { message: "Unsupported value: 'none' is not supported with this model.", param: "reasoning.effort" };
+      expect(await turn()).toMatchObject({ ended: "answer" });
+      expect(efforts).toEqual(["none", "none", undefined]);
     });
 
     it("tells a cut-off answer, a refusal and a failure apart", async () => {

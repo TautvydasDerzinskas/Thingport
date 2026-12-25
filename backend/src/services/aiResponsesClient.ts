@@ -1,10 +1,11 @@
+import { toolCall } from "./aiAnswerJson";
 import { effortFor } from "./aiProviderClient";
-import { toolCall, type ChatImage, type ChatTurn, type ToolApi, type ToolChatRequest } from "./aiToolChat";
+import type { ChatImage, ChatTurn, ToolApi, ToolChatRequest } from "./aiToolChat";
 
 // OpenAI's Responses API, for tool conversations (aiToolChat.ts). Its reasoning models take tools over chat
 // completions only without reasoning, or not at all; here they think between tool calls and keep those thoughts.
 
-// Not streamed, so a turn's thinking all falls in one wait. Just under the 5 minutes fetch gives an answer to start.
+// Not streamed, so a turn's thinking all falls in one wait.
 const MIN_TURN_MS = 290_000;
 
 type Item = Record<string, unknown> & { type?: unknown };

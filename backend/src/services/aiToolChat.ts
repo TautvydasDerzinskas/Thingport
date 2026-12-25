@@ -1,5 +1,6 @@
 import type { Logger } from "../logger";
 import { claudeToolTurn } from "./aiAnthropicClient";
+import { toolCall } from "./aiAnswerJson";
 import { responsesApi, wantsResponses } from "./aiResponsesClient";
 import {
   chatLimits,
@@ -7,6 +8,7 @@ import {
   httpError,
   learnRefusal,
   noSecretError,
+  providerWords,
   readableNetworkError,
   waitToRetry,
   type ProviderSettings,
@@ -66,6 +68,8 @@ export type ToolChatRequest = {
 const TURN_TOKENS = 8192;
 // A turn can take a while: a long design to read, thinking, a slow local model.
 const MIN_TURN_MS = 120_000;
+// Fetch gives an answer 5 minutes to start, and running into that reads as an unreachable provider.
+const MAX_TURN_MS = 290_000;
 const ATTEMPTS = 3;
 
 /** One way of asking an OpenAI-style provider: where, what is sent, and how its answer reads. */
@@ -148,20 +152,6 @@ type OpenAiAnswer = {
   }[];
 };
 
-/** A call with its arguments read: JSON text, or an object from the providers that send one. */
-export function toolCall(id: string, name: string, given: unknown): ToolCall {
-  if (given && typeof given === "object" && !Array.isArray(given))
-    return { id, name, args: given as Record<string, unknown> };
-  try {
-    const parsed: unknown = JSON.parse(typeof given === "string" && given.trim() ? given : "{}");
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return { id, name, args: parsed as Record<string, unknown> };
-  } catch {
-    // Falls through to an invalid call.
-  }
-  return { id, name, args: {}, invalid: String(given).slice(0, 200) };
-}
-
 function readCalls(answer: OpenAiAnswer): ToolCall[] {
   const raw = answer.choices?.[0]?.message?.tool_calls;
   if (!Array.isArray(raw)) return [];
@@ -208,6 +198,8 @@ const chatApi: ToolApi = {
 
 // Connections whose chat completions turned tools down and pointed at the Responses API instead.
 const responsesOnly = new Set<string>();
+// Of those, the ones without that API: a proxy that only passed OpenAI's error on.
+const responsesMissing = new Set<string>();
 
 async function openAiToolTurn(settings: ProviderSettings, request: ToolChatRequest): Promise<ChatTurn> {
   if (!settings.baseUrl || !settings.model) throw new Error("Set the API base URL and model name first");
@@ -217,7 +209,7 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
     const api = wantsResponses(settings.baseUrl) || responsesOnly.has(connection) ? responsesApi : chatApi;
     const withImages = !imagesRejected.has(connection);
     const sent = api.body(settings, request, withImages);
-    const timeoutMs = Math.max(settings.timeoutMs, api.minTurnMs);
+    const timeoutMs = Math.min(MAX_TURN_MS, Math.max(settings.timeoutMs, api.minTurnMs));
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
     try {
       const response = await fetch(api.url(settings.baseUrl), {
@@ -232,32 +224,47 @@ async function openAiToolTurn(settings: ProviderSettings, request: ToolChatReque
       if (!response.ok) {
         const body = await response.text();
         const problem = response.status === 400 ? body : "";
+        const provider = providerWords(body, settings.apiKey);
+        if (api === responsesApi && responsesOnly.has(connection) && [404, 405].includes(response.status)) {
+          responsesOnly.delete(connection);
+          responsesMissing.add(connection);
+          request.log.warn("provider has no Responses API, going back to chat completions", { provider });
+          attempt--;
+          continue;
+        }
         // What the provider can't take is left out, and it's asked again; that doesn't count as an attempt.
         // Before the effort: OpenAI's words for this one name the effort too, which isn't what's wrong.
-        if (api === chatApi && /\/v1\/responses/.test(problem)) {
+        const pointsToResponses = api === chatApi && /\/v1\/responses/.test(problem);
+        if (pointsToResponses && !responsesMissing.has(connection)) {
           responsesOnly.add(connection);
-          request.log.warn("provider takes tools only over its Responses API, asking there");
+          request.log.warn("provider takes tools only over its Responses API, asking there", { provider });
           attempt--;
           continue;
         }
         const left = learnRefusal(settings, sent, problem);
         if (left) {
-          request.log.warn("provider turned a setting down, asking again without it", { setting: left });
+          request.log.warn("provider turned a setting down, asking again without it", { setting: left, provider });
           attempt--;
           continue;
         }
         if (
           /image/i.test(problem) &&
           request.messages.some((message) => message.role === "user" && message.images?.length)
-        )
+        ) {
+          request.log.warn("provider turned the person's pictures down", { provider });
           throw new Error(NO_PICTURES);
+        }
         if (withImages && /image/i.test(problem)) {
           imagesRejected.add(connection);
-          request.log.warn("provider turned pictures down, asking again without them");
+          request.log.warn("provider turned pictures down, asking again without them", { provider });
           attempt--;
           continue;
         }
-        if (/tool/i.test(problem) && /support|not allowed|unsupported/i.test(problem)) throw new Error(NO_TOOLS);
+        // Not when it points to an API it doesn't have: its own words then say which effort does work.
+        if (!pointsToResponses && /tool/i.test(problem) && /support|not allowed|unsupported/i.test(problem)) {
+          request.log.warn("provider turned tools down", { provider });
+          throw new Error(NO_TOOLS);
+        }
         const retryable = response.status === 429 || response.status >= 500;
         if (!retryable || last) throw httpError(response.status, body, settings.apiKey);
         const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN);

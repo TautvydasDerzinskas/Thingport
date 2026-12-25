@@ -995,6 +995,10 @@ describe("AI categorization", () => {
     expect(await errorFor(401, { error: { message: "Incorrect API key provided: sk-se***t-1" } })).toBe(
       "The AI provider rejected the API key (HTTP 401)",
     );
+    // A restricted key is the right one, without the right to do this.
+    expect(await errorFor(401, { error: { message: "Missing scopes: api.responses.write" } })).toBe(
+      "AI provider returned HTTP 401: Missing scopes: api.responses.write",
+    );
   });
 
   it("treats a 400 that isn't about reasoning as a failed request, not a rejected reasoning_effort", async () => {

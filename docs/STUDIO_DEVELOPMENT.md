@@ -155,8 +155,8 @@ The page's **Ask AI** box runs an assistant on the server (`backend/src/services
 - **Either kind of AI.** `aiToolChat.ts` keeps one conversation format and turns it into OpenAI-style function calling,
   OpenAI's Responses API (`aiResponsesClient.ts`: always at `api.openai.com`, elsewhere once a provider's error points
   there, as OpenAI's reasoning models don't take tools and reasoning together over chat completions; nothing is
-  stored, so the encrypted reasoning is replayed), or Claude's tool use (`claudeToolTurn` in `aiAnthropicClient.ts`, streamed, its answers replayed as they came so its
-  thinking and its tool searches go back unchanged).
+  stored, so the encrypted reasoning is replayed), or Claude's tool use (`claudeToolTurn` in `aiAnthropicClient.ts`,
+  streamed, its answers replayed as they came so its thinking and its tool searches go back unchanged).
 - **Three ways to send the tools** (`ToolMode`). Every schema is inlined and tightened (no `additionalProperties`, no
   ±10 m coordinate limits, a vector's item once): the server checks each call anyway.
   - `search`, for Claude: the `CORE` tools loaded, the rest `defer_loading` behind its BM25 tool search, with a line in

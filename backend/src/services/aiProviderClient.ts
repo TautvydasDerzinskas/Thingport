@@ -167,16 +167,38 @@ export function chatLimits(settings: ProviderSettings, answerTokens: number): Re
   };
 }
 
+/** What a failed answer's JSON says: the provider's own message, and the setting it's about when it names one. */
+function readProblem(body: string): { message?: string; param: string } {
+  try {
+    const json = JSON.parse(body) as { error?: unknown; message?: unknown } | null;
+    const error = json?.error;
+    const inner = error && typeof error === "object" ? (error as { message?: unknown; param?: unknown }) : null;
+    const message = inner ? inner.message : (error ?? json?.message);
+    return {
+      ...(typeof message === "string" ? { message: message.trim() } : {}),
+      param: typeof inner?.param === "string" ? inner.param : "",
+    };
+  } catch {
+    // A proxy's HTML page, or plain text.
+    return { param: "" };
+  }
+}
+
+/** The provider's own words for what went wrong, short and without the key; empty when it gave none. */
+export function providerWords(body: string, apiKey: string | null): string {
+  const message = readProblem(body).message ?? "";
+  return (apiKey ? message.replaceAll(apiKey, "[redacted]") : message).slice(0, 300);
+}
+
 /**
  * Reads a 400 for a setting of `sent` the model doesn't take and remembers it, so asking again leaves it out. Returns
  * its name, or null when the error names none: another bad request says nothing about what the connection takes.
  */
-export function learnRefusal(
-  settings: ProviderSettings,
-  sent: Record<string, unknown>,
-  problem: string,
-): string | null {
-  if ("max_tokens" in sent && /max_completion_tokens/.test(problem)) {
+export function learnRefusal(settings: ProviderSettings, sent: Record<string, unknown>, body: string): string | null {
+  // Not the whole body when it has a message: some servers repeat the request in it.
+  const { message = body, param } = readProblem(body);
+  const problem = `${param} ${message}`;
+  if ("max_tokens" in sent && /max_completion_tokens/.test(problem) && /support|instead/i.test(problem)) {
     refused.add(refusalKey(settings, "max_tokens"));
     return "max_tokens";
   }
@@ -184,7 +206,9 @@ export function learnRefusal(
     refused.add(refusalKey(settings, "temperature"));
     return "temperature";
   }
-  if (("reasoning_effort" in sent || "reasoning" in sent) && /reasoning/i.test(problem)) {
+  // The Responses API is also sent reasoning items back, and an error about one of those isn't about the effort.
+  const aboutEffort = "reasoning" in sent ? /^reasoning|effort/i : /reasoning/i;
+  if (("reasoning_effort" in sent || "reasoning" in sent) && aboutEffort.test(problem)) {
     refused.add(refusalKey(settings, `effort:${settings.reasoningEffort}`));
     return "reasoning effort";
   }
@@ -193,19 +217,11 @@ export function learnRefusal(
 
 /** A failed answer as an admin should read it: the status and the provider's own words, without the key. */
 export function httpError(status: number, body: string, apiKey: string | null): Error {
-  // OpenAI's own words for a wrong key repeat part of it.
-  if (status === 401) return new Error("The AI provider rejected the API key (HTTP 401)");
-  let message: unknown;
-  try {
-    const json = JSON.parse(body) as { error?: unknown; message?: unknown } | null;
-    const error = json?.error;
-    message = error && typeof error === "object" ? (error as { message?: unknown }).message : (error ?? json?.message);
-  } catch {
-    // A proxy's HTML page: the status says enough.
-  }
-  let words = typeof message === "string" ? message.trim() : "";
-  if (apiKey) words = words.replaceAll(apiKey, "[redacted]");
-  return new Error(`AI provider returned HTTP ${status}${words ? `: ${words.slice(0, 300)}` : ""}`);
+  const words = providerWords(body, apiKey);
+  // OpenAI's own words for a wrong key repeat part of it. A key that's right but restricted is a 401 there too.
+  if (status === 401 && !/scope|permission/i.test(words))
+    return new Error("The AI provider rejected the API key (HTTP 401)");
+  return new Error(`AI provider returned HTTP ${status}${words ? `: ${words}` : ""}`);
 }
 
 /** Throws the given message as the answer's problem, logging what an admin needs to tell why. */
@@ -291,7 +307,10 @@ export async function askProvider<T>(options: AskOptions<T>): Promise<T> {
         // Asked again without what the model doesn't take, which doesn't count as an attempt.
         const left = response.status === 400 ? learnRefusal(settings, sent, problem) : null;
         if (left) {
-          requestLog.warn("provider turned a setting down, asking again without it", { setting: left });
+          requestLog.warn("provider turned a setting down, asking again without it", {
+            setting: left,
+            provider: providerWords(problem, settings.apiKey),
+          });
           attempt--;
           continue;
         }
