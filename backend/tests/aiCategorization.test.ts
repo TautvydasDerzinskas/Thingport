@@ -118,7 +118,12 @@ async function startProvider(handler: ProviderHandler) {
             : JSON.stringify(await toProviderJson(body, content));
         const finishReason = isAnswer(reply) ? "stop" : (reply.finishReason ?? "stop");
         const usage = isAnswer(reply) ? undefined : reply.usage;
-        res.end(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: finishReason }], usage }));
+        // An error's body is the provider's own, not an answer.
+        res.end(
+          status >= 400
+            ? text
+            : JSON.stringify({ choices: [{ message: { content: text }, finish_reason: finishReason }], usage }),
+        );
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: error instanceof Error ? error.message : "provider failed" }));
@@ -912,6 +917,88 @@ describe("AI categorization", () => {
     expect(bodies.map((body) => "reasoning_effort" in body)).toEqual([true, false]);
     expect(await recategorize()).toBe(200);
     expect(bodies.map((body) => "reasoning_effort" in body)).toEqual([true, false, false]);
+  });
+
+  it("saves and uses an OpenAI model that takes neither max_tokens nor a temperature (#599)", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    // gpt-6-luna's answers, one refusal at a time.
+    const baseUrl = await startProvider((body) => {
+      bodies.push(body);
+      const message =
+        "max_tokens" in body
+          ? "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+          : "temperature" in body
+            ? "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported."
+            : null;
+      return message
+        ? { status: 400, content: JSON.stringify({ error: { message } }) }
+        : { category_id: null, confidence: 1, reason: "none" };
+    });
+    const saved = await request(app)
+      .post("/api/settings/ai-connections")
+      .set(auth())
+      .send({ base_url: baseUrl, model: "gpt-6-luna", reasoning_effort: "none" });
+    expect(saved.status).toBe(201);
+    expect(saved.body.vision).toBe(true);
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).toMatchObject({ temperature: 0, max_tokens: expect.any(Number) });
+    // Only what it turned down is gone: the effort it was given still goes along.
+    expect(bodies[2]).toMatchObject({ max_completion_tokens: bodies[0].max_tokens, reasoning_effort: "none" });
+    expect(bodies[2]).not.toHaveProperty("max_tokens");
+    expect(bodies[2]).not.toHaveProperty("temperature");
+
+    // Remembered: the next request is right the first time.
+    const again = await request(app).post("/api/settings/ai-connections/test").set(auth()).send({ id: saved.body.id });
+    expect(again.body.ok).toBe(true);
+    expect(bodies).toHaveLength(4);
+  });
+
+  it("still sends an effort the model takes after it turned another one down", async () => {
+    const efforts: unknown[] = [];
+    const baseUrl = await startProvider((body) => {
+      efforts.push(body.reasoning_effort);
+      return body.reasoning_effort === "none"
+        ? {
+            status: 400,
+            content: JSON.stringify({
+              error: { message: "Unsupported value: 'none' is not supported.", param: "reasoning_effort" },
+            }),
+          }
+        : { category_id: null, confidence: 1, reason: "none" };
+    });
+    const test = (reasoning_effort: string) =>
+      request(app)
+        .post("/api/settings/ai-connections/test")
+        .set(auth())
+        .send({ base_url: baseUrl, model: "gpt-6.2-sol", reasoning_effort });
+    expect((await test("none")).body.ok).toBe(true);
+    expect((await test("low")).body.ok).toBe(true);
+    expect(efforts).toEqual(["none", undefined, "low"]);
+  });
+
+  it("says why the provider turned a request down, without the key", async () => {
+    let reply: ProviderReply = { status: 400 };
+    const baseUrl = await startProvider(() => reply);
+    const errorFor = async (status: number, body: unknown) => {
+      reply = { status, content: typeof body === "string" ? body : JSON.stringify(body) };
+      const res = await request(app)
+        .post("/api/settings/ai-connections/test")
+        .set(auth())
+        .send({ base_url: baseUrl, model: "missing", api_key: "sk-secret-1" });
+      return res.body.error as string;
+    };
+    expect(await errorFor(404, { error: { message: "No model missing for sk-secret-1" } })).toBe(
+      "AI provider returned HTTP 404: No model missing for [redacted]",
+    );
+    expect(await errorFor(429, { error: "Quota used up" })).toBe("AI provider returned HTTP 429: Quota used up");
+    expect(await errorFor(502, "<html>Bad gateway</html>")).toBe("AI provider returned HTTP 502");
+    expect(await errorFor(401, { error: { message: "Incorrect API key provided: sk-se***t-1" } })).toBe(
+      "The AI provider rejected the API key (HTTP 401)",
+    );
+    // A restricted key is the right one, without the right to do this.
+    expect(await errorFor(401, { error: { message: "Missing scopes: api.responses.write" } })).toBe(
+      "AI provider returned HTTP 401: Missing scopes: api.responses.write",
+    );
   });
 
   it("treats a 400 that isn't about reasoning as a failed request, not a rejected reasoning_effort", async () => {

@@ -44,7 +44,7 @@ export type AiConnectionInput = {
 // Models whose names say they take pictures, as the backend guesses for a new AI (guessVision in
 // aiConnectionService.ts): Claude, OpenAI's multimodal ones, Gemini, and the open vision models.
 const VISION_MODELS =
-  /(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|^o[134](?:[-_]|$)|gemini|claude|llava|vision|vl(?:[-_:.]|$)|gemma-?3|minicpm-v|pixtral|llama-?4|mistral-small-?3\.[12]|moondream|internvl|multimodal|omni)/i;
+  /(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-[5-9]|^o[134](?:[-_]|$)|gemini|claude|llava|vision|vl(?:[-_:.]|$)|gemma-?3|minicpm-v|pixtral|llama-?4|mistral-small-?3\.[12]|moondream|internvl|multimodal|omni)/i;
 
 /** Whether an AI takes pictures, as far as its kind and model name tell. */
 export function guessVision(kind: AiKind, model: string): boolean {

@@ -86,7 +86,8 @@ for Ollama, LM Studio, OpenAI and the rest, or **Claude** for Anthropic's models
   each answer. Raise the timeout for a slow local model.
 - **Reasoning effort**: sent to the provider as `reasoning_effort`. Leave it on the provider's default unless a
   reasoning model is slow or runs out of tokens: **None** stops qwen3 thinking, but gpt-oss can't stop and needs
-  **Low**. A provider that turns the setting down is asked again without it.
+  **Low**. A provider that turns the setting down is asked again without it. OpenAI's newest models, such as
+  `gpt-6.2-sol`, always reason, so **None** does nothing there: pick **Low** for the fastest answers.
 - **Sees pictures**: whether the model takes pictures in a prompt (see [below](#seeing-pictures)).
 
 **Test connection** asks the model to categorize a calibration cube, and saving tests it too, so a wrong URL, key or
@@ -174,6 +175,11 @@ A third tile, **Studio assistant**, lets people ask an AI in [Studio](studio.md)
 
 An admin also finds **Add AI model** and **Choose available models** at the bottom of the box's model list.
 
+With OpenAI's own models the assistant uses OpenAI's Responses API, so a reasoning model thinks between steps and
+remembers why it did what it did. A higher **Reasoning effort** gives better designs, slower and at a higher price.
+One request may take up to 10 minutes in all, so lower the effort if a run stops there. A restricted API key needs
+write access to Responses. Thingport asks OpenAI not to store these requests.
+
 The assistant needs a model that can use tools (function calling). Claude and the larger cloud models can; small local
 models often can't, and the box says so. Every prompt is billed to a cloud AI's account, and a request may take several
 steps, each a request of its own.
@@ -208,5 +214,8 @@ Thingport and says what's wrong:
 - **Model missing**: the provider answered but doesn't list the model. Check its name, or pull it first
   (`ollama pull qwen2.5:7b`).
 - **Timed out**: a local model may still be loading. Try again, or raise the request timeout.
+
+**Test connection** says more than System Health, which shows only the HTTP status: when the provider gives a reason,
+such as a model name it doesn't know or a used-up quota, it follows the status.
 
 Every run is recorded in **Administration → Logs**, with how many models were checked, suggested, applied and failed.
