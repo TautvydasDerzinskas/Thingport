@@ -24,6 +24,13 @@ body {
   background: t.c("surface");
 }
 
+// On a phone (Safari on iOS shows the popup as a sheet) the fixed width would run off the screen.
+@media (hover: none) and (pointer: coarse) {
+  body {
+    width: auto;
+  }
+}
+
 .header {
   position: relative;
   display: flex;
